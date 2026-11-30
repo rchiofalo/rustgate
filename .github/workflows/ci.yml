@@ -151,7 +151,7 @@ jobs:
       - name: Check formatting
         run: cargo +nightly-2026-04-01 fmt --all -- --check
 
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-machete
@@ -218,7 +218,7 @@ jobs:
             sudo apt-get update && sudo apt-get install -y protobuf-compiler
           fi
 
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-hack
@@ -515,7 +515,7 @@ jobs:
             curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin
           fi
 
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-llvm-cov
@@ -850,7 +850,7 @@ jobs:
         with:
           toolchain: "1.100"
 
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-deny
@@ -910,7 +910,7 @@ jobs:
         with:
           toolchain: "1.100"
 
-      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-audit
