@@ -677,9 +677,9 @@ fn main() -> anyhow::Result<()> {
         tracing::warn!(
             "--cnsa2 enabled (partial). CNSA 2.0 target: ML-KEM-1024 + ML-DSA-87 + TLS 1.3. \
              Available: X25519MLKEM768 by default, ML-KEM-1024 with --kx-groups MLKEM1024, \
-             and ML-DSA-87 certificate verification. Outstanding: ML-DSA client signing \
-             (rustls cannot produce ML-DSA signatures yet) and a CMVP certificate for the \
-             AWS-LC-FIPS 4.x module. See docs/adr/0019-cnsa2-hybrid-mldsa.md and \
+             and ML-DSA-87 certificates, including pure ML-DSA-87 leaves. Outstanding: a \
+             CMVP certificate for the AWS-LC-FIPS 4.x module. See \
+             docs/adr/0019-cnsa2-hybrid-mldsa.md and \
              docs/adr/0037-aws-lc-rs-post-quantum-default.md."
         );
     }

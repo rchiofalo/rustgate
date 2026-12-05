@@ -73,14 +73,17 @@ classical (ECDSA P-384) leaves**:
   still signs with its classical key.
 - It lets the PKI migrate on its own schedule, independent of endpoint fleets.
 
-A pure ML-DSA-87 *leaf* is also accepted, with the constraints below.
+A pure ML-DSA-87 *leaf* also works, on either side of the connection: give
+`rustgate-client` or the server an ML-DSA-87 certificate and its PKCS#8
+private key in the usual PEM files and it signs the TLS 1.3 handshake with
+ML-DSA-87. No flag is needed. The constraints below apply.
 
 ### Constraints
 
 | Constraint | Detail |
 |---|---|
 | **TLS 1.3 only in practice** | TLS 1.2's `ClientCertificateType` registry has no ML-DSA entry, so a TLS 1.2 CertificateRequest cannot coherently ask for an ML-DSA credential. |
-| **rustgate-client cannot present a pure ML-DSA leaf** | rustls cannot yet *produce* an ML-DSA signature. Peers built on stacks that can (OpenSSL 3.5+, BoringSSL) can. |
+| **Interop** | ML-DSA in TLS is still an IETF draft (draft-ietf-tls-mldsa), and not every TLS stack supports it yet. |
 | **Preference order** | ML-DSA schemes are advertised **after** every classical scheme, so dual-credential peers do not send a ~7 KB ML-DSA credential where a ~100-byte ECDSA one suffices. |
 
 An ML-DSA-87 public key is 2592 bytes and a signature is 4627 bytes. On
@@ -96,11 +99,8 @@ module version a build links, and its certification status, is in
 
 ## Remaining Work
 
-- ML-DSA client-side *signing* (a `rustls::crypto::signer::SigningKey`
-  implementation), required before `rustgate-client` can present a pure
-  ML-DSA leaf.
-- Composite (hybrid dual-signature) certificates, #503, blocked on
-  `draft-ietf-lamps-pq-composite-sigs` becoming an RFC.
+- Composite (hybrid dual-signature) certificates, #503. The format is now
+  RFC 10073; no Rust library implements it yet.
 - Full CNSA 2.0, tracked in [ADR 0019](https://github.com/rchiofalo/rustgate/blob/main/docs/adr/0019-cnsa2-hybrid-mldsa.md).
   `--cnsa2` logs a readiness report at startup.
 

@@ -60,6 +60,13 @@
   is possible until a `rustls::crypto::signer::SigningKey` implementation for
   ML-DSA exists. That is tracked separately, not by #501.
 
+  **Update (#1722):** this boundary no longer holds. rustls 0.23.46's
+  aws-lc-rs `any_supported_type` loads ML-DSA PKCS#8 keys and signs the TLS
+  1.3 `CertificateVerify` with them, so `rustgate-client` and the server
+  present pure ML-DSA leaves through their normal key loading. A live
+  handshake test with ML-DSA-87 leaves on both sides covers it
+  (`crates/rustgate-client/tests/mldsa_leaf.rs`).
+
 - **#502 (2026-07, pure ML-DSA-87 issuance delivered — RFC 9881).** The
   `post-quantum` feature now performs **real pure ML-DSA-87 certificate and
   CRL issuance**, superseding the earlier fail-closed scaffold. Because

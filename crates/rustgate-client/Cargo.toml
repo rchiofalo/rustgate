@@ -28,6 +28,7 @@ zeroize = { workspace = true }
 
 [dev-dependencies]
 rustgate-test-utils = { workspace = true }
+rcgen = { workspace = true }
 rustgate-tls = { workspace = true }
 rustgate-router = { workspace = true }
 tempfile = { workspace = true }

@@ -4544,6 +4544,7 @@ dependencies = [
  "bytes",
  "fastrand",
  "futures",
+ "rcgen",
  "rustgate-core",
  "rustgate-router",
  "rustgate-test-utils",
