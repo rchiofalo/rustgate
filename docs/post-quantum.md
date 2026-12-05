@@ -76,7 +76,15 @@ classical (ECDSA P-384) leaves**:
 A pure ML-DSA-87 *leaf* also works, on either side of the connection: give
 `rustgate-client` or the server an ML-DSA-87 certificate and its PKCS#8
 private key in the usual PEM files and it signs the TLS 1.3 handshake with
-ML-DSA-87. No flag is needed. The constraints below apply.
+ML-DSA-87. No flag is needed. Keys from OpenSSL 3.5 load in each of its
+PKCS#8 encodings (seed only, expanded only, or both, the default), for
+example:
+
+```bash
+openssl genpkey -algorithm ML-DSA-87 -out client.key
+```
+
+The constraints below apply.
 
 ### Constraints
 
