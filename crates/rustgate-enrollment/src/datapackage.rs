@@ -420,29 +420,27 @@ fn read_der_length(data: &[u8], pos: usize) -> Result<(usize, usize), ()> {
 
 /// Verify a detached signature over `data` using the SPKI from the signing CA.
 ///
-/// Tries ECDSA P-256 SHA-256 first, then falls back to RSA-PSS SHA-256.
+/// Accepts ECDSA P-256 with SHA-256, ECDSA P-384 with SHA-384, and RSA-PSS
+/// with SHA-256. A key of the wrong type or curve simply fails to verify, so
+/// trying each in turn cannot accept a signature under the wrong algorithm.
 fn verify_signature(
     spki_bytes: &[u8],
     data: &[u8],
     signature: &[u8],
 ) -> Result<(), EnrollmentError> {
-    use aws_lc_rs::signature;
+    use aws_lc_rs::signature::{self, VerificationAlgorithm};
 
-    // Try ECDSA P-256 SHA-256 first
-    let ecdsa_result =
-        signature::UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_ASN1, spki_bytes)
-            .verify(data, signature);
+    const ALGORITHMS: [&dyn VerificationAlgorithm; 3] = [
+        &signature::ECDSA_P256_SHA256_ASN1,
+        &signature::ECDSA_P384_SHA384_ASN1,
+        &signature::RSA_PSS_2048_8192_SHA256,
+    ];
 
-    if ecdsa_result.is_ok() {
-        return Ok(());
-    }
-
-    // Try RSA-PSS SHA-256
-    let rsa_result =
-        signature::UnparsedPublicKey::new(&signature::RSA_PSS_2048_8192_SHA256, spki_bytes)
-            .verify(data, signature);
-
-    if rsa_result.is_ok() {
+    if ALGORITHMS.iter().any(|alg| {
+        signature::UnparsedPublicKey::new(*alg, spki_bytes)
+            .verify(data, signature)
+            .is_ok()
+    }) {
         return Ok(());
     }
 
@@ -1038,6 +1036,60 @@ mod tests {
         // Tampered data should fail
         let result = verify_signature(&spki, b"tampered data", sig.as_ref());
         assert!(result.is_err());
+    }
+
+    /// End to end through `--package-signature-ca`'s path: a real CA
+    /// certificate, its SPKI extracted by `with_signing_ca`, and a package
+    /// signed with the CA key. P-384 is what the setup guides now generate.
+    #[tokio::test]
+    async fn upload_verifies_signatures_from_p256_and_p384_signing_cas() {
+        use aws_lc_rs::signature::{
+            ECDSA_P256_SHA256_ASN1_SIGNING, ECDSA_P384_SHA384_ASN1_SIGNING, EcdsaKeyPair,
+        };
+
+        let cases = [
+            (
+                &rcgen::PKCS_ECDSA_P256_SHA256,
+                &ECDSA_P256_SHA256_ASN1_SIGNING,
+            ),
+            (
+                &rcgen::PKCS_ECDSA_P384_SHA384,
+                &ECDSA_P384_SHA384_ASN1_SIGNING,
+            ),
+        ];
+        for (rcgen_alg, signing_alg) in cases {
+            let ca_key = rcgen::KeyPair::generate_for(rcgen_alg).expect("keygen");
+            let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
+            params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+            let ca_cert = params.self_signed(&ca_key).expect("self-sign");
+
+            let dir = tempfile::tempdir().expect("tempdir");
+            let store = DataPackageStore::new(dir.path().to_path_buf())
+                .await
+                .expect("store")
+                .with_strict_signatures(true)
+                .with_signing_ca(ca_cert.der())
+                .expect("signing CA");
+
+            let signer = EcdsaKeyPair::from_pkcs8(signing_alg, &ca_key.serialize_der())
+                .expect("CA key as aws-lc-rs signer");
+            let data = b"package contents";
+            let rng = aws_lc_rs::rand::SystemRandom::new();
+            let sig = b64::encode(signer.sign(&rng, data).expect("sign").as_ref());
+
+            let meta = store
+                .upload_with_signature(data, "signed.zip", "uid-1", Some(&sig))
+                .await
+                .unwrap_or_else(|e| panic!("{rcgen_alg:?}: valid signature rejected: {e}"));
+            assert_eq!(meta.signature.as_deref(), Some(sig.as_str()));
+            assert!(
+                store
+                    .upload_with_signature(b"tampered", "bad.zip", "uid-1", Some(&sig))
+                    .await
+                    .is_err(),
+                "{rcgen_alg:?}: signature over different data must be rejected"
+            );
+        }
     }
 
     #[test]
