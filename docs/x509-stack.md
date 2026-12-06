@@ -58,6 +58,7 @@ a different stack in an existing role should expect review pushback.
 | Generate a CA, client cert, or server cert in tests | `rcgen` (via `rustgate-test-utils::TestCa`) |
 | Generate a CSR in production code | `rcgen` |
 | Sign an incoming CSR at the enrollment CA | `rcgen` |
+| Verify an ML-DSA CSR and load an ML-DSA CA at the enrollment CA | `x509-parser` (parse) + `aws-lc-rs` (verify), then `rcgen` to sign — see below |
 | Read CN / OU / SAN / EKU from a presented client cert | `x509-parser` |
 | Compute a SHA-256 fingerprint of a presented cert | `x509-parser` (parse) + `sha2` (hash) |
 | Parse and verify a CRL | `x509-parser` |
@@ -75,7 +76,12 @@ issue before introducing a new dependency or expanding an existing one.
 1. **Scoped use only.** None of these ecosystems may be used outside its
    documented role without prior discussion. A PR that adds `rcgen` to a
    transport-side parser, or `x509-parser` to a CSR-issuing path, should be
-   rejected on review and redirected here.
+   rejected on review and redirected here. One exception (#1825): ML-DSA
+   issuance parses the CSR and the CA certificate with `x509-parser` and
+   checks the CSR signature with `aws-lc-rs`, because rcgen 0.14 cannot
+   parse ML-DSA keys and x509-parser cannot verify ML-DSA signatures. rcgen
+   already uses `x509-parser` internally for the classical CSR path, so this
+   adds no crate. Signing still goes through rcgen.
 2. **No fourth ecosystem.** The workspace will not adopt a fourth X.509
    crate (`openssl`, `picky`, `webpki-roots`-direct usage, etc.) without a
    tracking issue that documents why the existing three cannot serve.

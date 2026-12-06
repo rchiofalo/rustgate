@@ -43,7 +43,7 @@ rcgen — the `mldsa` module hand-assembles the X.509 structures with
   `is_composite_required()` predicates.
 - **`post-quantum` feature gate**: pulls `fips204` + `x509-cert`/`der` and
   compiles the `mldsa` issuance module. Does **not** enable rcgen's unstable
-  path. (Removed in #1825, see below.)
+  path. (A no-op since #1825, kept for compatibility; see below.)
 - **Pure ML-DSA-87 issuance** (`mldsa.rs`): `MlDsaCa::verify_csr_pop`
   verifies the ML-DSA proof-of-possession over the DER-encoded
   `CertReqInfo`; `issue_leaf` mirrors the classical allowlist hardening
@@ -78,11 +78,12 @@ classical issuance path (byte-for-byte unchanged).
 - rustls certificate verifier accepts Composite ML-DSA signatures (#501).
 - ~~aws-lc-rs resolves the FIPS / ML-DSA mutual exclusion ([#964][awslc964]).~~
   Done: ML-DSA is stable and FIPS-capable in aws-lc-rs (#1825).
-- IETF LAMPS `draft-ietf-lamps-pq-composite-sigs` becomes an RFC and the
-  composite ML-DSA OIDs are finalized.
+- ~~IETF LAMPS `draft-ietf-lamps-pq-composite-sigs` becomes an RFC and the
+  composite ML-DSA OIDs are finalized.~~ Done: RFC 10073. What remains is a
+  Rust implementation; none exists yet (#503).
 
 When those land, the composite (hybrid ML-DSA + ECDSA) issuance path is
-added behind the `post-quantum` gate alongside the pure path, and the
+added alongside the pure path, and the
 `--cnsa2` runtime assertion (Phase 3) can require it.
 
 [awslc964]: https://github.com/aws/aws-lc-rs/issues/964

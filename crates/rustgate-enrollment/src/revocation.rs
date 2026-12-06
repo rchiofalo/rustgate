@@ -416,8 +416,7 @@ impl RevocationStore {
 
             revoked_certs.push(RevokedCertParams {
                 serial_number: SerialNumber::from_slice(&serial_bytes),
-                revocation_time: OffsetDateTime::from_unix_timestamp(entry.revoked_at as i64)
-                    .unwrap_or(OffsetDateTime::now_utc()),
+                revocation_time: revocation_time(entry.revoked_at),
                 reason_code: Some(reason),
                 invalidity_date: None,
             });
@@ -475,11 +474,7 @@ impl RevocationStore {
             })?;
             revoked.push(MlDsaRevokedCert {
                 serial: serial_bytes,
-                // Same fallback as the classical path for an unrepresentable
-                // timestamp.
-                revocation_time: OffsetDateTime::from_unix_timestamp(entry.revoked_at as i64)
-                    .map(std::time::SystemTime::from)
-                    .unwrap_or_else(|_| std::time::SystemTime::now()),
+                revocation_time: revocation_time(entry.revoked_at).into(),
                 reason: parse_crl_reason(&entry.reason),
             });
         }
@@ -552,6 +547,19 @@ fn build_crl_issuer(
 
     Issuer::from_ca_cert_der(&ca_cert_der, ZeroizingKeyPair::new(key_pair))
         .map_err(|e| EnrollmentError::Config(format!("failed to build CRL issuer: {e}")))
+}
+
+/// The revocation time to put in a CRL for a stored `revoked_at`.
+///
+/// A value a CRL cannot carry (a corrupt or hand-edited entry) falls back to
+/// now rather than failing CRL generation or panicking: `revoked_at as i64`
+/// can wrap negative, and rcgen's encoder panics for a year outside 0..=9999.
+fn revocation_time(revoked_at: u64) -> OffsetDateTime {
+    i64::try_from(revoked_at)
+        .ok()
+        .and_then(|secs| OffsetDateTime::from_unix_timestamp(secs).ok())
+        .filter(|dt| (0..=9999).contains(&dt.year()))
+        .unwrap_or_else(OffsetDateTime::now_utc)
 }
 
 /// Parse a revocation reason string into an `rcgen::RevocationReason`.
@@ -978,5 +986,72 @@ mod tests {
             "zero-valued stored serial must trigger the wall-clock fallback, \
              got {serial}"
         );
+    }
+
+    /// Stored `revoked_at` values a CRL cannot carry. `u64::MAX - 69_999_999_999`
+    /// wraps to a year of about -248 as `i64`, which rcgen's encoder panicked
+    /// on in both CRL paths; the ML-DSA path also panicked on milliseconds
+    /// stored as seconds (year ~55000). The rest are edge cases.
+    fn db_with_unrepresentable_times() -> StoredDb {
+        let entry = |serial: &str, revoked_at: u64| {
+            (
+                serial.to_string(),
+                RevokedEntry {
+                    serial: serial.to_string(),
+                    reason: "superseded".to_string(),
+                    revoked_by: "admin".to_string(),
+                    revoked_at,
+                },
+            )
+        };
+        StoredDb {
+            format_version: DB_FORMAT_VERSION,
+            last_crl_number: 5,
+            entries: HashMap::from([
+                entry("aa", (1u64 << 63) + 1_000),
+                entry("bb", u64::MAX),
+                entry("cc", 1_700_000_000_000),
+                entry("dd", u64::MAX - 69_999_999_999),
+            ]),
+        }
+    }
+
+    #[tokio::test]
+    async fn unrepresentable_revocation_times_do_not_panic_classical_crl() {
+        let (cert_pem, key_pem) = test_ca();
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("revocations.json");
+        std::fs::write(
+            &db_path,
+            serde_json::to_string(&db_with_unrepresentable_times()).unwrap(),
+        )
+        .unwrap();
+
+        let store = RevocationStore::new(db_path, &cert_pem, &key_pem)
+            .await
+            .unwrap();
+        let pem = store.crl_pem().await.unwrap();
+        assert!(pem.contains("-----BEGIN X509 CRL-----"));
+    }
+
+    #[tokio::test]
+    async fn unrepresentable_revocation_times_do_not_panic_mldsa_crl() {
+        let ca = rustgate_test_utils::mldsa::generate_mldsa_ca("Time ML-DSA CA");
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("revocations.json");
+        std::fs::write(
+            &db_path,
+            serde_json::to_string(&db_with_unrepresentable_times()).unwrap(),
+        )
+        .unwrap();
+
+        let store = RevocationStore::new_mldsa(
+            db_path,
+            MlDsaCa::from_der(ca.cert_der, ca.key_pkcs8_der).unwrap(),
+        )
+        .await
+        .unwrap();
+        let pem = store.crl_pem().await.unwrap();
+        assert!(pem.contains("-----BEGIN X509 CRL-----"));
     }
 }

@@ -65,7 +65,7 @@ CI runs as parallel jobs. All checks must pass before merging to `main` (enforce
 | `test` | `cargo nextest run` with all features (except fips/jemalloc/post-quantum) + doc tests |
 | `coverage` | `cargo llvm-cov --nextest` code coverage |
 | `fips` | Clippy, build, and tests with `--features fips` |
-| `post-quantum` | ML-DSA issuance (`rustgate-enrollment/post-quantum`), MAVLink ML-KEM rekey (`mavlink-pq`), federation v2 clippy |
+| `post-quantum` | MAVLink ML-KEM rekey (`mavlink-pq`), federation v2 clippy |
 | `audit` | `cargo deny check` + `cargo audit` |
 | `helm` | `helm lint helm/` |
 | `docker` | Dockerfile build validation |

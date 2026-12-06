@@ -30,13 +30,15 @@
 //!   ML-DSA public key, and only after its proof-of-possession self-signature
 //!   verifies ([`MlDsaCa::verify_csr_pop`]).
 //! - Issued leaves carry BasicConstraints `CA:FALSE`, KeyUsage
-//!   `digitalSignature`, ExtKeyUsage `clientAuth` and rcgen's subject key
-//!   identifier — no SANs, no custom extensions — and a random serial number.
-//! - [`MlDsaCa::from_der`] refuses a CA certificate whose public key is not
-//!   the CA private key's, whose KeyUsage does not allow signing certificates
-//!   and CRLs, or whose subject rcgen cannot reproduce exactly as an issuer
-//!   name. A bad CA fails at load instead of issuing certificates or CRLs no
-//!   client can use. CRLs carry the CA certificate's own key identifier.
+//!   `digitalSignature`, ExtKeyUsage `clientAuth`, subject and authority key
+//!   identifiers — no SANs, no custom extensions — and a random serial number.
+//! - [`MlDsaCa::from_der`] refuses a CA certificate that is not exactly one
+//!   DER certificate, is not a CA (BasicConstraints), has a public key that is
+//!   not the CA private key's, has a KeyUsage that does not allow signing
+//!   certificates and CRLs, or has a subject rcgen cannot reproduce exactly as
+//!   an issuer name. A bad CA fails at load instead of issuing certificates or
+//!   CRLs no client can use. Leaves and CRLs carry the CA certificate's own
+//!   key identifier.
 //! - The CA private key lives in an aws-lc-rs [`PqdsaKeyPair`]; the PKCS#8
 //!   bytes it was parsed from are wiped once parsing is done.
 
@@ -154,15 +156,16 @@ impl MlDsaCa {
     ///
     /// Any PKCS#8 encoding of the private key is accepted (seed, expanded, or
     /// both), so a key made with `openssl genpkey -algorithm ML-DSA-87` loads
-    /// as is. The key bytes are wiped once parsed.
+    /// once converted from PEM to DER. The key bytes are wiped once parsed.
     ///
     /// # Errors
     ///
     /// Returns [`EnrollmentError::Config`] if the key is not an ML-DSA-87
-    /// private key, the certificate does not parse, the certificate's public
-    /// key is not the private key's, its KeyUsage does not allow signing
-    /// certificates and CRLs, or its subject name cannot be reproduced exactly
-    /// as the issuer of what it signs.
+    /// private key, the certificate does not parse (or has trailing data), is
+    /// not a CA, has a public key that is not the private key's, has a
+    /// KeyUsage that does not allow signing certificates and CRLs, or has a
+    /// subject name that cannot be reproduced exactly as the issuer of what it
+    /// signs.
     pub fn from_der(cert_der: Vec<u8>, key_pkcs8_der: Vec<u8>) -> Result<Self, EnrollmentError> {
         let key_pkcs8_der = Zeroizing::new(key_pkcs8_der);
         let key = PqdsaKeyPair::from_pkcs8(&ML_DSA_87_SIGNING, &key_pkcs8_der).map_err(|e| {
@@ -172,9 +175,22 @@ impl MlDsaCa {
         })?;
         let public_key = key.public_key().as_ref().to_vec();
 
-        let (_, cert) = x509_parser::parse_x509_certificate(&cert_der).map_err(|e| {
+        let (rest, cert) = x509_parser::parse_x509_certificate(&cert_der).map_err(|e| {
             EnrollmentError::Config(format!("failed to parse ML-DSA CA certificate: {e}"))
         })?;
+        if !rest.is_empty() {
+            // The DER is handed to enrolling clients verbatim, so it must be
+            // exactly one certificate.
+            return Err(EnrollmentError::Config(
+                "trailing data after ML-DSA CA certificate".to_string(),
+            ));
+        }
+        if !matches!(cert.basic_constraints(), Ok(Some(bc)) if bc.value.ca) {
+            return Err(EnrollmentError::Config(
+                "ML-DSA CA certificate is not a CA (BasicConstraints CA:TRUE is required)"
+                    .to_string(),
+            ));
+        }
         let spki = cert.public_key();
         if !is_ml_dsa_87(&spki.algorithm) || spki.subject_public_key.data.as_ref() != public_key {
             return Err(EnrollmentError::Config(
@@ -212,18 +228,12 @@ impl MlDsaCa {
 
         // rcgen rebuilds the issuer name from the CA subject and cannot
         // represent every name: a repeated attribute type such as two OUs
-        // collapses to one. Sign a throwaway certificate and require its issuer
-        // to be the CA subject byte for byte, so whatever this CA issues
-        // chains to it.
-        let probe = CertificateParams::default()
-            .signed_by(&MlDsaPublicKey(&public_key), &issuer)
-            .map_err(|e| {
-                EnrollmentError::Config(format!("ML-DSA CA cannot sign certificates: {e}"))
-            })?;
-        let (_, probe) = x509_parser::parse_x509_certificate(probe.der()).map_err(|e| {
-            EnrollmentError::Config(format!("failed to parse ML-DSA probe certificate: {e}"))
-        })?;
-        if probe.issuer().as_raw() != subject.as_slice() {
+        // collapses to one. Encode the issuer name the same way into a
+        // throwaway certificate and require it to be the CA subject byte for
+        // byte, so whatever this CA issues chains to it. The probe is signed
+        // with a throwaway key, never the CA key.
+        let probe = probe_issuer_name(&cert_der)?;
+        if probe != subject {
             return Err(EnrollmentError::Config(
                 "ML-DSA CA certificate's subject cannot be reproduced exactly as the issuer of \
                  the certificates it signs (for example, it repeats an attribute type such as \
@@ -344,6 +354,9 @@ impl MlDsaCa {
         params.is_ca = IsCa::ExplicitNoCa;
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        // RFC 5280 §4.2.1.1: carry the CA's key identifier so relying parties
+        // can pick the right issuer, for example across a CA key rollover.
+        params.use_authority_key_identifier_extension = true;
 
         let cert = params
             .signed_by(&MlDsaPublicKey(subject_pubkey), &self.issuer)
@@ -399,8 +412,9 @@ impl MlDsaCa {
 }
 
 /// Convert a [`SystemTime`] for rcgen, returning an error rather than
-/// panicking for a time `time` cannot represent (it panics past year 9999 in
-/// `From<SystemTime>`).
+/// panicking for a time an X.509 CRL cannot carry. `time` panics past year
+/// 9999 in `From<SystemTime>`, and rcgen's encoder (yasna) panics for a year
+/// outside 0..=9999.
 fn offset_date_time(t: SystemTime) -> Result<OffsetDateTime, EnrollmentError> {
     let seconds = match t.duration_since(SystemTime::UNIX_EPOCH) {
         Ok(after) => i64::try_from(after.as_secs()).ok(),
@@ -408,7 +422,24 @@ fn offset_date_time(t: SystemTime) -> Result<OffsetDateTime, EnrollmentError> {
     };
     seconds
         .and_then(|s| OffsetDateTime::from_unix_timestamp(s).ok())
+        .filter(|dt| (0..=9999).contains(&dt.year()))
         .ok_or_else(|| EnrollmentError::Signing("CRL time is out of range".to_string()))
+}
+
+/// The issuer name rcgen writes for the CA certificate `ca_cert_der`, taken
+/// from a throwaway certificate signed with a throwaway key.
+fn probe_issuer_name(ca_cert_der: &[u8]) -> Result<Vec<u8>, EnrollmentError> {
+    let probe_err = |e: &dyn fmt::Display| {
+        EnrollmentError::Config(format!("failed to check the ML-DSA CA subject name: {e}"))
+    };
+    let key = rcgen::KeyPair::generate().map_err(|e| probe_err(&e))?;
+    let issuer = Issuer::from_ca_cert_der(&CertificateDer::from(ca_cert_der), &key)
+        .map_err(|e| probe_err(&e))?;
+    let probe = CertificateParams::default()
+        .signed_by(&key, &issuer)
+        .map_err(|e| probe_err(&e))?;
+    let (_, probe) = x509_parser::parse_x509_certificate(probe.der()).map_err(|e| probe_err(&e))?;
+    Ok(probe.issuer().as_raw().to_vec())
 }
 
 /// Whether an `AlgorithmIdentifier` is id-ml-dsa-87 with absent parameters,
@@ -819,21 +850,67 @@ mod tests {
         assert_eq!(aki.0, ca_key_id.as_slice());
     }
 
+    /// Times past year 9999 (milliseconds stored as seconds) and before year 0
+    /// must come back as errors: `time` and rcgen's encoder panic on them.
     #[test]
     fn crl_time_out_of_range_is_an_error_not_a_panic() {
         let ca = generate_mldsa_ca("Time CA");
         let signer = signer_for(&ca);
         let now = SystemTime::now();
-        // A seconds field holding milliseconds: around the year 55000.
-        let far = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000_000);
-        let revoked = [MlDsaRevokedCert {
-            serial: vec![0x01],
-            revocation_time: far,
-            reason: None,
-        }];
-        let err = signer
-            .issue_crl(&revoked, now, now + Duration::from_secs(3600), 1)
-            .expect_err("an unrepresentable time must be an error");
-        assert!(err.to_string().contains("out of range"), "{err}");
+        for when in [
+            SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000_000),
+            SystemTime::UNIX_EPOCH - Duration::from_secs(70_000_000_000),
+        ] {
+            let revoked = [MlDsaRevokedCert {
+                serial: vec![0x01],
+                revocation_time: when,
+                reason: None,
+            }];
+            let err = signer
+                .issue_crl(&revoked, now, now + Duration::from_secs(3600), 1)
+                .expect_err("an unrepresentable time must be an error");
+            assert!(err.to_string().contains("out of range"), "{err}");
+        }
+    }
+
+    #[test]
+    fn from_der_rejects_trailing_data() {
+        let ca = generate_mldsa_ca("Trailing CA");
+        let mut cert = ca.cert_der.clone();
+        cert.extend_from_slice(&ca.cert_der);
+        let err = MlDsaCa::from_der(cert, ca.key_pkcs8_der).expect_err("two certs in one DER");
+        assert!(err.to_string().contains("trailing data"), "{err}");
+    }
+
+    #[test]
+    fn from_der_rejects_a_non_ca_certificate() {
+        let mut params = ca_params("Leaf Not CA");
+        params.is_ca = IsCa::ExplicitNoCa;
+        let (cert, key) = custom_ca(&params);
+        let err = MlDsaCa::from_der(cert, key).expect_err("a CA:FALSE certificate is not a CA");
+        assert!(err.to_string().contains("not a CA"), "{err}");
+    }
+
+    #[test]
+    fn leaf_authority_key_id_is_the_ca_subject_key_id() {
+        let ca_key_id = vec![0xcd; 20];
+        let mut params = ca_params("Leaf AKI CA");
+        params.key_identifier_method = KeyIdMethod::PreSpecified(ca_key_id.clone());
+        let (cert, key) = custom_ca(&params);
+        let signer = MlDsaCa::from_der(cert, key).expect("load");
+
+        let (csr_der, _) = mldsa_csr("aki");
+        let pk = MlDsaCa::verify_csr_pop(&csr_der).expect("PoP");
+        let leaf_der = signer.issue_leaf(&pk, "aki-user", "Org").expect("issue");
+        let (_, leaf) = x509_parser::parse_x509_certificate(&leaf_der).expect("parse");
+        let aki = leaf
+            .extensions()
+            .iter()
+            .find_map(|ext| match ext.parsed_extension() {
+                ParsedExtension::AuthorityKeyIdentifier(aki) => aki.key_identifier.as_ref(),
+                _ => None,
+            })
+            .expect("leaf carries an authority key identifier");
+        assert_eq!(aki.0, ca_key_id.as_slice());
     }
 }

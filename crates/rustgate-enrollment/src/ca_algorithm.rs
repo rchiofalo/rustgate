@@ -80,14 +80,14 @@ impl CaAlgorithm {
         matches!(self, Self::MlDsa44 | Self::MlDsa65 | Self::MlDsa87)
     }
 
-    /// Whether this algorithm requires a Composite (hybrid) ML-DSA + ECDSA
-    /// certificate per ADR 0019.
+    /// Whether ADR 0019 calls for a Composite (hybrid) ML-DSA + ECDSA
+    /// certificate for this algorithm during the transition window.
     ///
-    /// Equivalent to [`is_post_quantum`](CaAlgorithm::is_post_quantum) today:
-    /// every ML-DSA variant rustgate commits to is composite, never pure
-    /// ML-DSA. Kept as a distinct predicate because a future ADR could
-    /// supersede 0019 and permit pure ML-DSA once the federation has fully
-    /// migrated — at which point these two would diverge.
+    /// Equivalent to [`is_post_quantum`](CaAlgorithm::is_post_quantum) today.
+    /// This states the ADR's target, not what rustgate issues: composite
+    /// issuance is not implemented, and `ml-dsa-87` issues a **pure**
+    /// ML-DSA-87 certificate when an ML-DSA CA is attached. A caller that
+    /// requires composite must therefore not accept the `ml-dsa-87` path.
     #[must_use]
     pub const fn is_composite_required(self) -> bool {
         self.is_post_quantum()

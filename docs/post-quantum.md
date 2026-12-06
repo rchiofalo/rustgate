@@ -57,7 +57,8 @@ preferred. It is still accepted and logs that it changes nothing.
 certificates and CRLs (RFC 9881) through rcgen, signed by aws-lc-rs. It is
 built in every configuration, and in `fips` builds the signing runs inside the
 AWS-LC FIPS module. The CA key is PKCS#8 in any of its encodings, so a key
-from `openssl genpkey -algorithm ML-DSA-87` loads as is.
+from `openssl genpkey -algorithm ML-DSA-87` loads once converted to DER
+(`openssl pkey -in ca.key -outform DER -out ca.key.der`).
 
 **Verification (#501):** on in every build. A chain is only verified with
 ML-DSA when its issuer key is ML-DSA, which means a trust anchor the operator
