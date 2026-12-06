@@ -233,7 +233,7 @@ wiremock = "0.6"
 # include `openssl-tls`, which would pull `openssl` into the dep tree and
 # trip the deny.toml ban, so the default set is disabled and
 # `rustls-tls` is opted into explicitly.
-kube = { version = "5.1", default-features = false, features = ["client", "runtime", "derive", "rustls-tls", "aws-lc-rs"] }
+kube = { version = "5.2", default-features = false, features = ["client", "runtime", "derive", "rustls-tls", "aws-lc-rs"] }
 # Typed Kubernetes resource bindings. Pinned to the same minor as `kube`'s
 # tested-against version per the `kube` README. The `latest` feature picks
 # the most recent Kubernetes API surface the bindings ship; the operator

@@ -85,6 +85,10 @@ def extract(deny_toml: Path) -> list[str]:
         else len(text)
     )
     section = text[section_start:section_end]
+    # Drop comments first: a `]` inside an entry's rationale (e.g. a
+    # mention of `[bans]`) would otherwise end the array early and
+    # silently drop every ID after it.
+    section = re.sub(r"#[^\n]*", "", section)
 
     ignore_match = re.search(
         r"ignore\s*=\s*\[(?P<body>.*?)\]",
