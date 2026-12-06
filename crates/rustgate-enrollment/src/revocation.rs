@@ -475,8 +475,11 @@ impl RevocationStore {
             })?;
             revoked.push(MlDsaRevokedCert {
                 serial: serial_bytes,
-                revocation_time: std::time::UNIX_EPOCH
-                    + std::time::Duration::from_secs(entry.revoked_at),
+                // Same fallback as the classical path for an unrepresentable
+                // timestamp.
+                revocation_time: OffsetDateTime::from_unix_timestamp(entry.revoked_at as i64)
+                    .map(std::time::SystemTime::from)
+                    .unwrap_or_else(|_| std::time::SystemTime::now()),
                 reason: parse_crl_reason(&entry.reason),
             });
         }
