@@ -181,6 +181,22 @@ ignore = [
     # when `cargo tree --workspace --all-features --target all -i chrono`
     # returns no entries.
     "RUSTSEC-2026-0543",
+    # RUSTSEC-2026-0620 — curve25519-dalek 4.1.3 can produce wrong
+    # scalar-multiplication results on its AVX-512 backend. Ref #1828.
+    #
+    # No upgrade path: async-nats 0.53 (latest) requires nkeys 0.4, which
+    # requires ed25519-dalek 2 and so curve25519-dalek 4. The fix is in
+    # curve25519-dalek 5.1, reachable only through ed25519-dalek 3 / nkeys 0.5.
+    #
+    # Not reachable in our builds: 4.1.3 compiles the AVX-512 backend only
+    # under its `nightly` cfg, which its build.rs sets only for a nightly
+    # rustc. Release and CI builds use the pinned stable toolchain
+    # (rust-toolchain.toml, Dockerfile). async-nats only uses nkeys to sign
+    # the server's nonce with the configured seed.
+    #
+    # Removal trigger: drop this ignore when `cargo tree --workspace
+    # --all-features -i curve25519-dalek@4.1.3` returns no entries.
+    "RUSTSEC-2026-0620",
 ]
 
 [licenses]

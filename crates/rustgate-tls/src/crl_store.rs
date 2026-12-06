@@ -561,6 +561,55 @@ mod tests {
     }
 
     #[test]
+    fn chain_search_follows_ml_dsa_signatures() {
+        // The search checks issuer signatures itself instead of through
+        // webpki, so an ML-DSA-87 issuer needs its own coverage. A tampered
+        // ML-DSA signature must not be followed.
+        use rcgen::{CertificateParams, CertifiedIssuer, DistinguishedName, DnType, KeyPair};
+        let _ = rustls::crypto::CryptoProvider::install_default(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        );
+        let mldsa_key = || KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87).unwrap();
+        let named = |cn: &str| {
+            let mut dn = DistinguishedName::new();
+            dn.push(DnType::CommonName, cn);
+            dn
+        };
+
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        ca_params.distinguished_name = named("Sweep ML-DSA CA");
+        let ca = CertifiedIssuer::self_signed(ca_params, mldsa_key()).unwrap();
+        let mut leaf_params = CertificateParams::default();
+        leaf_params.distinguished_name = named("alice");
+        let leaf = leaf_params.signed_by(&mldsa_key(), &ca).unwrap();
+
+        let chain_keys = |leaf_der: rustls::pki_types::CertificateDer<'static>| {
+            crate::extract::identity_with_chain_keys(&[leaf_der, ca.der().clone()])
+                .unwrap_or_else(|_| panic!("chain identity"))
+                .attributes
+                .get("chain_revocation_keys")
+                .cloned()
+        };
+
+        assert!(
+            matches!(
+                chain_keys(leaf.der().clone()),
+                Some(rustgate_core::identity::AttrValue::Set(keys)) if keys.len() == 1
+            ),
+            "the ML-DSA-87 issuer is recorded"
+        );
+
+        let mut tampered = leaf.der().to_vec();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        assert!(
+            chain_keys(tampered.into()).is_none(),
+            "an issuer whose ML-DSA-87 signature does not verify is not recorded"
+        );
+    }
+
+    #[test]
     fn chain_keys_are_off_unless_enabled() {
         // No test enables the process-wide switch, so the public entry point
         // must behave exactly like leaf-only extraction.

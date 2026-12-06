@@ -20,9 +20,8 @@
 //!
 //! The leaf carries an ECDSA P-384 key, not an ML-DSA one: the realistic CNSA
 //! 2.0 migration shape is a long-lived post-quantum root signing short-lived
-//! classical leaves. A *pure* ML-DSA leaf would have to produce an ML-DSA
-//! `CertificateVerify`, which rustls cannot generate, so that half is covered
-//! at the signature level by [`verify_tls13_signature_accepts_fips204_signature`].
+//! classical leaves. Pure ML-DSA leaves, which sign the `CertificateVerify`
+//! with ML-DSA, are covered by `crates/rustgate-client/tests/mldsa_leaf.rs`.
 
 #![allow(clippy::panic, clippy::unwrap_used)]
 
