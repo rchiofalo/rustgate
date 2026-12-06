@@ -455,11 +455,14 @@ All flags support environment variables (CLI takes precedence):
 | `--crl-fail-closed` | `RUSTGATE_CRL_FAIL_CLOSED` | `false` |
 | `--crl-grace-secs` | `RUSTGATE_CRL_GRACE_SECS` | `0` |
 | `--revocation-sweep-interval` | `RUSTGATE_REVOCATION_SWEEP_INTERVAL` | `0` (disabled) |
-| `--tls-min-version` | `RUSTGATE_TLS_MIN_VERSION` | `1.2` |
+| `--crypto-profile` | `RUSTGATE_CRYPTO_PROFILE` | `pq-preferred` (`compatible`, `pq-only`, `cnsa2`, `custom`; see [post-quantum](docs/post-quantum.md#crypto-profiles)) |
+| `--tls-min-version` | `RUSTGATE_TLS_MIN_VERSION` | from the profile (`1.2`, or `1.3` for `pq-only` / `cnsa2`) |
 | `--cert-reload-interval` | `RUSTGATE_CERT_RELOAD_INTERVAL` | `0` (disabled) |
 | `--max-concurrent-handshakes` | `RUSTGATE_MAX_HANDSHAKES` | `100` |
 | `--fips-required` | `RUSTGATE_FIPS_REQUIRED` | `false` |
-| `--kx-groups` | `RUSTGATE_KX_GROUPS` | — (X25519MLKEM768 first, then P-384, X25519, P-256) |
+| `--kx-groups` | `RUSTGATE_KX_GROUPS` | from the profile (X25519MLKEM768 first, then P-384, X25519, P-256) |
+| `--cipher-suites` | `RUSTGATE_CIPHER_SUITES` | every suite the profile allows |
+| `--signature-algorithms` | `RUSTGATE_SIGNATURE_ALGORITHMS` | every certificate algorithm the profile allows |
 | `--framing` | `RUSTGATE_FRAMING` | `xml` |
 | `--encoding` | `RUSTGATE_ENCODING` | `raw` |
 | `--max-connections` | `RUSTGATE_MAX_CONNECTIONS` | `1024` |

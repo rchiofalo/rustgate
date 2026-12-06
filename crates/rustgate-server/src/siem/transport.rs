@@ -120,6 +120,15 @@ impl Sender {
                 Ok(stream) => {
                     let connected_at = Instant::now();
                     rustgate_core::audit::siem_connected(&self.endpoint);
+                    let (tcp, conn) = stream.get_ref();
+                    if let Ok(peer) = tcp.peer_addr() {
+                        rustgate_tls::policy::observe_handshake(
+                            "siem",
+                            peer,
+                            conn.negotiated_key_exchange_group().map(|g| g.name()),
+                            conn.peer_certificates(),
+                        );
+                    }
                     #[cfg(feature = "metrics")]
                     crate::metrics::siem_connected().set(1);
                     let ended = self

@@ -279,6 +279,7 @@ tikv-jemallocator = { workspace = true, optional = true }
 tikv-jemalloc-ctl = { workspace = true, optional = true }
 
 [dev-dependencies]
+rcgen = { workspace = true }
 rustgate-test-utils = { workspace = true }
 rustgate-transport = { workspace = true }
 tempfile = { workspace = true }

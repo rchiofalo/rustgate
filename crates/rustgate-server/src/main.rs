@@ -611,24 +611,15 @@ fn main() -> anyhow::Result<()> {
         );
     }
 
-    // Crypto provider (ADR 0037): aws-lc-rs in every build, in FIPS mode under
-    // `--features fips`. X25519MLKEM768 is preferred with classical fallback
-    // and ML-DSA certificate verification is on, unless `--kx-groups` sets an
-    // explicit order. Installed once, before any TLS use.
-    let provider = match cli.tls.kx_groups.as_deref() {
-        Some(groups) => {
-            if cli.tls.prefer_post_quantum {
-                tracing::info!(
-                    groups = %groups,
-                    "--prefer-post-quantum superseded by an explicit --kx-groups order"
-                );
-            }
-            rustgate_tls::provider_with_kx_groups(groups)?
-        }
-        None => rustls::crypto::aws_lc_rs::default_provider(),
-    };
-    rustls::crypto::CryptoProvider::install_default(provider)
-        .map_err(|_| anyhow::anyhow!("crypto provider already installed"))?;
+    // Crypto policy (#1834; provider per ADR 0037): aws-lc-rs in every build,
+    // in FIPS mode under `--features fips`, restricted to the crypto
+    // profile and the operator's narrowing choices. Installed once, before
+    // any TLS use, as the process-default provider that every TLS surface
+    // builds from.
+    if cli.tls.prefer_post_quantum && cli.tls.kx_groups.is_some() {
+        tracing::info!("--prefer-post-quantum superseded by an explicit --kx-groups order");
+    }
+    let policy = setup::activate_crypto_policy(&cli)?;
 
     // The revocation sweep matches intermediates too, so sessions must record
     // their issuer path from the first connection on (ADR 0025).
@@ -653,12 +644,6 @@ fn main() -> anyhow::Result<()> {
         );
     }
 
-    if rustgate_tls::is_pq_provider_active() {
-        tracing::info!("post-quantum key exchange available (X25519MLKEM768)");
-    } else {
-        tracing::info!("post-quantum key exchange not offered: --kx-groups excludes hybrid groups");
-    }
-
     // Both flags are also TOML config keys, so they stay accepted; they no
     // longer change anything (ADR 0037).
     if cli.tls.prefer_post_quantum && cli.tls.kx_groups.is_none() {
@@ -675,12 +660,11 @@ fn main() -> anyhow::Result<()> {
     // NSA CNSA 2.0 suite. It does not change configuration.
     if cli.tls.cnsa2 {
         tracing::warn!(
-            "--cnsa2 enabled (partial). CNSA 2.0 target: ML-KEM-1024 + ML-DSA-87 + TLS 1.3. \
-             Available: X25519MLKEM768 by default, ML-KEM-1024 with --kx-groups MLKEM1024, \
-             and ML-DSA-87 certificates, including pure ML-DSA-87 leaves. Outstanding: a \
-             CMVP certificate for the AWS-LC-FIPS 4.x module. See \
-             docs/adr/0019-cnsa2-hybrid-mldsa.md and \
-             docs/adr/0037-aws-lc-rs-post-quantum-default.md."
+            enforced = policy.profile() == rustgate_tls::policy::CryptoProfile::Cnsa2,
+            "--cnsa2 readiness report. CNSA 2.0 target: ML-KEM-1024 + ML-DSA-87 + TLS 1.3 \
+             with AES-256. `--crypto-profile cnsa2` enforces all of it. Outstanding: a CMVP \
+             certificate for the AWS-LC-FIPS 4.x module. See \
+             docs/adr/0019-cnsa2-hybrid-mldsa.md and docs/adr/0039-crypto-profiles.md."
         );
     }
 

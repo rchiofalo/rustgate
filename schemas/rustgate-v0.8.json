@@ -252,6 +252,13 @@
       "default": null,
       "minimum": 0
     },
+    "cipher-suites": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "circuit-breaker-threshold": {
       "type": [
         "integer",
@@ -391,6 +398,13 @@
     "crl-warn-stale": {
       "type": [
         "boolean",
+        "null"
+      ],
+      "default": null
+    },
+    "crypto-profile": {
+      "type": [
+        "string",
         "null"
       ],
       "default": null
@@ -1553,6 +1567,13 @@
       "format": "uint",
       "default": null,
       "minimum": 0
+    },
+    "signature-algorithms": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
     },
     "spiffe": {
       "type": [

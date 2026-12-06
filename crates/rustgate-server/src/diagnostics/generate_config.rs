@@ -115,6 +115,7 @@ const MINIMAL_FIELDS: &[&str] = &[
     "key",
     "ca",
     "bind",
+    "crypto_profile",
     "tls_min_version",
     // Framing / encoding — wrong values here are the most common
     // copy-paste failure mode for new deployments.
@@ -649,19 +650,23 @@ mod tests {
     }
 
     #[test]
-    fn tls_min_version_default_is_quoted_not_float() {
-        // Regression guard: tls_min_version's default is the string
-        // "1.2" which trivially parses as f64. The template must
-        // render it as a quoted TOML string so the server's String-typed
-        // ConfigFile mirror deserializes without complaint.
+    fn tls_min_version_renders_quoted_and_profile_has_a_default() {
+        // Regression guard: tls-min-version values like "1.2" parse as
+        // f64, so the template must quote them for the String-typed
+        // ConfigFile mirror. It has no fixed default since the crypto
+        // profile supplies one (#1834).
         let t = build_template();
         assert!(
-            t.contains("#tls-min-version = \"1.2\""),
-            "tls-min-version must render as a quoted string, got:\n{t}"
+            t.contains("#tls-min-version = \"<unset>\""),
+            "tls-min-version must render as a quoted placeholder, got:\n{t}"
         );
         assert!(
-            !t.contains("#tls-min-version = 1.2"),
+            !t.contains("#tls-min-version = 1."),
             "tls-min-version must NOT render as a bare float"
+        );
+        assert!(
+            t.contains("#crypto-profile = \"pq-preferred\""),
+            "crypto-profile must show its default, got:\n{t}"
         );
     }
 

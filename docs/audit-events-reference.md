@@ -126,6 +126,13 @@ identifying where in the handshake the failure occurred.
 | Event | Fields | Purpose |
 |---|---|---|
 | `tls.handshake_failed` | `peer`, `reason`, `stage`, `action`, `result` | TLS handshake failure with `stage = "accept"\|"verify"\|"identity_extract"`. |
+| `tls.classical_fallback` | `surface`, `peer`, `kx_group`, `peer_key`, `suppressed`, `action="tls_handshake"`, `result="classical"` | Under the `pq-preferred` crypto profile, a handshake on `surface` (`tls`, `websocket`, `mqtt`, `federation`, `enrollment`, `siem`) used a classical key exchange or a classical peer certificate key (ADR 0039). Recorded at most once an hour per surface, peer address, `kx_group` and `peer_key`; `suppressed` counts the repeats since the previous record of that kind. Watch these reach zero before moving to `pq-only`. |
+
+## `crypto` — crypto policy
+
+| Event | Fields | Purpose |
+|---|---|---|
+| `crypto.policy_applied` | `profile`, `kx_groups`, `tls_versions`, `cipher_suites`, `signature_algorithms`, `action="configure"`, `result="success"` | The crypto policy in force, recorded once at startup (ADR 0039). |
 
 ## `cert` — server certificate rotation
 
