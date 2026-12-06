@@ -21,7 +21,6 @@ use tokio::sync::RwLock;
 
 use crate::error::EnrollmentError;
 use crate::keypair::ZeroizingKeyPair;
-#[cfg(feature = "post-quantum")]
 use crate::mldsa::{MlDsaCa, MlDsaRevokedCert};
 
 /// Default CRL validity period in days.
@@ -133,9 +132,7 @@ pub struct RevocationStore {
     /// two signing backends is populated.
     issuer: Option<Issuer<'static, ZeroizingKeyPair>>,
     /// Pure ML-DSA-87 CA for CRL signing (RFC 9881, #502). When present, CRLs
-    /// are hand-assembled and ML-DSA-signed via `MlDsaCa::issue_crl` instead
-    /// of the classical rcgen path.
-    #[cfg(feature = "post-quantum")]
+    /// are signed through [`MlDsaCa::issue_crl`] instead of [`Self::issuer`].
     mldsa_ca: Option<MlDsaCa>,
     /// CRL validity period in days.
     crl_validity_days: u32,
@@ -205,7 +202,6 @@ impl RevocationStore {
             db_path,
             entries: RwLock::new(entries),
             issuer: Some(issuer),
-            #[cfg(feature = "post-quantum")]
             mldsa_ca: None,
             crl_validity_days: DEFAULT_CRL_VALIDITY_DAYS,
             cached_crl: RwLock::new(None),
@@ -225,12 +221,10 @@ impl RevocationStore {
     /// Create a revocation store backed by a pure ML-DSA-87 CA (RFC 9881,
     /// #502).
     ///
-    /// Generated CRLs are hand-assembled and ML-DSA-signed via
-    /// `MlDsaCa::issue_crl` rather than the classical rcgen path — rcgen
-    /// cannot parse or sign with an ML-DSA key. The `crlNumber` persistence,
-    /// wall-clock fallback, and caching behaviour are identical to
-    /// [`Self::new`].
-    #[cfg(feature = "post-quantum")]
+    /// Generated CRLs are signed through [`MlDsaCa::issue_crl`], which holds
+    /// the ML-DSA key (rcgen cannot load one itself). The `crlNumber`
+    /// persistence, wall-clock fallback, and caching behaviour are identical
+    /// to [`Self::new`].
     pub async fn new_mldsa(db_path: PathBuf, mldsa_ca: MlDsaCa) -> Result<Self, EnrollmentError> {
         let (entries, stored_serial) = if db_path.exists() {
             let data = tokio::fs::read_to_string(&db_path).await.map_err(|e| {
@@ -406,7 +400,6 @@ impl RevocationStore {
 
         // Route to the ML-DSA backend when configured (#502); otherwise the
         // classical rcgen path.
-        #[cfg(feature = "post-quantum")]
         if let Some(mldsa_ca) = &self.mldsa_ca {
             return self.generate_crl_mldsa(mldsa_ca, serial).await;
         }
@@ -468,7 +461,6 @@ impl RevocationStore {
     }
 
     /// Generate an ML-DSA-87-signed CRL PEM (RFC 9881, #502).
-    #[cfg(feature = "post-quantum")]
     async fn generate_crl_mldsa(
         &self,
         mldsa_ca: &MlDsaCa,
@@ -511,7 +503,6 @@ impl RevocationStore {
 
 /// PEM-encode CRL DER bytes with the `X509 CRL` label (RFC 7468), matching the
 /// classical rcgen path's PEM output shape.
-#[cfg(feature = "post-quantum")]
 fn der_to_crl_pem(der: &[u8]) -> String {
     let b64 = rustgate_core::b64::encode(der);
     let wrapped = b64
@@ -527,17 +518,10 @@ fn der_to_crl_pem(der: &[u8]) -> String {
 ///
 /// Returns `None` for the unspecified/unknown case, so the CRL entry omits the
 /// reason-code extension rather than emitting `unspecified(0)`.
-#[cfg(feature = "post-quantum")]
-fn parse_crl_reason(reason: &str) -> Option<x509_cert::ext::pkix::CrlReason> {
-    use x509_cert::ext::pkix::CrlReason;
-    match reason.to_lowercase().as_str() {
-        "key_compromise" | "keycompromise" => Some(CrlReason::KeyCompromise),
-        "ca_compromise" | "cacompromise" => Some(CrlReason::CaCompromise),
-        "affiliation_changed" | "affiliationchanged" => Some(CrlReason::AffiliationChanged),
-        "superseded" => Some(CrlReason::Superseded),
-        "cessation_of_operation" | "cessationofoperation" => Some(CrlReason::CessationOfOperation),
-        "privilege_withdrawn" | "privilegewithdrawn" => Some(CrlReason::PrivilegeWithdrawn),
-        _ => None,
+fn parse_crl_reason(reason: &str) -> Option<RevocationReason> {
+    match parse_revocation_reason(reason) {
+        RevocationReason::Unspecified => None,
+        known => Some(known),
     }
 }
 
@@ -932,11 +916,10 @@ mod tests {
     /// ML-DSA-87-backed store (#502) issues an ML-DSA-signed CRL: the PEM
     /// carries the `X509 CRL` label, revoked entries survive, and the parsed
     /// CRL's signatureAlgorithm is id-ml-dsa-87.
-    #[cfg(feature = "post-quantum")]
     #[tokio::test]
     async fn mldsa_store_generates_ml_dsa_signed_crl() {
         let ca = rustgate_test_utils::mldsa::generate_mldsa_ca("Revocation ML-DSA CA");
-        let mldsa_ca = MlDsaCa::from_der(ca.cert_der, ca.secret_key).unwrap();
+        let mldsa_ca = MlDsaCa::from_der(ca.cert_der, ca.key_pkcs8_der).unwrap();
 
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("revocations.json");

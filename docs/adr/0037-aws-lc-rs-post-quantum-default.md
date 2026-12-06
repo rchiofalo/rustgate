@@ -56,7 +56,8 @@ certificate verification on.
   `fips` + `mldsa-certs` `compile_error!` are removed. Under the AWS-LC-FIPS
   4.x module, ML-DSA verifies and the provider still reports FIPS mode.
 - `rustgate-enrollment`'s separate `post-quantum` feature (ML-DSA-87
-  certificate *issuance* via `fips204`) is unchanged.
+  certificate *issuance* via `fips204`) is unchanged. (Later, #1825 moved
+  issuance to rcgen + aws-lc-rs and made that feature a no-op too.)
 
 ## Alternatives considered
 

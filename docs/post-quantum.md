@@ -53,9 +53,11 @@ preferred. It is still accepted and logs that it changes nothing.
 
 ## Certificate Authentication
 
-**Issuance (#502):** the `post-quantum` feature of `rustgate-enrollment`
-issues pure ML-DSA-87 certificates and CRLs (RFC 9881) using the pure-Rust
-`fips204` crate.
+**Issuance (#502, #1825):** `rustgate-enrollment` issues pure ML-DSA-87
+certificates and CRLs (RFC 9881) through rcgen, signed by aws-lc-rs. It is
+built in every configuration, and in `fips` builds the signing runs inside the
+AWS-LC FIPS module. The CA key is PKCS#8 in any of its encodings, so a key
+from `openssl genpkey -algorithm ML-DSA-87` loads as is.
 
 **Verification (#501):** on in every build. A chain is only verified with
 ML-DSA when its issuer key is ML-DSA, which means a trust anchor the operator

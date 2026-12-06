@@ -3,24 +3,24 @@
 
 //! Pure ML-DSA-87 X.509 certificate and CRL issuance (RFC 9881).
 //!
-//! `rcgen` — the classical issuance engine in [`crate::signing`] and
-//! [`crate::revocation`] — cannot emit ML-DSA certificates: its ML-DSA path
-//! is gated behind `aws_lc_rs_unstable`, is mutually exclusive with `fips`,
-//! and produces pure certificates in a shape rustgate does not control. This
-//! module therefore hand-assembles the X.509 structures with `x509-cert` /
-//! `der` and signs the DER-encoded `TBSCertificate` / `TBSCertList` with the
-//! pure-Rust [`fips204`] FIPS 204 implementation.
+//! Certificates and CRLs are built by `rcgen`, the same engine as the
+//! classical path in [`crate::signing`] and [`crate::revocation`], and signed
+//! by aws-lc-rs, the library that also verifies ML-DSA in TLS and that runs
+//! inside the FIPS module on `fips` builds. rcgen 0.14 can sign with ML-DSA
+//! but cannot load an existing ML-DSA private key or parse an ML-DSA public
+//! key, so this module supplies both: an rcgen signing key backed by an
+//! aws-lc-rs [`PqdsaKeyPair`], and a public-key wrapper for the key a CSR
+//! carries. The CSR's proof-of-possession is checked with aws-lc-rs directly,
+//! because x509-parser cannot verify ML-DSA signatures.
 //!
 //! # Scope — pure ML-DSA-87, not composite
 //!
 //! This delivers **pure** ML-DSA-87 issuance under the RFC 9881 OID
 //! `2.16.840.1.101.3.4.3.19` (parameters absent). The Composite ML-DSA +
 //! ECDSA hybrid path that ADR 0019 targets for the CNSA 2.0 transition
-//! window remains deferred until `draft-ietf-lamps-pq-composite-sigs`
-//! becomes an RFC and the composite OIDs are finalized; see
-//! [`crate::ca_algorithm`]. Selecting an ML-DSA algorithm without an
-//! [`MlDsaCa`] configured on the signer still fails closed
-//! ([`crate::signing::issue_mldsa_unavailable`]).
+//! window is not implemented; see [`crate::ca_algorithm`]. Selecting an
+//! ML-DSA algorithm without an [`MlDsaCa`] configured on the signer still
+//! fails closed ([`crate::signing::issue_mldsa_unavailable`]).
 //!
 //! # Security posture
 //!
@@ -29,141 +29,160 @@
 //!   [`crate::signing::CsrSigner::sign_csr`]. The CSR contributes only its
 //!   ML-DSA public key, and only after its proof-of-possession self-signature
 //!   verifies ([`MlDsaCa::verify_csr_pop`]).
-//! - Issued leaves carry exactly BasicConstraints `CA:FALSE`, KeyUsage
-//!   `digitalSignature`, and ExtKeyUsage `clientAuth` — no SANs, no custom
-//!   extensions.
-//! - The CA secret key is held as serialized bytes in [`Zeroizing`] and the
-//!   `fips204` private key is reconstructed per signature; the transient
-//!   stack copy of the serialized key is wiped immediately after expansion.
-//!   (The expanded `fips204` key itself is not `Zeroize`-able upstream, so
-//!   that residual lives on the stack for the duration of one signing call.)
+//! - Issued leaves carry BasicConstraints `CA:FALSE`, KeyUsage
+//!   `digitalSignature`, ExtKeyUsage `clientAuth` and rcgen's subject key
+//!   identifier — no SANs, no custom extensions — and a random serial number.
+//! - [`MlDsaCa::from_der`] refuses a CA certificate whose public key is not
+//!   the CA private key's, so a mismatched pair fails at load instead of
+//!   issuing certificates no client can verify.
+//! - The CA private key lives in an aws-lc-rs [`PqdsaKeyPair`]; the PKCS#8
+//!   bytes it was parsed from are wiped once parsing is done.
 
 use std::fmt;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
-use der::asn1::{BitString, GeneralizedTime, OctetString, SetOfVec, Uint, UtcTime, Utf8StringRef};
-use der::oid::{AssociatedOid, ObjectIdentifier};
-use der::{Any, Decode, Encode};
-use fips204::ml_dsa_87;
-use fips204::traits::{SerDes, Signer, Verifier};
-use x509_cert::attr::AttributeTypeAndValue;
-use x509_cert::certificate::{Certificate, TbsCertificate, Version};
-use x509_cert::crl::{CertificateList, RevokedCert, TbsCertList};
-use x509_cert::ext::Extension;
-use x509_cert::ext::pkix::{
-    BasicConstraints, CrlNumber, CrlReason, ExtendedKeyUsage, KeyUsage, KeyUsages,
+use aws_lc_rs::signature::{
+    KeyPair as _, ML_DSA_87, ML_DSA_87_SIGNING, PqdsaKeyPair, UnparsedPublicKey,
 };
-use x509_cert::name::{Name, RdnSequence, RelativeDistinguishedName};
-use x509_cert::request::CertReq;
-use x509_cert::serial_number::SerialNumber;
-use x509_cert::spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
-use x509_cert::time::{Time, Validity};
+use rcgen::{
+    CertificateParams, CertificateRevocationListParams, DistinguishedName, DnType,
+    ExtendedKeyUsagePurpose, IsCa, Issuer, KeyIdMethod, KeyUsagePurpose, PublicKeyData,
+    RevocationReason, RevokedCertParams, SerialNumber, SignatureAlgorithm, SigningKey,
+};
+use rustls_pki_types::CertificateDer;
+use time::OffsetDateTime;
+use x509_parser::certification_request::X509CertificationRequest;
+use x509_parser::prelude::FromDer;
+use x509_parser::x509::AlgorithmIdentifier;
 use zeroize::Zeroizing;
 
 use crate::error::EnrollmentError;
 
-/// id-ml-dsa-87 (RFC 9881 / NIST CSOR): `2.16.840.1.101.3.4.3.19`.
-///
-/// `new_unwrap` is a `const fn`; evaluating it in this `const` binding means
-/// a malformed literal would fail at compile time (const-eval), never at
-/// runtime.
-const OID_ML_DSA_87: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.3.19");
-/// id-at-commonName (`2.5.4.3`).
-const OID_COMMON_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.3");
-/// id-at-organizationName (`2.5.4.10`).
-const OID_ORGANIZATION_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.10");
-/// id-kp-clientAuth (`1.3.6.1.5.5.7.3.2`).
-const OID_CLIENT_AUTH: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.2");
+/// id-ml-dsa-87 (RFC 9881 / NIST CSOR).
+const ML_DSA_87_OID: &str = "2.16.840.1.101.3.4.3.19";
 
-/// Leaf certificate validity window (365 days), matching the classical path.
-const LEAF_VALIDITY: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+/// Leaf certificate validity window, matching the classical path.
+const LEAF_VALIDITY: time::Duration = time::Duration::days(365);
 /// Backdate `notBefore` to tolerate client/server clock skew, matching the
-/// classical path's 5-minute backdate.
-const CLOCK_SKEW_BACKDATE: Duration = Duration::from_secs(5 * 60);
-
-/// The RFC 9881 `AlgorithmIdentifier` for id-ml-dsa-87 with **absent**
-/// parameters (`parameters` is `None`, i.e. the field is omitted).
-#[must_use]
-pub fn id_ml_dsa_87() -> AlgorithmIdentifierOwned {
-    AlgorithmIdentifierOwned {
-        oid: OID_ML_DSA_87,
-        parameters: None,
-    }
-}
+/// classical path.
+const CLOCK_SKEW_BACKDATE: time::Duration = time::Duration::minutes(5);
 
 /// A revoked-certificate entry for [`MlDsaCa::issue_crl`].
 #[derive(Debug, Clone)]
 pub struct MlDsaRevokedCert {
-    /// Big-endian serial-number magnitude bytes (leading zeros are stripped
-    /// during encoding).
+    /// Big-endian serial-number magnitude bytes.
     pub serial: Vec<u8>,
     /// When the certificate was revoked.
     pub revocation_time: SystemTime,
-    /// Optional RFC 5280 reason code (emitted as a CRL entry extension).
-    pub reason: Option<CrlReason>,
+    /// Optional RFC 5280 reason code. `None` omits the reason-code entry
+    /// extension.
+    pub reason: Option<RevocationReason>,
 }
 
-/// A pure ML-DSA-87 issuing CA: the CA certificate DER plus the `fips204`
-/// secret key needed to sign issued leaves and CRLs.
-///
-/// The secret key is stored as its serialized `fips204` form wrapped in
-/// [`Zeroizing`] so it is wiped on drop; the expanded signing key is
-/// reconstructed on demand for each signature.
+/// An aws-lc-rs ML-DSA-87 key pair, usable as an rcgen signing key.
+struct MlDsaSigningKey(PqdsaKeyPair);
+
+impl PublicKeyData for MlDsaSigningKey {
+    fn der_bytes(&self) -> &[u8] {
+        self.0.public_key().as_ref()
+    }
+
+    fn algorithm(&self) -> &'static SignatureAlgorithm {
+        &rcgen::PKCS_ML_DSA_87
+    }
+}
+
+impl SigningKey for MlDsaSigningKey {
+    fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
+        // aws-lc-rs signs pure ML-DSA with an empty context string, which is
+        // what RFC 9881 requires for X.509 signatures.
+        let mut signature = vec![0u8; ML_DSA_87_SIGNING.signature_len()];
+        let len = self
+            .0
+            .sign(msg, &mut signature)
+            .map_err(|_| rcgen::Error::RingUnspecified)?;
+        signature.truncate(len);
+        Ok(signature)
+    }
+}
+
+/// A subject's raw ML-DSA-87 public key, as rcgen public-key data.
+struct MlDsaPublicKey<'a>(&'a [u8]);
+
+impl PublicKeyData for MlDsaPublicKey<'_> {
+    fn der_bytes(&self) -> &[u8] {
+        self.0
+    }
+
+    fn algorithm(&self) -> &'static SignatureAlgorithm {
+        &rcgen::PKCS_ML_DSA_87
+    }
+}
+
+/// A pure ML-DSA-87 issuing CA: the CA certificate DER plus the signing key
+/// needed to issue leaves and CRLs.
 pub struct MlDsaCa {
     /// The CA certificate as DER (returned verbatim to enrolling clients).
     ca_cert_der: Vec<u8>,
-    /// The CA certificate subject, used as the `issuer` of issued leaves/CRLs.
-    issuer_name: Name,
-    /// Serialized `fips204` ML-DSA-87 secret key (`SK_LEN` bytes), wiped on
-    /// drop.
-    secret_key: Zeroizing<Vec<u8>>,
+    /// rcgen issuer built from the CA certificate, signing with the CA key.
+    issuer: Issuer<'static, MlDsaSigningKey>,
 }
 
 impl fmt::Debug for MlDsaCa {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MlDsaCa")
             .field("ca_cert_der_len", &self.ca_cert_der.len())
-            .field("secret_key", &"[REDACTED]")
+            .field("signing_key", &"[REDACTED]")
             .finish_non_exhaustive()
     }
 }
 
 impl MlDsaCa {
-    /// Construct an issuing CA from operator-supplied cert DER and the
-    /// serialized `fips204` ML-DSA-87 secret key.
+    /// Construct an issuing CA from its certificate DER and its ML-DSA-87
+    /// private key as PKCS#8 DER.
+    ///
+    /// Any PKCS#8 encoding of the private key is accepted (seed, expanded, or
+    /// both), so a key made with `openssl genpkey -algorithm ML-DSA-87` loads
+    /// as is. The key bytes are wiped once parsed.
     ///
     /// # Errors
     ///
-    /// Returns [`EnrollmentError::Config`] if the certificate does not parse,
-    /// does not advertise id-ml-dsa-87, or if the secret key is not exactly
-    /// `SK_LEN` bytes.
-    pub fn from_der(cert_der: Vec<u8>, secret_key: Vec<u8>) -> Result<Self, EnrollmentError> {
-        let cert = Certificate::from_der(&cert_der).map_err(|e| {
-            EnrollmentError::Config(format!("failed to parse ML-DSA CA certificate: {e}"))
+    /// Returns [`EnrollmentError::Config`] if the key is not an ML-DSA-87
+    /// private key, the certificate does not parse, or the certificate's
+    /// public key is not the private key's.
+    pub fn from_der(cert_der: Vec<u8>, key_pkcs8_der: Vec<u8>) -> Result<Self, EnrollmentError> {
+        let key_pkcs8_der = Zeroizing::new(key_pkcs8_der);
+        let key = PqdsaKeyPair::from_pkcs8(&ML_DSA_87_SIGNING, &key_pkcs8_der).map_err(|e| {
+            EnrollmentError::Config(format!(
+                "ML-DSA CA key is not an ML-DSA-87 PKCS#8 private key: {e}"
+            ))
         })?;
 
-        if cert.signature_algorithm.oid != OID_ML_DSA_87 {
-            return Err(EnrollmentError::Config(format!(
-                "ML-DSA CA certificate signature algorithm is `{}`, expected id-ml-dsa-87 \
-                 (2.16.840.1.101.3.4.3.19)",
-                cert.signature_algorithm.oid
-            )));
+        {
+            let (_, cert) = x509_parser::parse_x509_certificate(&cert_der).map_err(|e| {
+                EnrollmentError::Config(format!("failed to parse ML-DSA CA certificate: {e}"))
+            })?;
+            let spki = cert.public_key();
+            if !is_ml_dsa_87(&spki.algorithm)
+                || spki.subject_public_key.data.as_ref() != key.public_key().as_ref()
+            {
+                return Err(EnrollmentError::Config(
+                    "ML-DSA CA certificate's public key does not match the ML-DSA-87 CA key"
+                        .to_string(),
+                ));
+            }
         }
 
-        if secret_key.len() != ml_dsa_87::SK_LEN {
-            return Err(EnrollmentError::Config(format!(
-                "ML-DSA-87 CA secret key must be {} bytes, got {}",
-                ml_dsa_87::SK_LEN,
-                secret_key.len()
-            )));
-        }
+        let issuer = Issuer::from_ca_cert_der(
+            &CertificateDer::from(cert_der.as_slice()),
+            MlDsaSigningKey(key),
+        )
+        .map_err(|e| EnrollmentError::Config(format!("failed to build ML-DSA CA issuer: {e}")))?;
 
-        let issuer_name = cert.tbs_certificate.subject.clone();
         Ok(Self {
             ca_cert_der: cert_der,
-            issuer_name,
-            secret_key: Zeroizing::new(secret_key),
+            issuer,
         })
     }
 
@@ -173,122 +192,71 @@ impl MlDsaCa {
         &self.ca_cert_der
     }
 
-    /// Reconstruct the expanded `fips204` signing key from the stored bytes.
-    ///
-    /// The transient stack copy of the serialized key is zeroized after the
-    /// key is expanded.
-    fn private_key(&self) -> Result<ml_dsa_87::PrivateKey, EnrollmentError> {
-        if self.secret_key.len() != ml_dsa_87::SK_LEN {
-            return Err(EnrollmentError::Config(format!(
-                "ML-DSA-87 CA secret key must be {} bytes, got {}",
-                ml_dsa_87::SK_LEN,
-                self.secret_key.len()
-            )));
-        }
-        // `[u8; SK_LEN]` is `Copy`, so `try_from_bytes` receives its own copy
-        // and the local `arr` remains ours to wipe.
-        let mut arr = [0u8; ml_dsa_87::SK_LEN];
-        arr.copy_from_slice(&self.secret_key);
-        let key = ml_dsa_87::PrivateKey::try_from_bytes(arr).map_err(|e| {
-            EnrollmentError::Config(format!("failed to load ML-DSA-87 CA secret key: {e}"))
-        })?;
-        zeroize::Zeroize::zeroize(&mut arr);
-        Ok(key)
-    }
-
-    /// ML-DSA-sign a byte string with the CA key using the empty context
-    /// (`ctx = &[]`), as RFC 9881 mandates for X.509 signatures.
-    fn sign_bytes(&self, msg: &[u8]) -> Result<[u8; ml_dsa_87::SIG_LEN], EnrollmentError> {
-        let key = self.private_key()?;
-        key.try_sign(msg, &[])
-            .map_err(|e| EnrollmentError::Signing(format!("ML-DSA-87 signing failed: {e}")))
-    }
-
     /// Verify a PKCS#10 CSR's ML-DSA-87 proof-of-possession self-signature and
     /// return the raw ML-DSA public key bytes.
     ///
-    /// Parses the `CertReq`, checks that both the subject SPKI algorithm and
-    /// the request's outer signature algorithm are id-ml-dsa-87, then verifies
-    /// the signature over the DER-encoded `CertReqInfo` with the embedded
-    /// public key. A tampered or mismatched signature is rejected.
+    /// Checks that both the subject public key and the request's signature are
+    /// id-ml-dsa-87 with absent parameters, then verifies the signature over
+    /// the encoded `CertificationRequestInfo` with the embedded public key. A
+    /// tampered or mismatched signature is rejected.
     ///
     /// # Errors
     ///
     /// Returns [`EnrollmentError::Csr`] for any parse failure, non-ML-DSA
-    /// algorithm, malformed key/signature length, or failed proof-of-possession.
+    /// algorithm, malformed key, or failed proof-of-possession.
     pub fn verify_csr_pop(csr_der: &[u8]) -> Result<Vec<u8>, EnrollmentError> {
-        let csr = CertReq::from_der(csr_der)
+        let (rest, csr) = X509CertificationRequest::from_der(csr_der)
             .map_err(|e| EnrollmentError::Csr(format!("failed to parse ML-DSA CSR: {e}")))?;
-
-        if csr.info.public_key.algorithm.oid != OID_ML_DSA_87 {
-            return Err(EnrollmentError::Csr(format!(
-                "CSR subject public key algorithm is `{}`, expected id-ml-dsa-87",
-                csr.info.public_key.algorithm.oid
-            )));
-        }
-        if csr.algorithm.oid != OID_ML_DSA_87 {
-            return Err(EnrollmentError::Csr(format!(
-                "CSR signature algorithm is `{}`, expected id-ml-dsa-87",
-                csr.algorithm.oid
-            )));
-        }
-
-        let pk_bytes = csr
-            .info
-            .public_key
-            .subject_public_key
-            .as_bytes()
-            .ok_or_else(|| {
-                EnrollmentError::Csr("CSR public key BIT STRING has unused bits".to_string())
-            })?;
-        if pk_bytes.len() != ml_dsa_87::PK_LEN {
-            return Err(EnrollmentError::Csr(format!(
-                "CSR public key is {} bytes, expected {} for ML-DSA-87",
-                pk_bytes.len(),
-                ml_dsa_87::PK_LEN
-            )));
-        }
-        let mut pk_arr = [0u8; ml_dsa_87::PK_LEN];
-        pk_arr.copy_from_slice(pk_bytes);
-        let public_key = ml_dsa_87::PublicKey::try_from_bytes(pk_arr)
-            .map_err(|e| EnrollmentError::Csr(format!("invalid ML-DSA-87 public key: {e}")))?;
-
-        // The signed content is the DER-encoded CertReqInfo. DER is canonical,
-        // so re-encoding the parsed structure reproduces the signed bytes.
-        let info_der = csr
-            .info
-            .to_der()
-            .map_err(|e| EnrollmentError::Csr(format!("failed to re-encode CertReqInfo: {e}")))?;
-
-        let sig_bytes = csr.signature.as_bytes().ok_or_else(|| {
-            EnrollmentError::Csr("CSR signature BIT STRING has unused bits".to_string())
-        })?;
-        if sig_bytes.len() != ml_dsa_87::SIG_LEN {
-            return Err(EnrollmentError::Csr(format!(
-                "CSR signature is {} bytes, expected {} for ML-DSA-87",
-                sig_bytes.len(),
-                ml_dsa_87::SIG_LEN
-            )));
-        }
-        let mut sig_arr = [0u8; ml_dsa_87::SIG_LEN];
-        sig_arr.copy_from_slice(sig_bytes);
-
-        if !public_key.verify(&info_der, &sig_arr, &[]) {
+        if !rest.is_empty() {
             return Err(EnrollmentError::Csr(
-                "CSR proof-of-possession signature verification failed".to_string(),
+                "trailing data after ML-DSA CSR".to_string(),
             ));
         }
 
-        Ok(pk_bytes.to_vec())
+        let info = &csr.certification_request_info;
+        if !is_ml_dsa_87(&info.subject_pki.algorithm) {
+            return Err(EnrollmentError::Csr(format!(
+                "CSR subject public key algorithm is `{}`, expected id-ml-dsa-87",
+                info.subject_pki.algorithm.algorithm
+            )));
+        }
+        if !is_ml_dsa_87(&csr.signature_algorithm) {
+            return Err(EnrollmentError::Csr(format!(
+                "CSR signature algorithm is `{}`, expected id-ml-dsa-87",
+                csr.signature_algorithm.algorithm
+            )));
+        }
+
+        let public_key = &info.subject_pki.subject_public_key;
+        let expected_len = ML_DSA_87_SIGNING.public_key_len();
+        if public_key.unused_bits != 0 || public_key.data.len() != expected_len {
+            return Err(EnrollmentError::Csr(format!(
+                "CSR public key is not a {expected_len}-byte ML-DSA-87 key"
+            )));
+        }
+        if csr.signature_value.unused_bits != 0 {
+            return Err(EnrollmentError::Csr(
+                "CSR signature BIT STRING has unused bits".to_string(),
+            ));
+        }
+
+        UnparsedPublicKey::new(&ML_DSA_87, public_key.data.as_ref())
+            .verify(info.raw, csr.signature_value.data.as_ref())
+            .map_err(|_| {
+                EnrollmentError::Csr(
+                    "CSR proof-of-possession signature verification failed".to_string(),
+                )
+            })?;
+
+        Ok(public_key.data.to_vec())
     }
 
     /// Issue a leaf client certificate over the given raw ML-DSA-87 public key.
     ///
-    /// The `subject_pubkey` is the raw `PK_LEN`-byte ML-DSA public key (as
-    /// returned by [`Self::verify_csr_pop`]); the SubjectPublicKeyInfo is
-    /// rebuilt canonically here rather than trusting the CSR's encoding. The
-    /// Common Name is the authenticated `cn` (not the CSR subject) and the
-    /// Organization is `org`.
+    /// The `subject_pubkey` is the raw ML-DSA public key (as returned by
+    /// [`Self::verify_csr_pop`]); the SubjectPublicKeyInfo is rebuilt here
+    /// rather than copied from the CSR. The Common Name is the authenticated
+    /// `cn` (not the CSR subject) and the Organization is `org`.
     ///
     /// # Errors
     ///
@@ -300,80 +268,48 @@ impl MlDsaCa {
         cn: &str,
         org: &str,
     ) -> Result<Vec<u8>, EnrollmentError> {
-        if subject_pubkey.len() != ml_dsa_87::PK_LEN {
+        let expected_len = ML_DSA_87_SIGNING.public_key_len();
+        if subject_pubkey.len() != expected_len {
             return Err(EnrollmentError::Csr(format!(
-                "subject public key is {} bytes, expected {} for ML-DSA-87",
-                subject_pubkey.len(),
-                ml_dsa_87::PK_LEN
+                "subject public key is {} bytes, expected {expected_len} for ML-DSA-87",
+                subject_pubkey.len()
             )));
         }
 
-        let spki = SubjectPublicKeyInfoOwned {
-            algorithm: id_ml_dsa_87(),
-            subject_public_key: BitString::from_bytes(subject_pubkey)
-                .map_err(|e| sign_err("failed to encode subject public key", e))?,
-        };
+        // rcgen encodes each name attribute itself, so `,` or `=` in `cn` or
+        // `org` cannot inject extra attributes.
+        let mut dn = DistinguishedName::new();
+        dn.push(DnType::CommonName, cn);
+        dn.push(DnType::OrganizationName, org);
 
-        let now = SystemTime::now();
-        let validity = Validity {
-            not_before: to_x509_time(now - CLOCK_SKEW_BACKDATE)?,
-            not_after: to_x509_time(now + LEAF_VALIDITY)?,
-        };
+        let now = OffsetDateTime::now_utc();
+        let mut params = CertificateParams::default();
+        params.serial_number = Some(random_serial()?);
+        params.distinguished_name = dn;
+        params.not_before = now - CLOCK_SKEW_BACKDATE;
+        params.not_after = now + LEAF_VALIDITY;
+        params.is_ca = IsCa::ExplicitNoCa;
+        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
 
-        // Exactly the classical hardening: CA:FALSE, digitalSignature,
-        // clientAuth. No SANs, no custom extensions.
-        let extensions = vec![
-            make_extension(
-                &BasicConstraints {
-                    ca: false,
-                    path_len_constraint: None,
-                },
-                true,
-            )?,
-            make_extension(&KeyUsage(KeyUsages::DigitalSignature.into()), true)?,
-            make_extension(&ExtendedKeyUsage(vec![OID_CLIENT_AUTH]), false)?,
-        ];
-
-        let tbs = TbsCertificate {
-            version: Version::V3,
-            serial_number: random_serial()?,
-            signature: id_ml_dsa_87(),
-            issuer: self.issuer_name.clone(),
-            validity,
-            subject: build_dn(cn, org)?,
-            subject_public_key_info: spki,
-            issuer_unique_id: None,
-            subject_unique_id: None,
-            extensions: Some(extensions),
-        };
-
-        let tbs_der = tbs
-            .to_der()
-            .map_err(|e| sign_err("failed to DER-encode TBSCertificate", e))?;
-        let sig = self.sign_bytes(&tbs_der)?;
-
-        let cert = Certificate {
-            tbs_certificate: tbs,
-            signature_algorithm: id_ml_dsa_87(),
-            signature: BitString::from_bytes(&sig)
-                .map_err(|e| sign_err("failed to encode certificate signature", e))?,
-        };
-
-        cert.to_der()
-            .map_err(|e| sign_err("failed to DER-encode certificate", e))
+        let cert = params
+            .signed_by(&MlDsaPublicKey(subject_pubkey), &self.issuer)
+            .map_err(|e| {
+                EnrollmentError::Signing(format!("failed to sign ML-DSA-87 certificate: {e}"))
+            })?;
+        Ok(cert.der().to_vec())
     }
 
     /// Issue an ML-DSA-87-signed X.509 CRL.
     ///
-    /// Mirrors the semantics of the classical
-    /// [`crate::revocation::RevocationStore`] CRL generation: a monotonic
-    /// `crl_number` (id-ce-cRLNumber extension), `thisUpdate` / `nextUpdate`,
-    /// and per-entry reason codes.
+    /// Mirrors the classical [`crate::revocation::RevocationStore`] CRL: a
+    /// `crlNumber` extension, `thisUpdate` / `nextUpdate`, and per-entry
+    /// reason codes.
     ///
     /// # Errors
     ///
     /// Returns [`EnrollmentError::Signing`] for any encoding or signing
-    /// failure, or a malformed serial number.
+    /// failure.
     pub fn issue_crl(
         &self,
         revoked: &[MlDsaRevokedCert],
@@ -383,139 +319,48 @@ impl MlDsaCa {
     ) -> Result<Vec<u8>, EnrollmentError> {
         let revoked_certs = revoked
             .iter()
-            .map(|entry| {
-                let serial = SerialNumber::new(&entry.serial)
-                    .map_err(|e| sign_err("invalid revoked-certificate serial", e))?;
-                let crl_entry_extensions = entry
-                    .reason
-                    .map(|reason| make_extension(&reason, false))
-                    .transpose()?
-                    .map(|ext| vec![ext]);
-                Ok(RevokedCert {
-                    serial_number: serial,
-                    revocation_date: to_x509_time(entry.revocation_time)?,
-                    crl_entry_extensions,
-                })
+            .map(|entry| RevokedCertParams {
+                serial_number: SerialNumber::from_slice(&entry.serial),
+                revocation_time: OffsetDateTime::from(entry.revocation_time),
+                reason_code: entry.reason,
+                invalidity_date: None,
             })
-            .collect::<Result<Vec<_>, EnrollmentError>>()?;
+            .collect();
 
-        let crl_number_ext = make_extension(
-            &CrlNumber(
-                Uint::new(&crl_number.to_be_bytes())
-                    .map_err(|e| sign_err("failed to encode crlNumber", e))?,
-            ),
-            false,
-        )?;
-
-        let tbs = TbsCertList {
-            version: Version::V2,
-            signature: id_ml_dsa_87(),
-            issuer: self.issuer_name.clone(),
-            this_update: to_x509_time(this_update)?,
-            next_update: Some(to_x509_time(next_update)?),
-            revoked_certificates: if revoked_certs.is_empty() {
-                None
-            } else {
-                Some(revoked_certs)
-            },
-            crl_extensions: Some(vec![crl_number_ext]),
+        let params = CertificateRevocationListParams {
+            this_update: OffsetDateTime::from(this_update),
+            next_update: OffsetDateTime::from(next_update),
+            crl_number: SerialNumber::from(crl_number),
+            issuing_distribution_point: None,
+            revoked_certs,
+            key_identifier_method: KeyIdMethod::Sha256,
         };
 
-        let tbs_der = tbs
-            .to_der()
-            .map_err(|e| sign_err("failed to DER-encode TBSCertList", e))?;
-        let sig = self.sign_bytes(&tbs_der)?;
-
-        let crl = CertificateList {
-            tbs_cert_list: tbs,
-            signature_algorithm: id_ml_dsa_87(),
-            signature: BitString::from_bytes(&sig)
-                .map_err(|e| sign_err("failed to encode CRL signature", e))?,
-        };
-
-        crl.to_der()
-            .map_err(|e| sign_err("failed to DER-encode CRL", e))
+        let crl = params
+            .signed_by(&self.issuer)
+            .map_err(|e| EnrollmentError::Signing(format!("failed to sign ML-DSA-87 CRL: {e}")))?;
+        Ok(crl.der().to_vec())
     }
 }
 
-/// Map an encoding/signing error to [`EnrollmentError::Signing`] with context.
-fn sign_err(context: &str, e: impl fmt::Display) -> EnrollmentError {
-    EnrollmentError::Signing(format!("{context}: {e}"))
+/// Whether an `AlgorithmIdentifier` is id-ml-dsa-87 with absent parameters,
+/// as RFC 9881 requires.
+fn is_ml_dsa_87(alg: &AlgorithmIdentifier<'_>) -> bool {
+    alg.algorithm.to_id_string() == ML_DSA_87_OID && alg.parameters.is_none()
 }
 
-/// Build a distinguished name with `O` then `CN` relative distinguished names,
-/// each carrying a UTF8String attribute value.
-///
-/// Building the RDNs programmatically (rather than from an RFC 4514 string)
-/// avoids DN-injection when `cn` or `org` contain `,`, `=`, or other
-/// escape-significant characters.
-fn build_dn(cn: &str, org: &str) -> Result<Name, EnrollmentError> {
-    let rdn = |oid: ObjectIdentifier,
-               value: &str|
-     -> Result<RelativeDistinguishedName, EnrollmentError> {
-        let attr = AttributeTypeAndValue {
-            oid,
-            value: Any::encode_from(
-                &Utf8StringRef::new(value)
-                    .map_err(|e| sign_err("invalid distinguished-name value", e))?,
-            )
-            .map_err(|e| sign_err("failed to encode distinguished-name value", e))?,
-        };
-        let mut set = SetOfVec::new();
-        set.insert(attr)
-            .map_err(|e| sign_err("failed to build relative distinguished name", e))?;
-        Ok(RelativeDistinguishedName(set))
-    };
-
-    Ok(RdnSequence(vec![
-        rdn(OID_ORGANIZATION_NAME, org)?,
-        rdn(OID_COMMON_NAME, cn)?,
-    ]))
-}
-
-/// Build an X.509 [`Extension`] from a typed, OID-associated, DER-encodable
-/// value.
-fn make_extension<T>(value: &T, critical: bool) -> Result<Extension, EnrollmentError>
-where
-    T: Encode + AssociatedOid,
-{
-    let der = value
-        .to_der()
-        .map_err(|e| sign_err("failed to encode extension value", e))?;
-    Ok(Extension {
-        extn_id: T::OID,
-        critical,
-        extn_value: OctetString::new(der)
-            .map_err(|e| sign_err("failed to wrap extension value", e))?,
-    })
-}
-
-/// Convert a [`SystemTime`] to an X.509 [`Time`], choosing UTCTime for years
-/// before 2050 and GeneralizedTime otherwise, per RFC 5280 §4.1.2.5.
-fn to_x509_time(t: SystemTime) -> Result<Time, EnrollmentError> {
-    let gt = GeneralizedTime::from_system_time(t).map_err(|e| sign_err("invalid time value", e))?;
-    let dt = gt.to_date_time();
-    if dt.year() < 2050 {
-        let utc = UtcTime::from_date_time(dt).map_err(|e| sign_err("invalid UTCTime value", e))?;
-        Ok(Time::UtcTime(utc))
-    } else {
-        Ok(Time::GeneralTime(gt))
-    }
-}
-
-/// Generate a random, positive, ≤ 20-byte X.509 serial number.
+/// Generate a random, positive, 20-byte X.509 serial number.
 ///
 /// The high bit of the first byte is cleared (so the DER integer stays
-/// positive without a leading sign octet, keeping the encoding at 20 bytes)
-/// and its high nibble is forced non-zero (so the value is never zero and has
-/// no leading zero byte to strip).
+/// positive without a leading sign octet) and the next bit is set (so the
+/// value is never zero and has no leading zero byte to strip).
 fn random_serial() -> Result<SerialNumber, EnrollmentError> {
-    let rng = SystemRandom::new();
     let mut bytes = [0u8; 20];
-    rng.fill(&mut bytes)
+    SystemRandom::new()
+        .fill(&mut bytes)
         .map_err(|_| EnrollmentError::Signing("failed to generate serial number".to_string()))?;
     bytes[0] = (bytes[0] & 0x7f) | 0x40;
-    SerialNumber::new(&bytes).map_err(|e| sign_err("failed to build serial number", e))
+    Ok(SerialNumber::from_slice(&bytes))
 }
 
 #[cfg(test)]
@@ -526,67 +371,53 @@ fn random_serial() -> Result<SerialNumber, EnrollmentError> {
     unused_results
 )]
 mod tests {
-    use x509_cert::request::CertReqInfo;
+    use std::time::Duration;
+
+    use fips204::ml_dsa_87;
+    use fips204::traits::{SerDes, Verifier};
+    use rcgen::KeyPair;
+    use rustgate_test_utils::mldsa::{MlDsaTestCa, generate_mldsa_ca};
 
     use super::*;
 
-    /// Generate an ML-DSA-87 CSR for `cn`, returning `(csr_der, pubkey_bytes)`.
-    fn build_mldsa_csr(cn: &str) -> (Vec<u8>, Vec<u8>) {
-        let (pk, sk) = ml_dsa_87::try_keygen().expect("keygen");
-        let pk_bytes = pk.into_bytes();
-
-        let spki = SubjectPublicKeyInfoOwned {
-            algorithm: id_ml_dsa_87(),
-            subject_public_key: BitString::from_bytes(&pk_bytes).expect("pk bitstring"),
-        };
-        let info = CertReqInfo {
-            version: x509_cert::request::Version::V1,
-            subject: build_dn(cn, "CsrOrg").expect("dn"),
-            public_key: spki,
-            attributes: Default::default(),
-        };
-        let info_der = info.to_der().expect("info der");
-        let sig = sk.try_sign(&info_der, &[]).expect("sign csr");
-        let csr = CertReq {
-            info,
-            algorithm: id_ml_dsa_87(),
-            signature: BitString::from_bytes(&sig).expect("sig bitstring"),
-        };
-        (csr.to_der().expect("csr der"), pk_bytes.to_vec())
+    fn signer_for(ca: &MlDsaTestCa) -> MlDsaCa {
+        MlDsaCa::from_der(ca.cert_der.clone(), ca.key_pkcs8_der.clone()).expect("load MlDsaCa")
     }
 
-    /// Reconstruct a `fips204` public key from raw bytes.
-    fn public_key_from_bytes(bytes: &[u8]) -> ml_dsa_87::PublicKey {
-        let mut arr = [0u8; ml_dsa_87::PK_LEN];
-        arr.copy_from_slice(bytes);
-        ml_dsa_87::PublicKey::try_from_bytes(arr).expect("pk from bytes")
+    fn csr_params(cn: &str) -> CertificateParams {
+        let mut params = CertificateParams::default();
+        params.distinguished_name.push(DnType::CommonName, cn);
+        params
     }
 
-    /// The RFC 9881 id-ml-dsa-87 OID string.
+    /// An rcgen ML-DSA-87 CSR for `cn`, returning `(csr_der, public_key)`.
+    fn mldsa_csr(cn: &str) -> (Vec<u8>, Vec<u8>) {
+        let key = KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87).expect("keygen");
+        let csr = csr_params(cn).serialize_request(&key).expect("csr");
+        (csr.der().to_vec(), key.public_key_raw().to_vec())
+    }
+
+    /// Verify a signature with `fips204`, a separate ML-DSA implementation
+    /// from the aws-lc-rs signer.
+    fn fips204_verifies(public_key: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+        let pk = ml_dsa_87::PublicKey::try_from_bytes(public_key.try_into().expect("pk length"))
+            .expect("fips204 public key");
+        let sig: [u8; ml_dsa_87::SIG_LEN] = sig.try_into().expect("signature length");
+        pk.verify(msg, &sig, &[])
+    }
+
     const ML_DSA_87_OID_STR: &str = "2.16.840.1.101.3.4.3.19";
 
-    #[test]
-    fn oid_absent_parameters() {
-        let alg = id_ml_dsa_87();
-        assert_eq!(alg.oid.to_string(), ML_DSA_87_OID_STR);
-        assert!(
-            alg.parameters.is_none(),
-            "RFC 9881 requires absent parameters for id-ml-dsa-87"
-        );
-    }
-
-    /// CRITICAL correctness gate: full round-trip. Generate an ML-DSA CA,
-    /// build an ML-DSA CSR, verify PoP, issue a leaf, re-parse it with
-    /// `x509-parser`, and independently verify the certificate signature by
-    /// re-signing-checking the TBS bytes against the CA public key with
-    /// `fips204`. Also pins the signatureAlgorithm OID with absent params.
+    /// Correctness gate: issue a leaf through the full path, re-parse it with
+    /// x509-parser, and verify the signature over the TBS bytes with
+    /// `fips204`. Also pins the signature algorithm OID with absent
+    /// parameters.
     #[test]
     fn issue_leaf_round_trip_independently_verifies() {
-        let ca = rustgate_test_utils::mldsa::generate_mldsa_ca("Round Trip CA");
-        let signer = MlDsaCa::from_der(ca.cert_der.clone(), ca.secret_key.clone())
-            .expect("construct MlDsaCa");
+        let ca = generate_mldsa_ca("Round Trip CA");
+        let signer = signer_for(&ca);
 
-        let (csr_der, csr_pk) = build_mldsa_csr("csr-subject-ignored");
+        let (csr_der, csr_pk) = mldsa_csr("csr-subject-ignored");
         let verified_pk = MlDsaCa::verify_csr_pop(&csr_der).expect("PoP must verify");
         assert_eq!(
             verified_pk, csr_pk,
@@ -596,58 +427,46 @@ mod tests {
         let leaf_der = signer
             .issue_leaf(&verified_pk, "authenticated-user", "IssuerOrg")
             .expect("issue leaf");
-
-        // Re-parse with the independent x509-parser implementation.
         let (_, leaf) = x509_parser::parse_x509_certificate(&leaf_der).expect("parse issued leaf");
 
-        // signatureAlgorithm OID == id-ml-dsa-87, parameters absent.
         assert_eq!(
-            leaf.signature_algorithm.algorithm.to_string(),
+            leaf.signature_algorithm.algorithm.to_id_string(),
             ML_DSA_87_OID_STR
         );
         assert!(
             leaf.signature_algorithm.parameters.is_none(),
             "issued cert signatureAlgorithm must have absent parameters"
         );
-
-        // Independently verify: extract the raw TBS bytes and the signature
-        // from the x509-parser view (an independent DER implementation), then
-        // verify against the CA public key with fips204.
-        let tbs_raw = leaf.tbs_certificate.as_ref();
-        let sig_raw: &[u8] = leaf.signature_value.data.as_ref();
         assert_eq!(
-            sig_raw.len(),
-            ml_dsa_87::SIG_LEN,
-            "signature length must match ML-DSA-87"
-        );
-        let mut sig_arr = [0u8; ml_dsa_87::SIG_LEN];
-        sig_arr.copy_from_slice(sig_raw);
-        let ca_pk = public_key_from_bytes(&ca.public_key);
-        assert!(
-            ca_pk.verify(tbs_raw, &sig_arr, &[]),
-            "independent fips204 verification of the leaf signature must pass"
+            leaf.public_key().subject_public_key.data.as_ref(),
+            csr_pk.as_slice(),
+            "leaf must carry the CSR's public key"
         );
 
-        // A single-bit flip in the TBS must break verification (sanity).
-        let mut tampered = tbs_raw.to_vec();
+        let tbs = leaf.tbs_certificate.as_ref();
+        let sig = leaf.signature_value.data.as_ref();
+        assert!(
+            fips204_verifies(&ca.public_key, tbs, sig),
+            "fips204 must verify the leaf signature against the CA key"
+        );
+        let mut tampered = tbs.to_vec();
         tampered[0] ^= 0x01;
         assert!(
-            !ca_pk.verify(&tampered, &sig_arr, &[]),
-            "tampered TBS must fail independent verification"
+            !fips204_verifies(&ca.public_key, &tampered, sig),
+            "a tampered TBS must fail verification"
         );
     }
 
     #[test]
     fn issue_leaf_uses_authenticated_cn_and_no_sans() {
-        let ca = rustgate_test_utils::mldsa::generate_mldsa_ca("CN Test CA");
-        let signer = MlDsaCa::from_der(ca.cert_der, ca.secret_key).expect("construct MlDsaCa");
+        let ca = generate_mldsa_ca("CN Test CA");
+        let signer = signer_for(&ca);
 
-        let (csr_der, _) = build_mldsa_csr("attacker-cn");
+        let (csr_der, _) = mldsa_csr("attacker-cn");
         let pk = MlDsaCa::verify_csr_pop(&csr_der).expect("PoP");
         let leaf_der = signer
             .issue_leaf(&pk, "real-user", "RealOrg")
             .expect("issue");
-
         let (_, leaf) = x509_parser::parse_x509_certificate(&leaf_der).expect("parse");
 
         assert_eq!(
@@ -673,17 +492,47 @@ mod tests {
         );
         let eku = leaf
             .extended_key_usage()
-            .expect("EKU present")
-            .expect("EKU parse");
+            .expect("EKU parse")
+            .expect("EKU present");
         assert!(eku.value.client_auth, "leaf must have clientAuth EKU");
-        assert!(!leaf.is_ca(), "leaf must be CA:FALSE");
+        assert!(!eku.value.server_auth, "leaf must not have serverAuth EKU");
+        let bc = leaf
+            .basic_constraints()
+            .expect("BasicConstraints parse")
+            .expect("BasicConstraints present");
+        assert!(!bc.value.ca, "leaf must be CA:FALSE");
+        let ku = leaf
+            .key_usage()
+            .expect("KeyUsage parse")
+            .expect("KeyUsage present");
+        assert!(ku.value.digital_signature());
+        assert!(!ku.value.key_cert_sign(), "leaf must not sign certificates");
+    }
+
+    #[test]
+    fn issued_serials_are_random() {
+        let ca = generate_mldsa_ca("Serial CA");
+        let signer = signer_for(&ca);
+        let (csr_der, _) = mldsa_csr("serial");
+        let pk = MlDsaCa::verify_csr_pop(&csr_der).expect("PoP");
+
+        let serial = |der: Vec<u8>| {
+            let (_, cert) = x509_parser::parse_x509_certificate(&der).expect("parse");
+            cert.raw_serial().to_vec()
+        };
+        let first = serial(signer.issue_leaf(&pk, "u", "O").expect("first"));
+        let second = serial(signer.issue_leaf(&pk, "u", "O").expect("second"));
+        assert_eq!(first.len(), 20);
+        assert_ne!(
+            first, second,
+            "re-issuing for the same key must not reuse the serial"
+        );
     }
 
     #[test]
     fn verify_csr_pop_rejects_tampered_signature() {
-        let (mut csr_der, _) = build_mldsa_csr("tamper");
-        // Flip a bit deep in the signature region (the signature is the last
-        // field of the CertReq DER).
+        let (mut csr_der, _) = mldsa_csr("tamper");
+        // The signature is the last field of the request.
         let last = csr_der.len() - 1;
         csr_der[last] ^= 0xff;
         assert!(
@@ -692,44 +541,55 @@ mod tests {
         );
     }
 
+    /// Presents key A's public key but signs with key B.
+    struct SwappedKey {
+        presented: KeyPair,
+        signer: KeyPair,
+    }
+
+    impl PublicKeyData for SwappedKey {
+        fn der_bytes(&self) -> &[u8] {
+            self.presented.der_bytes()
+        }
+
+        fn algorithm(&self) -> &'static SignatureAlgorithm {
+            self.presented.algorithm()
+        }
+    }
+
+    impl SigningKey for SwappedKey {
+        fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
+            self.signer.sign(msg)
+        }
+    }
+
     #[test]
     fn verify_csr_pop_rejects_mismatched_key() {
-        // Build a CSR whose SPKI is key A but whose signature is over an info
-        // signed by key B — a proof-of-possession mismatch.
-        let (pk_a, _sk_a) = ml_dsa_87::try_keygen().expect("keygen a");
-        let (_pk_b, sk_b) = ml_dsa_87::try_keygen().expect("keygen b");
-        let pk_a_bytes = pk_a.into_bytes();
-
-        let spki = SubjectPublicKeyInfoOwned {
-            algorithm: id_ml_dsa_87(),
-            subject_public_key: BitString::from_bytes(&pk_a_bytes).expect("bitstring"),
+        let key = SwappedKey {
+            presented: KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87).expect("keygen a"),
+            signer: KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87).expect("keygen b"),
         };
-        let info = CertReqInfo {
-            version: x509_cert::request::Version::V1,
-            subject: build_dn("mismatch", "Org").expect("dn"),
-            public_key: spki,
-            attributes: Default::default(),
-        };
-        let info_der = info.to_der().expect("info der");
-        // Sign with the WRONG key (sk_b) — does not match SPKI (pk_a).
-        let sig = sk_b.try_sign(&info_der, &[]).expect("sign");
-        let csr = CertReq {
-            info,
-            algorithm: id_ml_dsa_87(),
-            signature: BitString::from_bytes(&sig).expect("sig"),
-        };
-        let csr_der = csr.to_der().expect("csr der");
-
+        let csr = csr_params("mismatch").serialize_request(&key).expect("csr");
         assert!(
-            MlDsaCa::verify_csr_pop(&csr_der).is_err(),
-            "mismatched-key CSR must be rejected"
+            MlDsaCa::verify_csr_pop(csr.der()).is_err(),
+            "a CSR signed by a different key than it presents must be rejected"
         );
     }
 
     #[test]
+    fn verify_csr_pop_rejects_classical_csr() {
+        let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).expect("keygen");
+        let csr = csr_params("classical")
+            .serialize_request(&key)
+            .expect("csr");
+        let err = MlDsaCa::verify_csr_pop(csr.der()).expect_err("ECDSA CSR must be rejected");
+        assert!(err.to_string().contains("expected id-ml-dsa-87"), "{err}");
+    }
+
+    #[test]
     fn crl_round_trip_independently_verifies() {
-        let ca = rustgate_test_utils::mldsa::generate_mldsa_ca("CRL CA");
-        let signer = MlDsaCa::from_der(ca.cert_der, ca.secret_key).expect("construct MlDsaCa");
+        let ca = generate_mldsa_ca("CRL CA");
+        let signer = signer_for(&ca);
 
         let now = SystemTime::now();
         let next = now + Duration::from_secs(7 * 24 * 60 * 60);
@@ -737,10 +597,10 @@ mod tests {
             MlDsaRevokedCert {
                 serial: vec![0x12, 0x34, 0x56],
                 revocation_time: now,
-                reason: Some(CrlReason::KeyCompromise),
+                reason: Some(RevocationReason::KeyCompromise),
             },
             MlDsaRevokedCert {
-                serial: vec![0xab, 0xcd],
+                serial: vec![0x2b, 0xcd],
                 revocation_time: now,
                 reason: None,
             },
@@ -749,38 +609,45 @@ mod tests {
         let crl_der = signer
             .issue_crl(&revoked, now, next, 42)
             .expect("issue crl");
-
-        // Re-parse with x509-parser and pin structural facts.
         let (_, crl) = x509_parser::parse_x509_crl(&crl_der).expect("parse crl");
+
         assert_eq!(
-            crl.iter_revoked_certificates().count(),
-            2,
-            "both revoked entries must be present"
-        );
-        assert_eq!(
-            crl.signature_algorithm.algorithm.to_string(),
+            crl.signature_algorithm.algorithm.to_id_string(),
             ML_DSA_87_OID_STR
         );
-
-        // Independently verify the CRL signature against the CA public key.
-        // Re-encode the parsed CertificateList to recover the exact TBS bytes.
-        let list = CertificateList::from_der(&crl_der).expect("re-decode crl");
-        let tbs_der = list.tbs_cert_list.to_der().expect("tbs der");
-        let sig_bytes = list.signature.as_bytes().expect("crl signature bytes");
-        assert_eq!(sig_bytes.len(), ml_dsa_87::SIG_LEN);
-        let mut sig_arr = [0u8; ml_dsa_87::SIG_LEN];
-        sig_arr.copy_from_slice(sig_bytes);
-        let ca_pk = public_key_from_bytes(&ca.public_key);
+        let entries: Vec<_> = crl.iter_revoked_certificates().collect();
+        assert_eq!(entries.len(), 2, "both revoked entries must be present");
+        let compromised = entries
+            .iter()
+            .find(|e| e.raw_serial() == [0x12, 0x34, 0x56])
+            .expect("first entry");
+        assert_eq!(
+            compromised.reason_code().map(|(_, code)| code),
+            Some(x509_parser::x509::ReasonCode::KeyCompromise)
+        );
+        let plain = entries
+            .iter()
+            .find(|e| e.raw_serial() == [0x2b, 0xcd])
+            .expect("second entry");
         assert!(
-            ca_pk.verify(&tbs_der, &sig_arr, &[]),
-            "independent fips204 verification of the CRL signature must pass"
+            plain.reason_code().is_none(),
+            "no reason means no reason-code extension"
+        );
+
+        assert!(
+            fips204_verifies(
+                &ca.public_key,
+                crl.tbs_cert_list.as_ref(),
+                crl.signature_value.data.as_ref()
+            ),
+            "fips204 must verify the CRL signature against the CA key"
         );
     }
 
     #[test]
     fn crl_number_is_monotonic_in_output() {
-        let ca = rustgate_test_utils::mldsa::generate_mldsa_ca("Monotonic CA");
-        let signer = MlDsaCa::from_der(ca.cert_der, ca.secret_key).expect("construct MlDsaCa");
+        let ca = generate_mldsa_ca("Monotonic CA");
+        let signer = signer_for(&ca);
         let now = SystemTime::now();
         let next = now + Duration::from_secs(3600);
 
@@ -799,10 +666,20 @@ mod tests {
     }
 
     #[test]
-    fn from_der_rejects_wrong_secret_key_length() {
-        let ca = rustgate_test_utils::mldsa::generate_mldsa_ca("Reject CA");
-        let err = MlDsaCa::from_der(ca.cert_der, vec![0u8; 10])
-            .expect_err("short secret key must be rejected");
-        assert!(matches!(err, EnrollmentError::Config(_)));
+    fn from_der_rejects_a_classical_key() {
+        let ca = generate_mldsa_ca("Reject CA");
+        let p384 = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).expect("keygen");
+        let err = MlDsaCa::from_der(ca.cert_der, p384.serialize_der())
+            .expect_err("a P-384 key must be rejected");
+        assert!(matches!(err, EnrollmentError::Config(_)), "{err}");
+    }
+
+    #[test]
+    fn from_der_rejects_a_key_that_does_not_match_the_certificate() {
+        let ca = generate_mldsa_ca("Cert CA");
+        let other = generate_mldsa_ca("Other CA");
+        let err = MlDsaCa::from_der(ca.cert_der, other.key_pkcs8_der)
+            .expect_err("another CA's key must be rejected");
+        assert!(err.to_string().contains("does not match"), "{err}");
     }
 }

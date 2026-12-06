@@ -6,30 +6,22 @@
 //! Defines the [`CaAlgorithm`] enum — the set of signature algorithms the
 //! enrollment CA can be asked to issue under. The classical variants
 //! ([`CaAlgorithm::EcdsaP384`], [`CaAlgorithm::EcdsaP256`],
-//! [`CaAlgorithm::Rsa2048`]) produce certificates; the ML-DSA variants exist
-//! so the public surface, config parsing, and the fail-closed guard in
-//! `signing.rs` can be written and reviewed now, ahead of the upstream crypto
-//! landing.
+//! [`CaAlgorithm::Rsa2048`]) produce certificates.
 //!
-//! # Why the ML-DSA variants do not issue yet
+//! # ML-DSA
 //!
-//! Per ADR 0019 (`docs/adr/0019-cnsa2-hybrid-mldsa.md`), rustgate's
-//! CNSA 2.0 target is **Composite ML-DSA + ECDSA** hybrid certificates
-//! (IETF LAMPS hybrid-signature draft / RFC 9655 draft), **not** pure
-//! ML-DSA. Two upstream blockers stand in the way of issuance:
+//! [`CaAlgorithm::MlDsa87`] issues **pure** ML-DSA-87 certificates (RFC 9881)
+//! when an [`crate::mldsa::MlDsaCa`] is attached to the signer, in every
+//! build including `fips`. Without one, and for
+//! [`CaAlgorithm::MlDsa44`] / [`CaAlgorithm::MlDsa65`], selection fails closed
+//! with an actionable error (see [`crate::signing::issue_mldsa_unavailable`])
+//! instead of silently issuing a classical certificate.
 //!
-//! 1. `rcgen`'s ML-DSA path is gated behind `aws_lc_rs_unstable` and is
-//!    **mutually exclusive with `fips`** — enabling it would break every
-//!    FIPS build in the workspace
-//!    ([aws-lc-rs #964](https://github.com/aws/aws-lc-rs/issues/964)).
-//! 2. Even with that feature on, `rcgen` emits **pure** ML-DSA certificates,
-//!    which ADR 0019's Decision explicitly rejects for the 2026–2030
-//!    transition window (legacy peers cannot verify them). The composite
-//!    OIDs are not finalized until late 2026.
-//!
-//! Selecting an ML-DSA algorithm therefore fails closed with an actionable
-//! error (see [`crate::signing`]) instead of silently issuing the wrong
-//! certificate format.
+//! Per ADR 0019 (`docs/adr/0019-cnsa2-hybrid-mldsa.md`), rustgate's CNSA 2.0
+//! target for the transition window is **Composite ML-DSA + ECDSA**
+//! certificates, because legacy peers cannot verify pure ML-DSA. The
+//! composite format is RFC 10073, but no Rust library implements it yet
+//! (#503), so the ML-DSA variants describe pure ML-DSA today.
 
 use std::fmt;
 use std::str::FromStr;
@@ -38,8 +30,8 @@ use serde::{Deserialize, Serialize};
 
 /// Signature algorithm the enrollment CA issues certificates and CRLs under.
 ///
-/// The classical variants issue today. The ML-DSA variants are scaffold for
-/// the CNSA 2.0 Composite ML-DSA hybrid path (ADR 0019 Phase 3) and are
+/// The classical variants issue today. Of the ML-DSA variants only
+/// `ml-dsa-87` issues, and only with an ML-DSA CA attached; the rest are
 /// **rejected at issuance time** — see [`is_post_quantum`] and
 /// [`is_composite_required`].
 ///
@@ -70,8 +62,9 @@ pub enum CaAlgorithm {
     /// fails closed at issuance per ADR 0019.
     #[serde(rename = "ml-dsa-65")]
     MlDsa65,
-    /// Composite ML-DSA-87 + ECDSA-P384 (NIST Level 5, the CNSA 2.0 target).
-    /// Scaffold only — fails closed at issuance per ADR 0019.
+    /// ML-DSA-87 (NIST Level 5, the CNSA 2.0 level). Issues pure ML-DSA-87
+    /// (RFC 9881) when an [`crate::mldsa::MlDsaCa`] is attached; fails closed
+    /// otherwise. The composite form ADR 0019 targets is not implemented.
     #[serde(rename = "ml-dsa-87")]
     MlDsa87,
 }

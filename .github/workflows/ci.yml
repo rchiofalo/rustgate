@@ -688,6 +688,8 @@ jobs:
         run: |
           cargo nextest run --locked -p rustgate-transport --features fips
           cargo nextest run --locked -p rustgate-http --features fips
+          # ML-DSA-87 certificate and CRL issuance inside the FIPS module (#1825).
+          cargo nextest run --locked -p rustgate-enrollment --features fips,est -E 'test(/mldsa|signing::tests/)'
 
   post-quantum:
     if: github.event.pull_request.draft == false || github.event_name == 'push'
@@ -736,14 +738,6 @@ jobs:
         run: |
           cargo clippy --locked -p rustgate-mavlink --features mavlink-pq --all-targets
           cargo nextest run --locked -p rustgate-mavlink --features mavlink-pq
-
-      # rustgate-enrollment's `post-quantum` feature is the pure-Rust fips204
-      # ML-DSA-87 issuance path (#502). It shares the `post-quantum` name, which
-      # the check-features powerset excludes, so it is covered here.
-      - name: Clippy + test enrollment ML-DSA-87 issuance (#502)
-        run: |
-          cargo clippy --locked -p rustgate-enrollment --features post-quantum,est --all-targets
-          cargo nextest run --locked -p rustgate-enrollment --features post-quantum,est
 
   binary-size:
     # Release-binary size regression gate (issue #832). Builds the same

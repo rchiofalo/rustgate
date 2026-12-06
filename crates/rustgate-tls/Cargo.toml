@@ -38,11 +38,9 @@ lru = { workspace = true, optional = true }
 spiffe = { workspace = true, optional = true }
 
 [dev-dependencies]
-# `mldsa` supplies the self-signed ML-DSA-87 test CA used by the ML-DSA
-# verification tests (#501). Enabled unconditionally because Cargo does not accept
-# `optional` dev-dependencies; the extra deps it pulls (fips204/x509-cert/der)
-# are pure Rust and carry no C-toolchain burden.
-rustgate-test-utils = { workspace = true, features = ["mldsa"] }
+# Includes the self-signed ML-DSA-87 test CA used by the ML-DSA verification
+# tests (#501).
+rustgate-test-utils = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "test-util"] }
 tempfile = { workspace = true }
 futures = { workspace = true }
