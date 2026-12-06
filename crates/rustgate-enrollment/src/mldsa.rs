@@ -58,7 +58,6 @@ use rustls_pki_types::CertificateDer;
 use time::OffsetDateTime;
 use x509_parser::asn1_rs::{Oid, oid};
 use x509_parser::certification_request::X509CertificationRequest;
-use x509_parser::extensions::ParsedExtension;
 use x509_parser::prelude::FromDer;
 use x509_parser::x509::AlgorithmIdentifier;
 use zeroize::Zeroizing;
@@ -198,16 +197,7 @@ impl MlDsaCa {
                     .to_string(),
             ));
         }
-        let crl_key_id = cert
-            .extensions()
-            .iter()
-            .find_map(|ext| match ext.parsed_extension() {
-                ParsedExtension::SubjectKeyIdentifier(id) => {
-                    Some(KeyIdMethod::PreSpecified(id.0.to_vec()))
-                }
-                _ => None,
-            })
-            .unwrap_or(KeyIdMethod::Sha256);
+        let crl_key_id = crate::revocation::ca_key_identifier(&cert);
         let subject = cert.subject().as_raw().to_vec();
 
         let issuer = Issuer::from_ca_cert_der(
@@ -476,6 +466,7 @@ mod tests {
     use fips204::traits::{SerDes, Verifier};
     use rcgen::KeyPair;
     use rustgate_test_utils::mldsa::{MlDsaTestCa, generate_mldsa_ca};
+    use x509_parser::extensions::ParsedExtension;
 
     use super::*;
 

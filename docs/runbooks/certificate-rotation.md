@@ -97,6 +97,7 @@ CA rotation affects all client and peer certificates. This is a high-impact oper
    ```bash
    cat old-ca.pem new-ca.pem > combined-ca.pem
    ```
+   If the enrollment server is on, point `--ca-key` at the CA that should issue (normally the new one). rustgate issues certificates and CRLs under the certificate in `--ca` that matches `--ca-key`, whatever its position in the file, and refuses to start if none matches. Its CRLs cover certificates from that CA only.
 
 3. Re-issue client certificates signed by the new CA.
 

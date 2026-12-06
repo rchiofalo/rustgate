@@ -12,9 +12,9 @@
 
 use rcgen::{
     CertificateSigningRequestParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
-    KeyUsagePurpose,
+    KeyUsagePurpose, PublicKeyData,
 };
-use rustls_pki_types::PrivateKeyDer;
+use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use zeroize::Zeroizing;
 
 use crate::ca_algorithm::CaAlgorithm;
@@ -63,17 +63,13 @@ impl CsrSigner {
         ca_key_pem: &str,
         organization: &str,
     ) -> Result<Self, EnrollmentError> {
-        // Extract original DER for enrollment responses via the shared
-        // PEM helper (uniform `ConfigError::PemParse` / `EmptyPem` mapping).
-        let mut certs = rustgate_core::pem::parse_certs(ca_cert_pem.as_bytes())
-            .map_err(|e| EnrollmentError::Config(format!("failed to parse CA cert PEM: {e}")))?;
-        // `parse_certs` guarantees non-empty — index 0 is safe.
-        let ca_cert_der = certs.remove(0).to_vec();
-
         // Load CA key — supports PKCS#8, PKCS#1 (RSA), and SEC1 (EC) PEM formats.
+        let key_pair = load_private_key(ca_key_pem)?;
+        // The certificate for this key, kept for enrollment responses.
+        let ca_cert_der = ca_cert_for_key(ca_cert_pem, &key_pair)?.to_vec();
         // Wrapped in ZeroizingKeyPair so the serialized-DER copy rcgen retains
         // is wiped on Drop (issue #766 / F-39).
-        let ca_key = ZeroizingKeyPair::new(load_private_key(ca_key_pem)?);
+        let ca_key = ZeroizingKeyPair::new(key_pair);
 
         // Build an Issuer directly from the CA cert DER and private key.
         // The Issuer extracts the subject DN and extensions needed for signing
@@ -243,6 +239,37 @@ pub fn issue_mldsa_unavailable(alg: CaAlgorithm) -> EnrollmentError {
          certificates (ADR 0019) are not implemented. Configure an ML-DSA-87 CA or select \
          a classical algorithm (ecdsa-p384, ecdsa-p256, rsa-2048)."
     ))
+}
+
+/// The certificate in `ca_cert_pem` whose public key is `key`'s.
+///
+/// `--ca` can hold several CAs (the CA rotation runbook concatenates the old
+/// and the new one), and the CA has to issue certificates and CRLs under the
+/// certificate it holds the key for: another certificate's name and key
+/// identifier over this key's signature verify nowhere.
+///
+/// # Errors
+///
+/// Returns [`EnrollmentError::Config`] if the PEM holds no certificates or
+/// none of them carries `key`'s public key.
+pub(crate) fn ca_cert_for_key(
+    ca_cert_pem: &str,
+    key: &impl PublicKeyData,
+) -> Result<CertificateDer<'static>, EnrollmentError> {
+    let certs = rustgate_core::pem::parse_certs(ca_cert_pem.as_bytes())
+        .map_err(|e| EnrollmentError::Config(format!("failed to parse CA cert PEM: {e}")))?;
+    certs
+        .into_iter()
+        .find(|der| {
+            x509_parser::parse_x509_certificate(der).is_ok_and(|(_, cert)| {
+                cert.public_key().subject_public_key.data.as_ref() == key.der_bytes()
+            })
+        })
+        .ok_or_else(|| {
+            EnrollmentError::Config(
+                "no certificate in the CA file matches the CA private key".to_string(),
+            )
+        })
 }
 
 /// Decode a PEM-encoded (or raw base64) CSR into its DER bytes.
@@ -1003,5 +1030,60 @@ cyOZxZiK
             .sign_csr_with_algorithm(&csr_pem, "pq-client", CaAlgorithm::MlDsa65)
             .expect_err("ml-dsa-65 is not implemented");
         assert!(matches!(err, EnrollmentError::Signing(_)), "{err}");
+    }
+
+    /// The CA rotation runbook concatenates the old and new CA into `--ca`.
+    /// The signer must issue under the certificate that matches its key, not
+    /// the first one in the file.
+    #[test]
+    fn signer_uses_the_ca_certificate_that_matches_its_key() {
+        use rustls_pki_types::pem::PemObject as _;
+        let old = rustgate_test_utils::certs::TestCa::new("Old CA");
+        let issuing = rustgate_test_utils::certs::TestCa::new("Issuing CA");
+        let bundle = format!("{}{}", old.cert_pem, issuing.cert_pem);
+        let signer = CsrSigner::from_pem(&bundle, &issuing.key_pem, "TestOrg").expect("signer");
+
+        let issuing_der =
+            rustls_pki_types::CertificateDer::from_pem_slice(issuing.cert_pem.as_bytes())
+                .expect("issuing CA DER");
+        assert_eq!(signer.ca_cert_der(), issuing_der.as_ref());
+
+        let leaf = signer
+            .sign_csr(&generate_csr("rotation"), "rotation")
+            .expect("sign");
+        let (_, leaf) = x509_parser::parse_x509_certificate(&leaf).expect("parse leaf");
+        let (_, ca) = x509_parser::parse_x509_certificate(&issuing_der).expect("parse CA");
+        assert_eq!(leaf.issuer().as_raw(), ca.subject().as_raw());
+        leaf.verify_signature(Some(ca.public_key()))
+            .expect("leaf verifies under the issuing CA");
+    }
+
+    #[test]
+    fn signer_refuses_a_key_that_matches_no_ca_certificate() {
+        let other = rustgate_test_utils::certs::TestCa::new("Other CA");
+        let issuing = rustgate_test_utils::certs::TestCa::new("Issuing CA");
+        let err = CsrSigner::from_pem(&other.cert_pem, &issuing.key_pem, "TestOrg")
+            .expect_err("the key belongs to a different CA");
+        assert!(
+            err.to_string().contains("matches the CA private key"),
+            "{err}"
+        );
+    }
+
+    /// Deployments made with the earlier docs have RSA-4096 CAs; the key match
+    /// must work for RSA as well as ECDSA.
+    #[test]
+    fn rsa_ca_key_matches_its_certificate() {
+        let key = KeyPair::generate_rsa_for(&rcgen::PKCS_RSA_SHA256, rcgen::RsaKeySize::_2048)
+            .expect("RSA keygen");
+        let mut params = rcgen::CertificateParams::default();
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "RSA CA");
+        params.is_ca = IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let cert = params.self_signed(&key).expect("self-sign");
+        let signer = CsrSigner::from_pem(&cert.pem(), &key.serialize_pem(), "TestOrg")
+            .expect("an RSA CA key must match its certificate");
+        assert!(signer.sign_csr(&generate_csr("rsa"), "rsa").is_ok());
     }
 }
