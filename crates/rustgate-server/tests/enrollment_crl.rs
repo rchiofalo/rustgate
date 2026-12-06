@@ -36,12 +36,15 @@ impl Drop for Server {
     }
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// Two distinct free ports. Both listeners are held until both numbers are
+/// known, so the two can never be the same port.
+fn free_ports() -> (u16, u16) {
+    let a = TcpListener::bind("127.0.0.1:0").unwrap();
+    let b = TcpListener::bind("127.0.0.1:0").unwrap();
+    (
+        a.local_addr().unwrap().port(),
+        b.local_addr().unwrap().port(),
+    )
 }
 
 fn write_file(dir: &std::path::Path, name: &str, contents: &str) -> std::path::PathBuf {
@@ -122,8 +125,7 @@ async fn served_crl_is_issued_by_the_enrollment_ca() {
     let ca_path = write_file(dir.path(), "ca.pem", &ca.cert_pem);
     let ca_key = write_file(dir.path(), "ca.key", &ca.key_pem);
     let db = dir.path().join("revocations.json");
-    let port = free_port();
-    let enroll_port = free_port();
+    let (port, enroll_port) = free_ports();
     let log_path = dir.path().join("server.log");
     let log = std::fs::File::create(&log_path).unwrap();
 

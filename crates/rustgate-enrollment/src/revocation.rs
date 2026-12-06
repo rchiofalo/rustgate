@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use rcgen::{
     CertificateRevocationListParams, Issuer, KeyIdMethod, KeyPair, RevocationReason,
@@ -135,8 +135,15 @@ pub struct RevocationStore {
     mldsa_ca: Option<MlDsaCa>,
     /// CRL validity period in days.
     crl_validity_days: u32,
-    /// Cached CRL PEM (regenerated on revocation).
-    cached_crl: RwLock<Option<String>>,
+    /// Cached CRL, regenerated on revocation and once half its validity has
+    /// passed.
+    cached_crl: RwLock<Option<CachedCrl>>,
+    /// Serializes writes of the database file, so snapshots reach disk in
+    /// the order they were taken and two writers never share the temp file.
+    persist_lock: tokio::sync::Mutex<()>,
+    /// The last write of the database failed: memory (and the served CRL)
+    /// holds revocations the disk does not. The next write records them.
+    persist_pending: AtomicBool,
     /// Last-issued CRL `crlNumber`. Persisted alongside the revoked-entry
     /// map so a process restart does not reset the counter (RFC 5280
     /// §5.2.3 — CRL verifiers enforce monotonic `crlNumber`). Each
@@ -204,13 +211,15 @@ impl RevocationStore {
             mldsa_ca: None,
             crl_validity_days: DEFAULT_CRL_VALIDITY_DAYS,
             cached_crl: RwLock::new(None),
+            persist_lock: tokio::sync::Mutex::new(()),
+            persist_pending: AtomicBool::new(false),
             crl_serial: AtomicU64::new(initial_serial),
         };
 
         // Issue the initial CRL (bumps `crl_serial` by 1) then persist so a
         // crash between this point and the first revocation does not re-use
         // the same `crlNumber` on the next boot (#765).
-        let crl = store.generate_crl_inner().await?;
+        let crl = store.build_cached_crl().await?;
         *store.cached_crl.write().await = Some(crl);
         store.persist().await?;
 
@@ -248,10 +257,12 @@ impl RevocationStore {
             mldsa_ca: Some(mldsa_ca),
             crl_validity_days: DEFAULT_CRL_VALIDITY_DAYS,
             cached_crl: RwLock::new(None),
+            persist_lock: tokio::sync::Mutex::new(()),
+            persist_pending: AtomicBool::new(false),
             crl_serial: AtomicU64::new(initial_serial),
         };
 
-        let crl = store.generate_crl_inner().await?;
+        let crl = store.build_cached_crl().await?;
         *store.cached_crl.write().await = Some(crl);
         store.persist().await?;
 
@@ -259,8 +270,12 @@ impl RevocationStore {
     }
 
     /// Set the CRL validity period in days.
+    ///
+    /// Drops the CRL built at construction, which used the default validity,
+    /// so the first one served uses this one.
     pub fn with_crl_validity_days(mut self, days: u32) -> Self {
         self.crl_validity_days = days;
+        *self.cached_crl.get_mut() = None;
         self
     }
 
@@ -276,6 +291,13 @@ impl RevocationStore {
     ) -> Result<bool, EnrollmentError> {
         let mut entries = self.entries.write().await;
         if entries.contains_key(serial) {
+            drop(entries);
+            // An earlier revocation reached the served CRL but not the disk.
+            // Write it now, so `already revoked` is only ever reported for a
+            // revocation that survives a restart.
+            if self.persist_pending.load(Ordering::Acquire) {
+                self.persist().await?;
+            }
             return Ok(false);
         }
 
@@ -299,7 +321,15 @@ impl RevocationStore {
         // revoked entry. A crash between the two previously could drop the
         // serial bump while keeping the revocation, handing out a CRL with
         // the same `crlNumber` but different contents on next boot (#765).
-        self.regenerate_crl().await?;
+        if let Err(e) = self.regenerate_crl().await {
+            // Nothing was served or written: undo, so a retry starts clean.
+            let _ = self.entries.write().await.remove(serial);
+            return Err(e);
+        }
+        // If the write fails the revocation stays in effect, in memory and
+        // in the served CRL, and `persist` marks the store dirty: the next
+        // write (a retry of this call, another revocation, or a CRL refresh)
+        // records it.
         self.persist().await?;
 
         rustgate_core::audit::enrollment_certificate_revoked(serial, reason, revoked_by);
@@ -336,19 +366,33 @@ impl RevocationStore {
 
     /// Get the current CRL as PEM-encoded data.
     ///
-    /// Returns the cached CRL, regenerating it if the cache is empty.
+    /// Returns the cached CRL while it is less than half way through its
+    /// validity, and issues a new one otherwise, so a CRL fetched from here
+    /// never expires before the next fetch would replace it.
     pub async fn crl_pem(&self) -> Result<String, EnrollmentError> {
-        let cached = self.cached_crl.read().await;
-        if let Some(crl) = cached.as_ref() {
-            return Ok(crl.clone());
+        let now = OffsetDateTime::now_utc();
+        if let Some(crl) = self.cached_crl.read().await.as_ref()
+            && now < crl.refresh_after
+        {
+            return Ok(crl.pem.clone());
         }
-        drop(cached);
 
-        self.regenerate_crl().await?;
-        let cached = self.cached_crl.read().await;
-        cached
-            .clone()
-            .ok_or_else(|| EnrollmentError::Config("CRL generation produced no output".to_string()))
+        // Rebuild under the write lock so concurrent readers do not each
+        // issue a CRL.
+        let mut cache = self.cached_crl.write().await;
+        if let Some(crl) = cache.as_ref()
+            && now < crl.refresh_after
+        {
+            return Ok(crl.pem.clone());
+        }
+        let crl = self.build_cached_crl().await?;
+        let pem = crl.pem.clone();
+        *cache = Some(crl);
+        drop(cache);
+        // The new CRL took a fresh `crlNumber`; record it so a restart never
+        // reissues it (#765).
+        self.persist().await?;
+        Ok(pem)
     }
 
     /// Persist the revocation database to disk.
@@ -363,6 +407,15 @@ impl RevocationStore {
     /// [`wall_clock_fallback_serial`] on load is the backstop against
     /// that class of loss.
     async fn persist(&self) -> Result<(), EnrollmentError> {
+        let _guard = self.persist_lock.lock().await;
+        let result = self.write_db().await;
+        self.persist_pending
+            .store(result.is_err(), Ordering::Release);
+        result
+    }
+
+    /// Write the current snapshot to disk. Callers hold `persist_lock`.
+    async fn write_db(&self) -> Result<(), EnrollmentError> {
         let entries = self.entries.read().await;
         let snapshot = StoredDb {
             format_version: DB_FORMAT_VERSION,
@@ -382,9 +435,21 @@ impl RevocationStore {
 
     /// Regenerate the CRL from the current revocation list and update the cache.
     async fn regenerate_crl(&self) -> Result<(), EnrollmentError> {
-        let crl = self.generate_crl_inner().await?;
+        let crl = self.build_cached_crl().await?;
         *self.cached_crl.write().await = Some(crl);
         Ok(())
+    }
+
+    /// Issue a CRL and work out when to replace it: half way through its
+    /// validity.
+    async fn build_cached_crl(&self) -> Result<CachedCrl, EnrollmentError> {
+        let issued_at = OffsetDateTime::now_utc();
+        let pem = self.generate_crl_inner().await?;
+        let half_validity = time::Duration::seconds(i64::from(self.crl_validity_days) * 43_200);
+        Ok(CachedCrl {
+            pem,
+            refresh_after: issued_at + half_validity,
+        })
     }
 
     /// Generate a CRL PEM from the current revocation entries.
@@ -522,6 +587,13 @@ fn parse_crl_reason(reason: &str) -> Option<RevocationReason> {
     }
 }
 
+/// A generated CRL and when to replace it.
+struct CachedCrl {
+    pem: String,
+    /// Half way through the CRL's validity.
+    refresh_after: OffsetDateTime,
+}
+
 /// A classical CA that signs CRLs: the rcgen issuer plus the key identifier
 /// its CRLs carry.
 struct ClassicalCrlSigner {
@@ -564,16 +636,12 @@ fn build_crl_issuer(
 ) -> Result<ClassicalCrlSigner, EnrollmentError> {
     // Shared PEM helpers from `rustgate_core::pem` for consistent
     // error mapping (`ConfigError::PemParse`).
-    let mut ca_certs = rustgate_core::pem::parse_certs(ca_cert_pem.as_bytes())
-        .map_err(|e| EnrollmentError::Config(format!("failed to parse CA cert PEM: {e}")))?;
-    // `parse_certs` guarantees non-empty.
-    let ca_cert_der = ca_certs.remove(0);
-
     let key_der = rustgate_core::pem::parse_key(ca_key_pem.as_bytes())
         .map_err(|e| EnrollmentError::Config(format!("failed to parse CA key PEM: {e}")))?;
 
     let key_pair = KeyPair::try_from(&key_der)
         .map_err(|e| EnrollmentError::Config(format!("failed to load CA key: {e}")))?;
+    let ca_cert_der = crate::signing::ca_cert_for_key(ca_cert_pem, &key_pair)?;
 
     let (_, cert) = x509_parser::parse_x509_certificate(&ca_cert_der)
         .map_err(|e| EnrollmentError::Config(format!("failed to parse CA certificate: {e}")))?;
@@ -1023,6 +1091,125 @@ mod tests {
         );
     }
 
+    /// `(crlNumber, thisUpdate, nextUpdate)` of a CRL PEM, times in seconds.
+    fn crl_info(pem: &str) -> (u64, i64, i64) {
+        let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+        let der = rustgate_core::b64::decode(body.trim()).unwrap();
+        let (_, crl) = x509_parser::parse_x509_crl(&der).unwrap();
+        (
+            crl.crl_number().unwrap().to_string().parse().unwrap(),
+            crl.last_update().timestamp(),
+            crl.next_update().unwrap().timestamp(),
+        )
+    }
+
+    /// A served CRL is replaced once half its validity has passed, so
+    /// `/api/crl` never hands out one at or past its `nextUpdate`. The new
+    /// `crlNumber` is written to disk.
+    #[tokio::test]
+    async fn crl_is_reissued_half_way_through_its_validity() {
+        let (cert_pem, key_pem) = test_ca();
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("revocations.json");
+        let store = RevocationStore::new(db_path.clone(), &cert_pem, &key_pem)
+            .await
+            .unwrap();
+
+        let first = store.crl_pem().await.unwrap();
+        assert_eq!(store.crl_pem().await.unwrap(), first, "fresh CRL is reused");
+
+        // Pretend half the validity has gone by.
+        store
+            .cached_crl
+            .write()
+            .await
+            .as_mut()
+            .unwrap()
+            .refresh_after = OffsetDateTime::now_utc() - time::Duration::seconds(1);
+        let second = store.crl_pem().await.unwrap();
+        let (first_number, _, _) = crl_info(&first);
+        let (second_number, _, _) = crl_info(&second);
+        assert!(second_number > first_number, "a stale CRL must be reissued");
+
+        let stored: StoredDb =
+            serde_json::from_str(&std::fs::read_to_string(&db_path).unwrap()).unwrap();
+        assert_eq!(
+            stored.last_crl_number, second_number,
+            "the reissued crlNumber must be persisted"
+        );
+    }
+
+    #[tokio::test]
+    async fn configured_validity_applies_to_the_first_served_crl() {
+        let (cert_pem, key_pem) = test_ca();
+        let dir = tempfile::tempdir().unwrap();
+        let store = RevocationStore::new(dir.path().join("revocations.json"), &cert_pem, &key_pem)
+            .await
+            .unwrap()
+            .with_crl_validity_days(1);
+        let (_, this_update, next_update) = crl_info(&store.crl_pem().await.unwrap());
+        assert_eq!(next_update - this_update, 86_400);
+    }
+
+    /// A revocation whose database write fails stays in effect, and a retry
+    /// writes it instead of reporting it already done.
+    #[tokio::test]
+    async fn failed_write_keeps_the_revocation_and_a_retry_writes_it() {
+        let (cert_pem, key_pem) = test_ca();
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("revocations.json");
+        let store = RevocationStore::new(db_path.clone(), &cert_pem, &key_pem)
+            .await
+            .unwrap();
+
+        // A directory where the temp file goes makes the write fail.
+        let blocker = db_path.with_extension("tmp");
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(store.revoke("aabb", "superseded", "admin").await.is_err());
+        assert!(
+            store.is_revoked("aabb").await,
+            "the revocation must stay in effect while the disk is failing"
+        );
+
+        std::fs::remove_dir(&blocker).unwrap();
+        assert!(
+            !store.revoke("aabb", "superseded", "admin").await.unwrap(),
+            "the retry finds it already revoked"
+        );
+        let reloaded = RevocationStore::new(db_path, &cert_pem, &key_pem)
+            .await
+            .unwrap();
+        assert!(
+            reloaded.is_revoked("aabb").await,
+            "the retry must have written the revocation to disk"
+        );
+    }
+
+    /// rcgen refuses to sign a CRL for a CA whose KeyUsage lacks cRLSign, and
+    /// the store issues one at construction, so such a CA fails at startup
+    /// with an error naming the missing usage.
+    #[tokio::test]
+    async fn ca_without_crl_sign_is_refused() {
+        let key = KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::default();
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "No CRL Sign CA");
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        params.key_usages = vec![rcgen::KeyUsagePurpose::KeyCertSign];
+        let cert = params.self_signed(&key).unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let err = RevocationStore::new(
+            dir.path().join("revocations.json"),
+            &cert.pem(),
+            &key.serialize_pem(),
+        )
+        .await
+        .expect_err("a CA without cRLSign cannot sign CRLs");
+        assert!(err.to_string().contains("cRLSign"), "{err}");
+    }
+
     /// OpenSSL gives CAs a SHA-1 subject key identifier. The CRL must carry
     /// that identifier, not one rcgen derives, or OpenSSL cannot match the
     /// CRL to its CA.
@@ -1134,5 +1321,39 @@ mod tests {
         .unwrap();
         let pem = store.crl_pem().await.unwrap();
         assert!(pem.contains("-----BEGIN X509 CRL-----"));
+    }
+
+    /// With several CAs in the CA file, CRLs are issued under the one that
+    /// matches the CA key, not the first one.
+    #[tokio::test]
+    async fn crl_issuer_is_the_ca_certificate_that_matches_the_key() {
+        let old = rustgate_test_utils::certs::TestCa::new("Old CA");
+        let issuing = rustgate_test_utils::certs::TestCa::new("Issuing CA");
+        let bundle = format!("{}{}", old.cert_pem, issuing.cert_pem);
+        let dir = tempfile::tempdir().unwrap();
+        let store = RevocationStore::new(
+            dir.path().join("revocations.json"),
+            &bundle,
+            &issuing.key_pem,
+        )
+        .await
+        .unwrap();
+
+        let pem = store.crl_pem().await.unwrap();
+        let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+        let der = rustgate_core::b64::decode(body.trim()).unwrap();
+        let (_, crl) = x509_parser::parse_x509_crl(&der).unwrap();
+        let issuing_der = {
+            let body: String = issuing
+                .cert_pem
+                .lines()
+                .filter(|l| !l.starts_with("-----"))
+                .collect();
+            rustgate_core::b64::decode(body.trim()).unwrap()
+        };
+        let (_, ca) = x509_parser::parse_x509_certificate(&issuing_der).unwrap();
+        assert_eq!(crl.issuer().as_raw(), ca.subject().as_raw());
+        crl.verify_signature(ca.public_key())
+            .expect("CRL verifies under the issuing CA");
     }
 }
