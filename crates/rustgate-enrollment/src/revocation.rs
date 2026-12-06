@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rcgen::{
-    CertificateRevocationListParams, Issuer, KeyPair, RevocationReason, RevokedCertParams,
-    SerialNumber,
+    CertificateRevocationListParams, Issuer, KeyIdMethod, KeyPair, RevocationReason,
+    RevokedCertParams, SerialNumber,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -126,11 +126,10 @@ pub struct RevocationStore {
     entries: RwLock<HashMap<String, RevokedEntry>>,
     /// Classical (rcgen) CA issuer for CRL signing.
     ///
-    /// The key is wrapped in [`ZeroizingKeyPair`] so rcgen's serialized-DER
-    /// copy is wiped on drop (issue #766 / F-39). `None` when the store is
-    /// backed by a pure ML-DSA CA (see [`Self::mldsa_ca`]); exactly one of the
-    /// two signing backends is populated.
-    issuer: Option<Issuer<'static, ZeroizingKeyPair>>,
+    /// `None` when the store is backed by a pure ML-DSA CA (see
+    /// [`Self::mldsa_ca`]); exactly one of the two signing backends is
+    /// populated.
+    issuer: Option<ClassicalCrlSigner>,
     /// Pure ML-DSA-87 CA for CRL signing (RFC 9881, #502). When present, CRLs
     /// are signed through [`MlDsaCa::issue_crl`] instead of [`Self::issuer`].
     mldsa_ca: Option<MlDsaCa>,
@@ -427,7 +426,7 @@ impl RevocationStore {
         let now = OffsetDateTime::now_utc();
         let next_update = now + time::Duration::days(i64::from(self.crl_validity_days));
 
-        let issuer = self.issuer.as_ref().ok_or_else(|| {
+        let signer = self.issuer.as_ref().ok_or_else(|| {
             EnrollmentError::Config(
                 "revocation store has no classical CA issuer configured".to_string(),
             )
@@ -439,11 +438,11 @@ impl RevocationStore {
             crl_number: SerialNumber::from(serial),
             issuing_distribution_point: None,
             revoked_certs,
-            key_identifier_method: rcgen::KeyIdMethod::Sha256,
+            key_identifier_method: signer.key_id.clone(),
         };
 
         let crl = crl_params
-            .signed_by(issuer)
+            .signed_by(&signer.issuer)
             .map_err(|e| EnrollmentError::Signing(format!("failed to sign CRL: {e}")))?;
 
         let pem = crl
@@ -523,15 +522,46 @@ fn parse_crl_reason(reason: &str) -> Option<RevocationReason> {
     }
 }
 
-/// Build a CRL-signing `Issuer` from CA PEM.
+/// A classical CA that signs CRLs: the rcgen issuer plus the key identifier
+/// its CRLs carry.
+struct ClassicalCrlSigner {
+    /// The key is wrapped in [`ZeroizingKeyPair`] so rcgen's serialized-DER
+    /// copy is wiped on drop (issue #766 / F-39).
+    issuer: Issuer<'static, ZeroizingKeyPair>,
+    /// See [`ca_key_identifier`].
+    key_id: KeyIdMethod,
+}
+
+/// The key identifier a CA's CRLs must carry: its certificate's own subject
+/// key identifier.
 ///
-/// The key is wrapped in [`ZeroizingKeyPair`] so the serialized-DER copy
-/// rcgen retains is wiped on drop (issue #766 / F-39). See `keypair.rs`
-/// for the residual ring-level exposure this wrapper does not cover.
+/// RFC 5280 requires the CRL's authority key identifier to identify the CA's
+/// key, and OpenSSL matches a CRL to its CA by it. rcgen otherwise derives a
+/// fresh SHA-256 identifier, which does not match a CA made by OpenSSL
+/// (SHA-1), so OpenSSL could not use the CRL. Falls back to rcgen's SHA-256
+/// derivation when the certificate has no subject key identifier.
+pub(crate) fn ca_key_identifier(
+    cert: &x509_parser::certificate::X509Certificate<'_>,
+) -> KeyIdMethod {
+    cert.extensions()
+        .iter()
+        .find_map(|ext| match ext.parsed_extension() {
+            x509_parser::extensions::ParsedExtension::SubjectKeyIdentifier(id) => {
+                Some(KeyIdMethod::PreSpecified(id.0.to_vec()))
+            }
+            _ => None,
+        })
+        .unwrap_or(KeyIdMethod::Sha256)
+}
+
+/// Build the CRL signer from CA PEM.
+///
+/// See `keypair.rs` for the residual ring-level key exposure that
+/// [`ZeroizingKeyPair`] does not cover.
 fn build_crl_issuer(
     ca_cert_pem: &str,
     ca_key_pem: &str,
-) -> Result<Issuer<'static, ZeroizingKeyPair>, EnrollmentError> {
+) -> Result<ClassicalCrlSigner, EnrollmentError> {
     // Shared PEM helpers from `rustgate_core::pem` for consistent
     // error mapping (`ConfigError::PemParse`).
     let mut ca_certs = rustgate_core::pem::parse_certs(ca_cert_pem.as_bytes())
@@ -545,8 +575,13 @@ fn build_crl_issuer(
     let key_pair = KeyPair::try_from(&key_der)
         .map_err(|e| EnrollmentError::Config(format!("failed to load CA key: {e}")))?;
 
-    Issuer::from_ca_cert_der(&ca_cert_der, ZeroizingKeyPair::new(key_pair))
-        .map_err(|e| EnrollmentError::Config(format!("failed to build CRL issuer: {e}")))
+    let (_, cert) = x509_parser::parse_x509_certificate(&ca_cert_der)
+        .map_err(|e| EnrollmentError::Config(format!("failed to parse CA certificate: {e}")))?;
+    let key_id = ca_key_identifier(&cert);
+
+    let issuer = Issuer::from_ca_cert_der(&ca_cert_der, ZeroizingKeyPair::new(key_pair))
+        .map_err(|e| EnrollmentError::Config(format!("failed to build CRL issuer: {e}")))?;
+    Ok(ClassicalCrlSigner { issuer, key_id })
 }
 
 /// The revocation time to put in a CRL for a stored `revoked_at`.
@@ -986,6 +1021,52 @@ mod tests {
             "zero-valued stored serial must trigger the wall-clock fallback, \
              got {serial}"
         );
+    }
+
+    /// OpenSSL gives CAs a SHA-1 subject key identifier. The CRL must carry
+    /// that identifier, not one rcgen derives, or OpenSSL cannot match the
+    /// CRL to its CA.
+    #[tokio::test]
+    async fn classical_crl_authority_key_id_is_the_ca_subject_key_id() {
+        let ca_key_id = vec![0xee; 20];
+        let key = KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::default();
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "Key Id CA");
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        params.key_usages = vec![
+            rcgen::KeyUsagePurpose::KeyCertSign,
+            rcgen::KeyUsagePurpose::CrlSign,
+        ];
+        params.key_identifier_method = KeyIdMethod::PreSpecified(ca_key_id.clone());
+        let cert = params.self_signed(&key).unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = RevocationStore::new(
+            dir.path().join("revocations.json"),
+            &cert.pem(),
+            &key.serialize_pem(),
+        )
+        .await
+        .unwrap();
+        let pem = store.crl_pem().await.unwrap();
+        let der = {
+            let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+            rustgate_core::b64::decode(body.trim()).unwrap()
+        };
+        let (_, crl) = x509_parser::parse_x509_crl(&der).unwrap();
+        let aki = crl
+            .extensions()
+            .iter()
+            .find_map(|ext| match ext.parsed_extension() {
+                x509_parser::extensions::ParsedExtension::AuthorityKeyIdentifier(aki) => {
+                    aki.key_identifier.as_ref()
+                }
+                _ => None,
+            })
+            .expect("CRL carries an authority key identifier");
+        assert_eq!(aki.0, ca_key_id.as_slice());
     }
 
     /// Stored `revoked_at` values a CRL cannot carry. `u64::MAX - 69_999_999_999`

@@ -1336,10 +1336,14 @@ pub(crate) async fn start_enrollment(
     }
 
     if let Some(ref db_path) = cli.enrollment.revocation_db {
+        // CRLs must be signed by the CA that issued the client certificates,
+        // the same CA and key the CSR signer uses. `cert_pem` / `key_pem` are
+        // this server's own TLS identity: a CRL signed with them names the
+        // server as issuer, so no verifier applies it to client certificates.
         let revocation_store = rustgate_enrollment::RevocationStore::new(
             std::path::PathBuf::from(db_path),
-            cert_pem,
-            key_pem,
+            ca_pem,
+            &ca_key_pem,
         )
         .await
         .context("initializing revocation store")?
