@@ -130,8 +130,8 @@ pub(crate) async fn build_tls_config(cli: &Cli) -> anyhow::Result<TlsConfigBuild
             .await
             .context("fetching initial SPIFFE X.509-SVID")?;
 
-        let tls_min_version = TlsMinVersion::from_str_version(&cli.tls.tls_min_version)
-            .context("parsing TLS minimum version")?;
+        check_server_certificate(&identity.cert_pem, "SPIFFE X.509-SVID")?;
+        let tls_min_version = policy_min_version();
         let mut tls_config = TlsConfig::from_pem(
             &identity.cert_pem,
             &identity.key_pem,
@@ -186,8 +186,8 @@ pub(crate) async fn build_tls_config(cli: &Cli) -> anyhow::Result<TlsConfigBuild
         .await
         .context("reading CA certificate")?;
 
-    let tls_min_version = TlsMinVersion::from_str_version(&cli.tls.tls_min_version)
-        .context("parsing TLS minimum version")?;
+    check_server_certificate(&cert_pem, "server certificate (--cert)")?;
+    let tls_min_version = policy_min_version();
 
     let mut tls_config =
         TlsConfig::from_pem(&cert_pem, &key_pem, &ca_pem).context("building TLS config")?;
@@ -1177,6 +1177,116 @@ pub(crate) fn warn_ogc_sensorthings_disabled(cli: &Cli) {
     if cli.integrations.ogc_sensorthings_config_file.is_some() {
         tracing::warn!("--ogc-sensorthings-config requires --features ogc-sensorthings; ignoring");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Crypto policy
+// ---------------------------------------------------------------------------
+
+/// Resolve the crypto profile and the operator's narrowing choices, install
+/// the result as the process-default rustls provider, and report it (#1834).
+///
+/// Under a post-quantum-only profile, refuse to start when a component that
+/// cannot honour it yet is enabled, rather than let that component quietly
+/// use classical cryptography.
+pub(crate) fn activate_crypto_policy(
+    cli: &Cli,
+) -> anyhow::Result<&'static rustgate_tls::policy::CryptoPolicy> {
+    use rustgate_tls::policy::{CryptoPolicy, CryptoProfile, PolicyChoices};
+
+    let profile: CryptoProfile = cli.tls.crypto_profile.parse()?;
+    let tls_min_version = cli
+        .tls
+        .tls_min_version
+        .as_deref()
+        .map(TlsMinVersion::from_str_version)
+        .transpose()?;
+    let policy = CryptoPolicy::resolve(
+        profile,
+        &PolicyChoices {
+            kx_groups: cli.tls.kx_groups.as_deref(),
+            tls_min_version,
+            cipher_suites: cli.tls.cipher_suites.as_deref(),
+            signature_algorithms: cli.tls.signature_algorithms.as_deref(),
+        },
+    )
+    .context("resolving --crypto-profile")?;
+
+    if profile.is_post_quantum_only() {
+        // Each of these does its cryptography outside the TLS provider, with
+        // classical algorithms only.
+        let uncovered = [
+            (
+                cli.enrollment.enrollment_bind.is_some(),
+                "--enrollment-bind (the enrollment server issues classical certificates;                  ML-DSA issuance is #1833)",
+            ),
+            (
+                cli.enrollment.package_signature_ca.is_some(),
+                "--package-signature-ca (data-package signatures are verified with classical                  algorithms; ML-DSA verification is #1835)",
+            ),
+            (
+                cli.tls.ocsp_stapling,
+                "--ocsp-stapling (OCSP responses are verified outside the crypto policy)",
+            ),
+            (
+                cli.tls.client_ocsp,
+                "--client-ocsp (OCSP responses are verified outside the crypto policy)",
+            ),
+        ];
+        let blocked: Vec<&str> = uncovered
+            .iter()
+            .filter(|(enabled, _)| *enabled)
+            .map(|(_, what)| *what)
+            .collect();
+        if !blocked.is_empty() {
+            anyhow::bail!(
+                "crypto profile `{profile}` cannot be enforced with: {}. Disable these, or use \
+                 a less strict profile such as pq-preferred.",
+                blocked.join("; ")
+            );
+        }
+    }
+
+    let policy = rustgate_tls::policy::activate(policy)?;
+    tracing::info!(
+        profile = %policy.profile(),
+        kx_groups = %policy.kx_group_names(),
+        tls_versions = %policy.tls_version_names(),
+        cipher_suites = %policy.cipher_suite_names(),
+        signature_algorithms = %policy.signature_family_names(),
+        "crypto policy applied"
+    );
+    rustgate_core::audit::crypto_policy_applied(
+        policy.profile().as_str(),
+        &policy.kx_group_names(),
+        &policy.tls_version_names(),
+        &policy.cipher_suite_names(),
+        &policy.signature_family_names(),
+    );
+    Ok(policy)
+}
+
+/// The active crypto policy's minimum TLS version (TLS 1.2 before one is
+/// active, as in tests that build configs directly).
+fn policy_min_version() -> TlsMinVersion {
+    rustgate_tls::policy::active().map_or(TlsMinVersion::Tls12, |p| p.min_version())
+}
+
+/// Refuse a server certificate whose key the crypto policy does not allow,
+/// so rustgate never authenticates itself with something the profile rules
+/// out.
+fn check_server_certificate(cert_pem: &str, what: &str) -> anyhow::Result<()> {
+    let Some(policy) = rustgate_tls::policy::active() else {
+        return Ok(());
+    };
+    let certs = rustgate_core::pem::parse_certs(cert_pem.as_bytes())
+        .map_err(|e| anyhow::anyhow!("parsing {what}: {e}"))?;
+    if let Some(leaf) = certs.first() {
+        policy
+            .check_own_certificate(what, leaf)
+            .map_err(|e| anyhow::anyhow!(e))?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

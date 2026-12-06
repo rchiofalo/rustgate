@@ -38,6 +38,7 @@ marti-compat = ["dep:rustgate-enrollment", "missions", "video"]
 management-api = ["dep:rustgate-archive"]
 
 [dependencies]
+rustls = { workspace = true }
 rustgate-core = { workspace = true }
 rustgate-tls = { workspace = true }
 rustgate-router = { workspace = true }

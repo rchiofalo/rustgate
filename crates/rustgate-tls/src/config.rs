@@ -544,7 +544,9 @@ pub fn provider_with_kx_groups(groups: &str) -> Result<rustls::crypto::CryptoPro
 /// `SupportedKxGroup` references.
 ///
 /// Group names are case-insensitive.
-fn parse_kx_groups(groups: &str) -> Result<Vec<&'static dyn rustls::crypto::SupportedKxGroup>> {
+pub(crate) fn parse_kx_groups(
+    groups: &str,
+) -> Result<Vec<&'static dyn rustls::crypto::SupportedKxGroup>> {
     use rustls::crypto::aws_lc_rs::kx_group;
 
     let mut result = Vec::new();

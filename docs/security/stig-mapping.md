@@ -59,7 +59,7 @@ Each row maps:
 | STIG-ID | Requirement | rustgate Implementation | Verification |
 |---|---|---|---|
 | V-RHEL-08-010040 | Banner must display before logon. | **N/A** — rustgate is a headless service with no interactive logon path. | — |
-| V-RHEL-08-010370 | TLS implementations must use TLS 1.2 or higher. | `--tls-min-version 1.2` is the default. `--tls-min-version 1.3` available. Earlier versions are not compiled in (rustls does not implement them). | `openssl s_client -tls1_1 -connect <host>:4433` is rejected. |
+| V-RHEL-08-010370 | TLS implementations must use TLS 1.2 or higher. | TLS 1.2 is the minimum under the default `pq-preferred` crypto profile; `--tls-min-version 1.3` or `--crypto-profile pq-only` / `cnsa2` require TLS 1.3 on every connection. Earlier versions are not compiled in (rustls does not implement them). | `openssl s_client -tls1_1 -connect <host>:4433` is rejected. |
 | V-RHEL-08-010460 | The system must use FIPS-validated SSH. | **N/A** — rustgate does not embed SSH; deployment uses standard Kubernetes / Docker channels. | — |
 | V-RHEL-08-020330 | The system must lock accounts after 3 unsuccessful logon attempts. | **N/A for the service**. Per-IP rate limiters (`rustgate-resilience::conn_rate_limiter`) provide functional equivalent for connection floods. | Observe `security.rate_limited` audit events under load. |
 | V-RHEL-08-040030 | The system must implement DoD-approved encryption. | When built with `--features fips`, `aws-lc-rs` restricts TLS to FIPS-approved suites (module certification status: [fips.md](../fips.md#module-version-and-certification-status)). Default build uses the non-FIPS AWS-LC build (`aws-lc-sys`). | See APSC-DV-000460. |
@@ -90,7 +90,7 @@ Each row maps:
 
 | STIG-ID | Requirement | rustgate Implementation | Verification |
 |---|---|---|---|
-| TLS-001 | TLS 1.2 must be the minimum protocol version. | `--tls-min-version 1.2` (default). | `openssl s_client -tls1_1` is rejected. |
+| TLS-001 | TLS 1.2 must be the minimum protocol version. | TLS 1.2 minimum under the default crypto profile (`--tls-min-version` raises it to 1.3). | `openssl s_client -tls1_1` is rejected. |
 | TLS-002 | TLS 1.0 and 1.1 must be disabled. | rustls does not compile in TLS 1.0/1.1. | Same as TLS-001. |
 | TLS-003 | Strong ciphers (AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305) must be used. | rustls default ciphersuites; further restricted under `--features fips`. | `nmap --script ssl-enum-ciphers` enumerates allowed suites. |
 | TLS-004 | Server certificates must use SHA-256 or stronger digest. | rustls rejects SHA-1 certs. | `openssl x509 -in server.pem -noout -text` shows signature algorithm. |

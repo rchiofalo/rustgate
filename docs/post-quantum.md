@@ -19,6 +19,36 @@ configuration:
 The provider is process-wide, so the same settings apply to client mTLS
 connections, federation (V1 mTLS and V2 gRPC) and HTTP egress.
 
+## Crypto profiles
+
+`--crypto-profile` (`RUSTGATE_CRYPTO_PROFILE`, config key `crypto-profile`)
+sets the whole posture in one place, from most compatible to strictest
+([ADR 0039](https://github.com/rchiofalo/rustgate/blob/main/docs/adr/0039-crypto-profiles.md)):
+
+| Profile | Key exchange | TLS | Certificates |
+|---|---|---|---|
+| `compatible` | hybrid PQ preferred, classical fallback | 1.2+ | classical and ML-DSA |
+| `pq-preferred` *(default)* | as `compatible`; every classical fallback is logged and audited (`tls.classical_fallback`) | 1.2+ | classical and ML-DSA |
+| `pq-only` | X25519MLKEM768, SECP256R1MLKEM768, MLKEM1024, MLKEM768 | 1.3 | ML-DSA only |
+| `cnsa2` | MLKEM1024 | 1.3, AES-256-GCM only | ML-DSA-87 only |
+| `custom` | anything the build supports | | |
+
+The profile governs every TLS connection the server accepts or makes:
+client listeners (TLS, WebSocket, MQTT), enrollment, federation, NATS, HTTP
+egress, discovery, SIEM forwarding and OCSP fetches.
+
+`--kx-groups`, `--tls-min-version`, `--cipher-suites` and
+`--signature-algorithms` can narrow the profile further. They can never
+widen it: a value the profile does not allow refuses to start, naming the
+profile and what it allows. Under `pq-only` and `cnsa2`, the server also
+refuses to start with a classical server certificate, or with a component
+that would still use classical cryptography outside TLS: the enrollment
+server (until #1833), `--package-signature-ca` (until #1835) and OCSP.
+
+To move up safely: run `pq-preferred`, watch `tls.classical_fallback` events
+until none arrive, then switch to `pq-only`. The effective policy is logged
+and audited at startup (`crypto.policy_applied`).
+
 ## Why Post-Quantum Matters
 
 The primary risk is **harvest-now-decrypt-later (HNDL)**: an adversary records
@@ -38,15 +68,15 @@ holds. No client-side changes are required; a client that does not offer the
 hybrid group negotiates classical X25519.
 
 `--kx-groups` (`RUSTGATE_KX_GROUPS`) replaces the offered groups and their
-order. Accepted names: `X25519MLKEM768`, `SECP256R1MLKEM768`, `MLKEM768`,
+order, within the crypto profile. Accepted names: `X25519MLKEM768`, `SECP256R1MLKEM768`, `MLKEM768`,
 `MLKEM1024`, `X25519`, `secp256r1`, `secp384r1` (case-insensitive,
 comma-separated).
 
 | Setting | Use |
 |---|---|
 | _(unset)_ | Hybrid PQ preferred, classical fallback. The right default. |
-| `--kx-groups X25519` | Bandwidth-constrained links. An X25519MLKEM768 key share adds about 1.2 KB to each direction of the handshake. |
-| `--kx-groups MLKEM1024` | CNSA 2.0 key establishment. Peers without ML-KEM-1024 cannot connect. |
+| `--kx-groups X25519` | Bandwidth-constrained links, under `compatible`, `pq-preferred` or `custom`. An X25519MLKEM768 key share adds about 1.2 KB to each direction of the handshake. |
+| `--kx-groups MLKEM1024` | ML-KEM-1024 only. `--crypto-profile cnsa2` sets this together with the rest of CNSA 2.0. |
 
 `--prefer-post-quantum` is deprecated: hybrid key exchange is already
 preferred. It is still accepted and logs that it changes nothing.
@@ -113,7 +143,7 @@ module version a build links, and its certification status, is in
 - Composite (hybrid dual-signature) certificates, #503. The format is now
   RFC 10073; no Rust library implements it yet.
 - Full CNSA 2.0, tracked in [ADR 0019](https://github.com/rchiofalo/rustgate/blob/main/docs/adr/0019-cnsa2-hybrid-mldsa.md).
-  `--cnsa2` logs a readiness report at startup.
+  `--crypto-profile cnsa2` enforces it; `--cnsa2` logs a readiness report.
 
 ## NIST PQ Standards Reference
 

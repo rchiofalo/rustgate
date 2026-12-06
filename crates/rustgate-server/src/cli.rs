@@ -213,10 +213,13 @@ pub(crate) struct TlsArgs {
     #[arg(long, env = "RUSTGATE_CRL")]
     pub(crate) crl: Option<String>,
 
-    /// Minimum TLS protocol version the server will accept.
-    /// "1.2" allows TLS 1.2 and 1.3 (default). "1.3" enforces TLS 1.3 only.
-    #[arg(long, default_value = "1.2", env = "RUSTGATE_TLS_MIN_VERSION")]
-    pub(crate) tls_min_version: String,
+    /// Minimum TLS protocol version, for every TLS connection rustgate
+    /// accepts or makes. "1.2" allows TLS 1.2 and 1.3; "1.3" allows TLS 1.3
+    /// only. Defaults to the crypto profile's minimum (1.2 for `compatible`
+    /// and `pq-preferred`, 1.3 for `pq-only` and `cnsa2`); "1.2" under a
+    /// profile that requires 1.3 refuses to start.
+    #[arg(long, env = "RUSTGATE_TLS_MIN_VERSION")]
+    pub(crate) tls_min_version: Option<String>,
 
     /// Warn when loaded CRLs are stale (nextUpdate in the past).
     /// Defaults to true. Set to false to suppress warnings for intentionally stale CRLs.
@@ -282,23 +285,59 @@ pub(crate) struct TlsArgs {
     #[arg(long, default_value_t = false, env = "RUSTGATE_PREFER_POST_QUANTUM")]
     pub(crate) prefer_post_quantum: bool,
 
-    /// Comma-separated key exchange group preference order, overriding the
-    /// default (X25519MLKEM768 first, then classical groups).
+    /// Cryptographic posture for every TLS connection rustgate accepts or
+    /// makes (#1834):
+    ///   compatible   - hybrid post-quantum key exchange preferred, classical
+    ///                  fallback, TLS 1.2+, classical and ML-DSA certificates
+    ///   pq-preferred - as compatible, and every classical fallback is logged
+    ///                  and audited (default)
+    ///   pq-only      - post-quantum key exchange only, TLS 1.3, ML-DSA
+    ///                  certificates only
+    ///   cnsa2        - NSA CNSA 2.0: ML-KEM-1024, TLS 1.3 with AES-256-GCM,
+    ///                  ML-DSA-87 certificates only
+    ///   custom       - no profile limits; the options below decide
+    /// `--kx-groups`, `--tls-min-version`, `--cipher-suites` and
+    /// `--signature-algorithms` may only narrow the profile: a value it
+    /// does not allow refuses to start rather than weakening it.
+    #[arg(
+        long,
+        default_value = "pq-preferred",
+        value_parser = ["compatible", "pq-preferred", "pq-only", "cnsa2", "custom"],
+        env = "RUSTGATE_CRYPTO_PROFILE"
+    )]
+    pub(crate) crypto_profile: String,
+
+    /// Comma-separated key exchange group preference order, within the
+    /// crypto profile. Defaults to the profile's order (X25519MLKEM768
+    /// first).
     ///
     /// Available groups:
     ///   X25519MLKEM768, SECP256R1MLKEM768, MLKEM768, MLKEM1024,
     ///   X25519, secp256r1, secp384r1
     ///
     /// On bandwidth-constrained links, `X25519` keeps the handshake classical:
-    /// an X25519MLKEM768 key share adds about 1.2 KB in each direction.
+    /// an X25519MLKEM768 key share adds about 1.2 KB in each direction. Only
+    /// `compatible`, `pq-preferred` and `custom` allow classical groups.
     #[arg(long, env = "RUSTGATE_KX_GROUPS")]
     pub(crate) kx_groups: Option<String>,
+
+    /// Comma-separated TLS cipher suites (rustls names, e.g.
+    /// `TLS13_AES_256_GCM_SHA384`), within the crypto profile. Defaults to
+    /// every suite the profile allows.
+    #[arg(long, env = "RUSTGATE_CIPHER_SUITES")]
+    pub(crate) cipher_suites: Option<String>,
+
+    /// Comma-separated certificate signature algorithms rustgate accepts
+    /// from peers and may present itself, within the crypto profile:
+    /// ml-dsa-44, ml-dsa-65, ml-dsa-87, ecdsa-p256, ecdsa-p384, ecdsa-p521,
+    /// ed25519, rsa. Defaults to every algorithm the profile allows.
+    #[arg(long, env = "RUSTGATE_SIGNATURE_ALGORITHMS")]
+    pub(crate) signature_algorithms: Option<String>,
 
     /// Log a CNSA 2.0 readiness report at startup: what this build delivers
     /// against the NSA CNSA 2.0 suite (ML-KEM-1024, ML-DSA-87, TLS 1.3) and
     /// what is still outstanding. It does not change configuration; use
-    /// `--kx-groups MLKEM1024` and `--tls-min-version 1.3` to apply those
-    /// settings. See [`docs/adr/0019-cnsa2-hybrid-mldsa.md`] and
+    /// `--crypto-profile cnsa2` to enforce CNSA 2.0. See [`docs/adr/0019-cnsa2-hybrid-mldsa.md`] and
     /// [`docs/adr/0037-aws-lc-rs-post-quantum-default.md`].
     ///
     /// [`docs/adr/0019-cnsa2-hybrid-mldsa.md`]: ../../docs/adr/0019-cnsa2-hybrid-mldsa.md
@@ -2790,7 +2829,7 @@ define_config_file! {
     key in tls: String,
     ca in tls: String,
     crl in tls: Option<String>,
-    tls_min_version in tls: String,
+    tls_min_version in tls: Option<String>,
     crl_warn_stale in tls: bool,
     crl_refresh_interval in tls: u64,
     revocation_sweep_interval in tls: u64,
@@ -2799,7 +2838,10 @@ define_config_file! {
     fips_required in tls: bool,
     air_gap in tls: bool,
     prefer_post_quantum in tls: bool,
+    crypto_profile in tls: String,
     kx_groups in tls: Option<String>,
+    cipher_suites in tls: Option<String>,
+    signature_algorithms in tls: Option<String>,
     cnsa2 in tls: bool,
     mldsa_client_certs in tls: bool,
     cert_reload_interval in tls: u64,

@@ -173,12 +173,15 @@ impl PeerConnector {
             })?
             .map_err(|e| FederationError::io(format!("TLS handshake with {addr}"), e))?;
 
-        let kx_group = tls_stream
-            .get_ref()
-            .1
-            .negotiated_key_exchange_group()
-            .map(|g| g.name());
+        let conn = tls_stream.get_ref().1;
+        let kx_group = conn.negotiated_key_exchange_group().map(|g| g.name());
         debug!(peer_addr = %addr, kx_group = ?kx_group, "TLS handshake completed");
+        rustgate_tls::policy::observe_handshake(
+            "federation",
+            addr,
+            kx_group,
+            conn.peer_certificates(),
+        );
 
         let identity = extract_server_identity(&tls_stream).map_err(|e| {
             FederationError::other(format!("extracting identity from peer at {addr}: {e}"))
@@ -331,12 +334,15 @@ impl DynamicPeerConnector {
             })?
             .map_err(|e| FederationError::io(format!("TLS handshake with {addr}"), e))?;
 
-        let kx_group = tls_stream
-            .get_ref()
-            .1
-            .negotiated_key_exchange_group()
-            .map(|g| g.name());
+        let conn = tls_stream.get_ref().1;
+        let kx_group = conn.negotiated_key_exchange_group().map(|g| g.name());
         debug!(peer_addr = %addr, kx_group = ?kx_group, "TLS handshake completed");
+        rustgate_tls::policy::observe_handshake(
+            "federation",
+            addr,
+            kx_group,
+            conn.peer_certificates(),
+        );
 
         let identity = extract_server_identity(&tls_stream).map_err(|e| {
             FederationError::other(format!("extracting identity from peer at {addr}: {e}"))

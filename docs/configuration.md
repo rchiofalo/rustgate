@@ -13,7 +13,10 @@ All rustgate configuration is done through CLI flags or environment variables. C
 | `--key` | `RUSTGATE_KEY` | — | TLS private key file (PEM) |
 | `--ca` | `RUSTGATE_CA` | — | CA certificate file (PEM) |
 | `--crl` | `RUSTGATE_CRL` | — | PEM-encoded CRL file for certificate revocation |
-| `--tls-min-version` | `RUSTGATE_TLS_MIN_VERSION` | `1.2` | Minimum TLS version (`1.2` or `1.3`) |
+| `--crypto-profile` | `RUSTGATE_CRYPTO_PROFILE` | `pq-preferred` | Cryptographic posture: `compatible`, `pq-preferred`, `pq-only`, `cnsa2`, `custom` ([details](post-quantum.md#crypto-profiles)) |
+| `--tls-min-version` | `RUSTGATE_TLS_MIN_VERSION` | from the profile | Minimum TLS version (`1.2` or `1.3`) for every TLS connection; must be within the profile |
+| `--cipher-suites` | `RUSTGATE_CIPHER_SUITES` | from the profile | TLS cipher suites (rustls names); must be within the profile |
+| `--signature-algorithms` | `RUSTGATE_SIGNATURE_ALGORITHMS` | from the profile | Certificate signature algorithms accepted and presented; must be within the profile |
 | `--framing` | `RUSTGATE_FRAMING` | `xml` | Framing mode (see below) |
 | `--encoding` | `RUSTGATE_ENCODING` | `raw` | Encoding mode (see below) |
 | `--max-connections` | `RUSTGATE_MAX_CONNECTIONS` | `1024` | Maximum concurrent connections |
