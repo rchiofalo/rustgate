@@ -79,7 +79,7 @@ Build with --features fips to enable FIPS 140-3 mode.
 |---|---|---|
 | TLS crypto library | AWS-LC (`aws-lc-sys`) | AWS-LC FIPS module (see certification status above) |
 | TLS cipher suites | rustls aws-lc-rs defaults | FIPS-approved only |
-| Key exchange | X25519MLKEM768 first, then X25519, P-256, P-384 | FIPS-approved groups, X25519MLKEM768 first |
+| Key exchange | X25519MLKEM768 first, then P-384, X25519, P-256 | X25519MLKEM768 first, then P-384, P-256 |
 | Hash algorithms | SHA-2 family | SHA-2 family (FIPS) |
 | Certificate signing (enrollment) | rcgen + aws-lc-rs | rcgen + aws-lc-rs (FIPS) |
 | Federation JWT (ES256, EdDSA), data-package signature checks, random numbers | aws-lc-rs | aws-lc-rs (FIPS) |

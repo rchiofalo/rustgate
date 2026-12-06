@@ -6,14 +6,14 @@ This walks you through running a single rustgate instance with self-signed test 
 
 ```bash
 # Certificate authority
-openssl req -x509 -newkey rsa:4096 -keyout ca-key.pem -out ca.pem \
-  -days 365 -nodes -subj "/CN=rustgate-ca"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 \
+  -keyout ca-key.pem -out ca.pem -days 365 -nodes -subj "/CN=rustgate-ca"
 
 # Server certificate
-openssl req -newkey rsa:4096 -keyout server-key.pem -out server.csr \
-  -nodes -subj "/CN=rustgate-server"
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
+  -keyout server-key.pem -out server.csr -nodes -subj "/CN=rustgate-server"
 openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem \
-  -CAcreateserial -out server.pem -days 365
+  -CAcreateserial -out server.pem -days 365 -sha384
 
 mkdir -p certs
 cp ca.pem        certs/ca.crt

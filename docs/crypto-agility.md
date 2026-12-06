@@ -64,8 +64,8 @@ the secure baseline.
 
 | Backend | Key Exchange Groups (preference order) |
 |---|---|
-| default | X25519MLKEM768, X25519, secp256r1, secp384r1 |
-| `fips` | The FIPS-approved subset of the default list (X25519MLKEM768 stays first) |
+| default | X25519MLKEM768, secp384r1, X25519, secp256r1 |
+| `fips` | The FIPS-approved subset of the default list: X25519MLKEM768, secp384r1, secp256r1 |
 | `--kx-groups` | Any of X25519MLKEM768, SECP256R1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1, secp384r1, in the given order |
 
 When post-quantum support is enabled, the hybrid `X25519MLKEM768` group is

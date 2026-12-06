@@ -107,10 +107,11 @@ impl SigningKey for ZeroizingKeyPair {
 mod tests {
     use super::*;
 
-    /// Build a fresh `KeyPair` for a round-trip test. Uses rcgen's default
-    /// algorithm (ECDSA P-256).
+    /// Build a fresh ECDSA P-256 `KeyPair` for a round-trip test. The curve
+    /// is pinned rather than taken from `KeyPair::generate()`, whose default
+    /// moved to P-384 in rcgen 0.14.11: the size bounds below are P-256's.
     fn fresh_key() -> KeyPair {
-        KeyPair::generate().expect("generate keypair for test")
+        KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("generate keypair for test")
     }
 
     #[test]
@@ -253,7 +254,7 @@ mod tests {
     /// message. The test is deliberately asymmetric — it compares the
     /// signatures as byte slices rather than asserting a specific
     /// format, so it is algorithm-agnostic and survives a future
-    /// switch away from rcgen's default ECDSA P-256 default.
+    /// switch of `fresh_key()` to another algorithm.
     #[test]
     fn sign_produces_distinct_outputs_for_distinct_inputs() {
         let wrapped = ZeroizingKeyPair::new(fresh_key());
@@ -285,7 +286,7 @@ mod tests {
     }
 
     /// Signing the same message twice must return well-formed, bounded-length
-    /// DER signatures — rcgen's default ECDSA P-256 signer emits
+    /// DER signatures — rcgen's ECDSA P-256 signer emits
     /// `SEQUENCE { INTEGER r, INTEGER s }` where r and s are ~256-bit
     /// integers DER-encoded minimally. The total length is usually 70–72
     /// bytes but legitimately dips to 68–69 when r or s happens to have a
@@ -328,8 +329,8 @@ mod tests {
     }
 
     /// `der_bytes()` on the wrapper must return the raw public-key
-    /// byte string the wrapped `KeyPair` exposes — for the default
-    /// algorithm (ECDSA P-256) this is the uncompressed SEC1 point
+    /// byte string the wrapped `KeyPair` exposes — for ECDSA P-256
+    /// (see `fresh_key()`) this is the uncompressed SEC1 point
     /// encoding (`0x04 || X || Y`, exactly 65 bytes). A regression
     /// that accidentally PEM-encoded or hex-encoded the return value
     /// would break every downstream caller that concatenates the

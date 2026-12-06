@@ -36,7 +36,7 @@ cert shape rustgate does not control. **Phase 3A** therefore delivers real
 rcgen — the `mldsa` module hand-assembles the X.509 structures with
 `x509-cert`/`der` and signs the DER with the pure-Rust `fips204` crate:
 
-- **`CaAlgorithm` enum** (`ca_algorithm.rs`): `ecdsa-p256`, `rsa-2048`,
+- **`CaAlgorithm` enum** (`ca_algorithm.rs`): `ecdsa-p384` (default), `ecdsa-p256`, `rsa-2048`,
   `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87` with `FromStr`/`Display`,
   **explicit per-variant serde renames** (not `rename_all = "kebab-case"`,
   which would drop the digit separators), and `is_post_quantum()` /

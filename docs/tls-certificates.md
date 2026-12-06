@@ -40,24 +40,25 @@ For testing, generate a self-signed CA and certificates with OpenSSL:
 
 ```bash
 # Generate CA key and certificate
-openssl req -x509 -newkey rsa:4096 -keyout ca-key.pem -out ca.pem \
-  -days 365 -nodes -subj "/CN=rustgate-ca"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 \
+  -keyout ca-key.pem -out ca.pem -days 365 -nodes -subj "/CN=rustgate-ca"
 
 # Generate server key and CSR
-openssl req -newkey rsa:4096 -keyout server-key.pem -out server.csr \
-  -nodes -subj "/CN=rustgate-server"
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
+  -keyout server-key.pem -out server.csr -nodes -subj "/CN=rustgate-server"
 
 # Sign server certificate
 openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem \
-  -CAcreateserial -out server.pem -days 365
+  -CAcreateserial -out server.pem -days 365 -sha384
 
 # Generate a client certificate with group membership
-openssl req -newkey rsa:4096 -keyout client-key.pem -out client.csr \
-  -nodes -subj "/CN=ALPHA-1/OU=Team-Alpha/OU=HQ"
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
+  -keyout client-key.pem -out client.csr -nodes -subj "/CN=ALPHA-1/OU=Team-Alpha/OU=HQ"
 
 # Sign client certificate
 openssl x509 -req -in client.csr -CA ca.pem -CAkey ca-key.pem \
-  -CAcreateserial -out client.pem -days 365
+  -CAcreateserial -out client.pem -days 365 -sha384 \
+  -extfile <(echo "extendedKeyUsage=clientAuth")
 ```
 
 ### Production Certificates

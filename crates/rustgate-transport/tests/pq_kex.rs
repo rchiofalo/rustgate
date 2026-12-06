@@ -281,16 +281,15 @@ async fn pq_with_crl_rejects_revoked() {
 /// PQ-enabled server must gracefully fall back to *some* classical
 /// group that both sides support.
 ///
-/// In non-FIPS builds the server's PQ provider exposes X25519 and
-/// the client prefers it, so negotiation lands on X25519. In FIPS builds
-/// the server's group list is restricted to FIPS-approved options
-/// (no X25519), so both sides meet on `secp256r1` instead. Either
-/// outcome is a correct graceful fallback; asserting a specific
-/// group name is what regressed into a false failure under the
-/// CI feature combo `proto,fips,post-quantum,ocsp,spiffe` (see
-/// issue #957).
+/// Since rustls 0.23.48 the default classical order is P-384, X25519,
+/// P-256 (FIPS builds drop X25519), so this client offers `secp384r1`
+/// first and negotiation lands there in both builds. Any classical group
+/// is a correct graceful fallback, and the assertion stays that loose on
+/// purpose: pinning a specific group name is what regressed into a false
+/// failure under the CI feature combo `proto,fips,post-quantum,ocsp,spiffe`
+/// (see issue #957).
 #[tokio::test]
-async fn pq_classical_client_falls_back_to_x25519() {
+async fn pq_classical_client_falls_back_to_a_classical_group() {
     ensure_pq();
 
     let ca = TestCa::new("PQ Fallback CA");
@@ -347,10 +346,9 @@ async fn pq_classical_client_falls_back_to_x25519() {
         .expect("should have negotiated a key exchange group");
 
     // The fallback group must be classical (the client has no PQ
-    // support), but we do not pin a specific name because FIPS mode
-    // drops X25519 from the server's advertised list and forces the
-    // pair onto a NIST curve instead. Any non-PQ group here is proof
-    // the PQ server gracefully fell back.
+    // support). The exact name follows rustls's default order, which
+    // has changed between releases, so it is not pinned. Any non-PQ
+    // group here is proof the PQ server gracefully fell back.
     let negotiated = kx_group.name();
     let is_classical_fallback = matches!(
         negotiated,
