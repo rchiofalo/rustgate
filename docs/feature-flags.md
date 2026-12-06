@@ -33,8 +33,8 @@ build-time and runtime cost of each, see `docs/performance-tuning.md`.
 - **CI coverage**: `cargo hack check --feature-powerset --depth 2` runs
   on every PR, excluding `jemalloc, fips, otel, post-quantum,
   mavlink-pq`. Independent CI jobs cover those: `fips` in the `fips`
-  lane, and `mavlink-pq` plus `rustgate-enrollment`'s `post-quantum`
-  (ML-DSA issuance) in the `post-quantum` lane.
+  lane (including ML-DSA issuance), and `mavlink-pq` in the
+  `post-quantum` lane.
 
 ### Quick-start bundles
 

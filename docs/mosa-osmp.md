@@ -201,8 +201,8 @@ in lockstep.
 | `check-features` | `cargo hack check --feature-powerset --depth 2` so every feature combination compiles |
 | `test` | `cargo nextest run` workspace-wide |
 | `coverage` | `cargo tarpaulin` line-coverage gate |
-| `fips` | Build + test under `--features fips` (aws-lc-rs FIPS provider) |
-| `post-quantum` | ML-DSA issuance and MAVLink ML-KEM rekey builds + tests |
+| `fips` | Build + test under `--features fips` (aws-lc-rs FIPS provider), including ML-DSA issuance |
+| `post-quantum` | Federation v2 and MAVLink ML-KEM rekey builds + tests |
 | `audit` | `cargo deny check` (advisories, bans, licenses, sources) + `cargo audit` |
 | `helm` | Helm chart lint + template validation |
 | `docker` | Multi-arch container build |

@@ -295,14 +295,9 @@ fn is_valid_hex_hash(s: &str) -> bool {
 fn extract_spki_from_der(cert_der: &[u8]) -> Result<Vec<u8>, EnrollmentError> {
     // Parse the certificate using x509-parser (already a dev-dep, but
     // we only need it at setup time, and it's lightweight).
-    // Fallback: do a minimal ASN.1 walk.
-    //
-    // The signature verifier needs the SPKI bytes on their own.
-    // For simplicity, parse with the `x509-parser` crate
-    // which is already available.
-    //
-    // However x509-parser is only a dev-dependency. Instead we'll use
-    // a minimal ASN.1 extraction that is sufficient for our needs.
+    // The signature verifier needs the SPKI bytes on their own; a minimal
+    // ASN.1 walk extracts them. (x509-parser became a regular dependency of
+    // this crate with #1825 and could replace the walk.)
     parse_spki_from_x509_der(cert_der)
 }
 

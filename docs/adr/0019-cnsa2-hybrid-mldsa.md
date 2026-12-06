@@ -91,6 +91,13 @@
   until `draft-ietf-lamps-pq-composite-sigs` becomes an RFC and the composite
   OIDs are finalized. The `--cnsa2` CLI wiring stays with #504.
 
+  **Update (#1825):** issuance now goes through rcgen and is signed by
+  aws-lc-rs, whose ML-DSA API is stable and runs inside the FIPS module, so
+  the `fips204` signer, the hand-assembled TBS code and the
+  `fips_pq_conflict()` guard are gone and ML-DSA-87 issuance works in `fips`
+  builds. The enrollment `post-quantum` feature is a no-op; the `mldsa`
+  module is always built. The CA key is loaded from PKCS#8.
+
 ## Context
 
 The NSA's [CNSA 2.0 Algorithm Suite](https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF) (September 2022, finalized 2024) is the post-quantum migration target for DoD National Security Systems. The deadline for general adoption is **2030**; for high-priority systems including TLS, **2035** is the latest acceptable migration target. Tactical mTLS routers are squarely in scope.

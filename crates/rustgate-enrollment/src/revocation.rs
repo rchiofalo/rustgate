@@ -21,7 +21,6 @@ use tokio::sync::RwLock;
 
 use crate::error::EnrollmentError;
 use crate::keypair::ZeroizingKeyPair;
-#[cfg(feature = "post-quantum")]
 use crate::mldsa::{MlDsaCa, MlDsaRevokedCert};
 
 /// Default CRL validity period in days.
@@ -133,9 +132,7 @@ pub struct RevocationStore {
     /// two signing backends is populated.
     issuer: Option<Issuer<'static, ZeroizingKeyPair>>,
     /// Pure ML-DSA-87 CA for CRL signing (RFC 9881, #502). When present, CRLs
-    /// are hand-assembled and ML-DSA-signed via `MlDsaCa::issue_crl` instead
-    /// of the classical rcgen path.
-    #[cfg(feature = "post-quantum")]
+    /// are signed through [`MlDsaCa::issue_crl`] instead of [`Self::issuer`].
     mldsa_ca: Option<MlDsaCa>,
     /// CRL validity period in days.
     crl_validity_days: u32,
@@ -205,7 +202,6 @@ impl RevocationStore {
             db_path,
             entries: RwLock::new(entries),
             issuer: Some(issuer),
-            #[cfg(feature = "post-quantum")]
             mldsa_ca: None,
             crl_validity_days: DEFAULT_CRL_VALIDITY_DAYS,
             cached_crl: RwLock::new(None),
@@ -225,12 +221,10 @@ impl RevocationStore {
     /// Create a revocation store backed by a pure ML-DSA-87 CA (RFC 9881,
     /// #502).
     ///
-    /// Generated CRLs are hand-assembled and ML-DSA-signed via
-    /// `MlDsaCa::issue_crl` rather than the classical rcgen path — rcgen
-    /// cannot parse or sign with an ML-DSA key. The `crlNumber` persistence,
-    /// wall-clock fallback, and caching behaviour are identical to
-    /// [`Self::new`].
-    #[cfg(feature = "post-quantum")]
+    /// Generated CRLs are signed through [`MlDsaCa::issue_crl`], which holds
+    /// the ML-DSA key (rcgen cannot load one itself). The `crlNumber`
+    /// persistence, wall-clock fallback, and caching behaviour are identical
+    /// to [`Self::new`].
     pub async fn new_mldsa(db_path: PathBuf, mldsa_ca: MlDsaCa) -> Result<Self, EnrollmentError> {
         let (entries, stored_serial) = if db_path.exists() {
             let data = tokio::fs::read_to_string(&db_path).await.map_err(|e| {
@@ -406,7 +400,6 @@ impl RevocationStore {
 
         // Route to the ML-DSA backend when configured (#502); otherwise the
         // classical rcgen path.
-        #[cfg(feature = "post-quantum")]
         if let Some(mldsa_ca) = &self.mldsa_ca {
             return self.generate_crl_mldsa(mldsa_ca, serial).await;
         }
@@ -423,8 +416,7 @@ impl RevocationStore {
 
             revoked_certs.push(RevokedCertParams {
                 serial_number: SerialNumber::from_slice(&serial_bytes),
-                revocation_time: OffsetDateTime::from_unix_timestamp(entry.revoked_at as i64)
-                    .unwrap_or(OffsetDateTime::now_utc()),
+                revocation_time: revocation_time(entry.revoked_at),
                 reason_code: Some(reason),
                 invalidity_date: None,
             });
@@ -468,7 +460,6 @@ impl RevocationStore {
     }
 
     /// Generate an ML-DSA-87-signed CRL PEM (RFC 9881, #502).
-    #[cfg(feature = "post-quantum")]
     async fn generate_crl_mldsa(
         &self,
         mldsa_ca: &MlDsaCa,
@@ -483,8 +474,7 @@ impl RevocationStore {
             })?;
             revoked.push(MlDsaRevokedCert {
                 serial: serial_bytes,
-                revocation_time: std::time::UNIX_EPOCH
-                    + std::time::Duration::from_secs(entry.revoked_at),
+                revocation_time: revocation_time(entry.revoked_at).into(),
                 reason: parse_crl_reason(&entry.reason),
             });
         }
@@ -511,7 +501,6 @@ impl RevocationStore {
 
 /// PEM-encode CRL DER bytes with the `X509 CRL` label (RFC 7468), matching the
 /// classical rcgen path's PEM output shape.
-#[cfg(feature = "post-quantum")]
 fn der_to_crl_pem(der: &[u8]) -> String {
     let b64 = rustgate_core::b64::encode(der);
     let wrapped = b64
@@ -527,17 +516,10 @@ fn der_to_crl_pem(der: &[u8]) -> String {
 ///
 /// Returns `None` for the unspecified/unknown case, so the CRL entry omits the
 /// reason-code extension rather than emitting `unspecified(0)`.
-#[cfg(feature = "post-quantum")]
-fn parse_crl_reason(reason: &str) -> Option<x509_cert::ext::pkix::CrlReason> {
-    use x509_cert::ext::pkix::CrlReason;
-    match reason.to_lowercase().as_str() {
-        "key_compromise" | "keycompromise" => Some(CrlReason::KeyCompromise),
-        "ca_compromise" | "cacompromise" => Some(CrlReason::CaCompromise),
-        "affiliation_changed" | "affiliationchanged" => Some(CrlReason::AffiliationChanged),
-        "superseded" => Some(CrlReason::Superseded),
-        "cessation_of_operation" | "cessationofoperation" => Some(CrlReason::CessationOfOperation),
-        "privilege_withdrawn" | "privilegewithdrawn" => Some(CrlReason::PrivilegeWithdrawn),
-        _ => None,
+fn parse_crl_reason(reason: &str) -> Option<RevocationReason> {
+    match parse_revocation_reason(reason) {
+        RevocationReason::Unspecified => None,
+        known => Some(known),
     }
 }
 
@@ -565,6 +547,19 @@ fn build_crl_issuer(
 
     Issuer::from_ca_cert_der(&ca_cert_der, ZeroizingKeyPair::new(key_pair))
         .map_err(|e| EnrollmentError::Config(format!("failed to build CRL issuer: {e}")))
+}
+
+/// The revocation time to put in a CRL for a stored `revoked_at`.
+///
+/// A value a CRL cannot carry (a corrupt or hand-edited entry) falls back to
+/// now rather than failing CRL generation or panicking: `revoked_at as i64`
+/// can wrap negative, and rcgen's encoder panics for a year outside 0..=9999.
+fn revocation_time(revoked_at: u64) -> OffsetDateTime {
+    i64::try_from(revoked_at)
+        .ok()
+        .and_then(|secs| OffsetDateTime::from_unix_timestamp(secs).ok())
+        .filter(|dt| (0..=9999).contains(&dt.year()))
+        .unwrap_or_else(OffsetDateTime::now_utc)
 }
 
 /// Parse a revocation reason string into an `rcgen::RevocationReason`.
@@ -932,11 +927,10 @@ mod tests {
     /// ML-DSA-87-backed store (#502) issues an ML-DSA-signed CRL: the PEM
     /// carries the `X509 CRL` label, revoked entries survive, and the parsed
     /// CRL's signatureAlgorithm is id-ml-dsa-87.
-    #[cfg(feature = "post-quantum")]
     #[tokio::test]
     async fn mldsa_store_generates_ml_dsa_signed_crl() {
         let ca = rustgate_test_utils::mldsa::generate_mldsa_ca("Revocation ML-DSA CA");
-        let mldsa_ca = MlDsaCa::from_der(ca.cert_der, ca.secret_key).unwrap();
+        let mldsa_ca = MlDsaCa::from_der(ca.cert_der, ca.key_pkcs8_der).unwrap();
 
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("revocations.json");
@@ -992,5 +986,72 @@ mod tests {
             "zero-valued stored serial must trigger the wall-clock fallback, \
              got {serial}"
         );
+    }
+
+    /// Stored `revoked_at` values a CRL cannot carry. `u64::MAX - 69_999_999_999`
+    /// wraps to a year of about -248 as `i64`, which rcgen's encoder panicked
+    /// on in both CRL paths; the ML-DSA path also panicked on milliseconds
+    /// stored as seconds (year ~55000). The rest are edge cases.
+    fn db_with_unrepresentable_times() -> StoredDb {
+        let entry = |serial: &str, revoked_at: u64| {
+            (
+                serial.to_string(),
+                RevokedEntry {
+                    serial: serial.to_string(),
+                    reason: "superseded".to_string(),
+                    revoked_by: "admin".to_string(),
+                    revoked_at,
+                },
+            )
+        };
+        StoredDb {
+            format_version: DB_FORMAT_VERSION,
+            last_crl_number: 5,
+            entries: HashMap::from([
+                entry("aa", (1u64 << 63) + 1_000),
+                entry("bb", u64::MAX),
+                entry("cc", 1_700_000_000_000),
+                entry("dd", u64::MAX - 69_999_999_999),
+            ]),
+        }
+    }
+
+    #[tokio::test]
+    async fn unrepresentable_revocation_times_do_not_panic_classical_crl() {
+        let (cert_pem, key_pem) = test_ca();
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("revocations.json");
+        std::fs::write(
+            &db_path,
+            serde_json::to_string(&db_with_unrepresentable_times()).unwrap(),
+        )
+        .unwrap();
+
+        let store = RevocationStore::new(db_path, &cert_pem, &key_pem)
+            .await
+            .unwrap();
+        let pem = store.crl_pem().await.unwrap();
+        assert!(pem.contains("-----BEGIN X509 CRL-----"));
+    }
+
+    #[tokio::test]
+    async fn unrepresentable_revocation_times_do_not_panic_mldsa_crl() {
+        let ca = rustgate_test_utils::mldsa::generate_mldsa_ca("Time ML-DSA CA");
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("revocations.json");
+        std::fs::write(
+            &db_path,
+            serde_json::to_string(&db_with_unrepresentable_times()).unwrap(),
+        )
+        .unwrap();
+
+        let store = RevocationStore::new_mldsa(
+            db_path,
+            MlDsaCa::from_der(ca.cert_der, ca.key_pkcs8_der).unwrap(),
+        )
+        .await
+        .unwrap();
+        let pem = store.crl_pem().await.unwrap();
+        assert!(pem.contains("-----BEGIN X509 CRL-----"));
     }
 }
