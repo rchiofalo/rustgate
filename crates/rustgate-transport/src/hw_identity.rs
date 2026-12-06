@@ -77,7 +77,7 @@ pub enum SignatureAlgorithm {
     RsaPkcs1Sha256,
     /// RSA-PSS with SHA-256 — required for TLS 1.3 RSA signatures.
     RsaPssSha256,
-    /// ECDSA P-256 with SHA-256 — the workspace default for new certs.
+    /// ECDSA P-256 with SHA-256 — the curve TPM 2.0 modules are required to support.
     EcdsaP256Sha256,
     /// Ed25519 — modern EdDSA, supported by TLS 1.3.
     Ed25519,

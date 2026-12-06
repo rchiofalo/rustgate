@@ -46,14 +46,14 @@ Generate test certificates and run with Docker Compose:
 
 ```bash
 # Generate CA
-openssl req -x509 -newkey rsa:4096 -keyout ca-key.pem -out ca.pem \
-  -days 365 -nodes -subj "/CN=rustgate-ca"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 \
+  -keyout ca-key.pem -out ca.pem -days 365 -nodes -subj "/CN=rustgate-ca"
 
 # Generate server cert
-openssl req -newkey rsa:4096 -keyout server-key.pem -out server.csr \
-  -nodes -subj "/CN=rustgate-server"
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
+  -keyout server-key.pem -out server.csr -nodes -subj "/CN=rustgate-server"
 openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem \
-  -CAcreateserial -out server.pem -days 365
+  -CAcreateserial -out server.pem -days 365 -sha384
 
 # Place certs where Docker Compose expects them
 mkdir -p certs
@@ -459,7 +459,7 @@ All flags support environment variables (CLI takes precedence):
 | `--cert-reload-interval` | `RUSTGATE_CERT_RELOAD_INTERVAL` | `0` (disabled) |
 | `--max-concurrent-handshakes` | `RUSTGATE_MAX_HANDSHAKES` | `100` |
 | `--fips-required` | `RUSTGATE_FIPS_REQUIRED` | `false` |
-| `--kx-groups` | `RUSTGATE_KX_GROUPS` | — (X25519MLKEM768 first, then X25519, P-256, P-384) |
+| `--kx-groups` | `RUSTGATE_KX_GROUPS` | — (X25519MLKEM768 first, then P-384, X25519, P-256) |
 | `--framing` | `RUSTGATE_FRAMING` | `xml` |
 | `--encoding` | `RUSTGATE_ENCODING` | `raw` |
 | `--max-connections` | `RUSTGATE_MAX_CONNECTIONS` | `1024` |

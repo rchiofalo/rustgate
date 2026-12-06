@@ -40,21 +40,22 @@ We need a CA, a server cert, and a client cert. The CA signs the other two; the 
 mkdir -p certs && cd certs
 
 # CA
-openssl req -x509 -newkey rsa:4096 -keyout ca.key -out ca.crt \
-  -days 365 -nodes -subj "/CN=rustgate-test-ca"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -sha384 \
+  -keyout ca.key -out ca.crt -days 365 -nodes -subj "/CN=rustgate-test-ca"
 
 # Server cert (CN must match the address you bind to; localhost works)
-openssl req -newkey rsa:4096 -keyout server.key -out server.csr \
-  -nodes -subj "/CN=localhost"
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
+  -keyout server.key -out server.csr -nodes -subj "/CN=localhost"
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key \
-  -CAcreateserial -out server.crt -days 365 \
+  -CAcreateserial -out server.crt -days 365 -sha384 \
   -extfile <(echo "subjectAltName=DNS:localhost,IP:127.0.0.1")
 
 # Client cert (CN becomes the client's identity inside rustgate)
-openssl req -newkey rsa:4096 -keyout client.key -out client.csr \
-  -nodes -subj "/CN=alpha-1/O=blue-team"
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
+  -keyout client.key -out client.csr -nodes -subj "/CN=alpha-1/O=blue-team"
 openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key \
-  -CAcreateserial -out client.crt -days 365
+  -CAcreateserial -out client.crt -days 365 -sha384 \
+  -extfile <(echo "extendedKeyUsage=clientAuth")
 
 cd ..
 ```

@@ -10,7 +10,7 @@ Every rustgate build uses **rustls** with the **aws-lc-rs** crypto provider
 configuration:
 
 - **Key exchange:** X25519MLKEM768 (X25519 + ML-KEM-768) is offered first.
-  Peers that do not support it negotiate X25519, P-256 or P-384.
+  Peers that do not support it negotiate X25519, P-384 or P-256.
 - **Certificate verification:** ML-DSA-44, ML-DSA-65 and ML-DSA-87 signatures
   are verified, alongside the classical ECDSA, Ed25519 and RSA schemes.
 - **Symmetric ciphers:** AES-256-GCM, AES-128-GCM, ChaCha20-Poly1305. Grover's

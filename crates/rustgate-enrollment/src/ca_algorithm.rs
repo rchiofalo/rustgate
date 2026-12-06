@@ -4,11 +4,12 @@
 //! CA signature-algorithm selection for certificate/CRL issuance.
 //!
 //! Defines the [`CaAlgorithm`] enum — the set of signature algorithms the
-//! enrollment CA can be asked to issue under. Today only the classical
-//! variants ([`CaAlgorithm::EcdsaP256`], [`CaAlgorithm::Rsa2048`]) actually
-//! produce certificates; the ML-DSA variants exist so the public surface,
-//! config parsing, and the fail-closed guard in `signing.rs` can be written
-//! and reviewed now, ahead of the upstream crypto landing.
+//! enrollment CA can be asked to issue under. The classical variants
+//! ([`CaAlgorithm::EcdsaP384`], [`CaAlgorithm::EcdsaP256`],
+//! [`CaAlgorithm::Rsa2048`]) produce certificates; the ML-DSA variants exist
+//! so the public surface, config parsing, and the fail-closed guard in
+//! `signing.rs` can be written and reviewed now, ahead of the upstream crypto
+//! landing.
 //!
 //! # Why the ML-DSA variants do not issue yet
 //!
@@ -51,8 +52,11 @@ use serde::{Deserialize, Serialize};
 // keeps the serde wire form byte-identical to the CLI/config spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CaAlgorithm {
-    /// ECDSA over NIST P-256 (SHA-256). Classical, issues today. The default
-    /// for existing deployments.
+    /// ECDSA over NIST P-384 (SHA-384), the CNSA 2.0 classical curve.
+    /// Classical, issues today. The default.
+    #[serde(rename = "ecdsa-p384")]
+    EcdsaP384,
+    /// ECDSA over NIST P-256 (SHA-256). Classical, issues today.
     #[serde(rename = "ecdsa-p256")]
     EcdsaP256,
     /// RSA 2048-bit (SHA-256). Classical, issues today.
@@ -103,6 +107,7 @@ impl CaAlgorithm {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::EcdsaP384 => "ecdsa-p384",
             Self::EcdsaP256 => "ecdsa-p256",
             Self::Rsa2048 => "rsa-2048",
             Self::MlDsa44 => "ml-dsa-44",
@@ -113,10 +118,14 @@ impl CaAlgorithm {
 }
 
 impl Default for CaAlgorithm {
-    /// The classical ECDSA P-256 path — the algorithm existing deployments
-    /// issue under with no configuration change.
+    /// ECDSA P-384, the CNSA 2.0 classical curve and the rcgen default since
+    /// 0.14.11. P-256 stays selectable.
+    ///
+    /// Classical issuance signs with the loaded CA key's own algorithm (see
+    /// [`crate::signing::CsrSigner::sign_csr_with_algorithm`]), so an existing
+    /// P-256 or RSA CA keeps issuing exactly as before.
     fn default() -> Self {
-        Self::EcdsaP256
+        Self::EcdsaP384
     }
 }
 
@@ -131,6 +140,7 @@ impl FromStr for CaAlgorithm {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
+            "ecdsa-p384" => Ok(Self::EcdsaP384),
             "ecdsa-p256" => Ok(Self::EcdsaP256),
             "rsa-2048" => Ok(Self::Rsa2048),
             "ml-dsa-44" => Ok(Self::MlDsa44),
@@ -146,7 +156,7 @@ impl FromStr for CaAlgorithm {
 /// Error returned when a string does not name a known [`CaAlgorithm`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "unknown CA algorithm `{input}` (expected one of: ecdsa-p256, rsa-2048, ml-dsa-44, ml-dsa-65, ml-dsa-87)"
+    "unknown CA algorithm `{input}` (expected one of: ecdsa-p384, ecdsa-p256, rsa-2048, ml-dsa-44, ml-dsa-65, ml-dsa-87)"
 )]
 pub struct ParseCaAlgorithmError {
     /// The unrecognized input string.
@@ -158,7 +168,8 @@ pub struct ParseCaAlgorithmError {
 mod tests {
     use super::*;
 
-    const ALL: [CaAlgorithm; 5] = [
+    const ALL: [CaAlgorithm; 6] = [
+        CaAlgorithm::EcdsaP384,
         CaAlgorithm::EcdsaP256,
         CaAlgorithm::Rsa2048,
         CaAlgorithm::MlDsa44,
@@ -168,6 +179,10 @@ mod tests {
 
     #[test]
     fn from_str_accepts_all_canonical_spellings() {
+        assert_eq!(
+            "ecdsa-p384".parse::<CaAlgorithm>().unwrap(),
+            CaAlgorithm::EcdsaP384
+        );
         assert_eq!(
             "ecdsa-p256".parse::<CaAlgorithm>().unwrap(),
             CaAlgorithm::EcdsaP256
@@ -217,6 +232,7 @@ mod tests {
 
     #[test]
     fn is_post_quantum_is_true_only_for_mldsa_variants() {
+        assert!(!CaAlgorithm::EcdsaP384.is_post_quantum());
         assert!(!CaAlgorithm::EcdsaP256.is_post_quantum());
         assert!(!CaAlgorithm::Rsa2048.is_post_quantum());
         assert!(CaAlgorithm::MlDsa44.is_post_quantum());
@@ -255,8 +271,8 @@ mod tests {
     }
 
     #[test]
-    fn default_is_classical_ecdsa_p256() {
-        assert_eq!(CaAlgorithm::default(), CaAlgorithm::EcdsaP256);
+    fn default_is_classical_ecdsa_p384() {
+        assert_eq!(CaAlgorithm::default(), CaAlgorithm::EcdsaP384);
         assert!(!CaAlgorithm::default().is_post_quantum());
     }
 }

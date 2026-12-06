@@ -258,7 +258,7 @@ pub fn issue_mldsa_unavailable(alg: CaAlgorithm) -> EnrollmentError {
          (ADR 0019 Phase 3): requested `{alg}` is a post-quantum algorithm rustgate \
          cannot yet issue. rustgate commits to Composite ML-DSA + ECDSA hybrid \
          certificates, not pure ML-DSA; the composite path lands when upstream \
-         crypto converges. Select a classical algorithm (ecdsa-p256, rsa-2048) \
+         crypto converges. Select a classical algorithm (ecdsa-p384, ecdsa-p256, rsa-2048) \
          until then."
     ))
 }
@@ -283,7 +283,7 @@ pub fn fips_pq_conflict(alg: CaAlgorithm) -> Result<(), EnrollmentError> {
                 "requested post-quantum CA algorithm `{alg}` is incompatible with a FIPS build: \
                  the `fips` and `post-quantum` features are mutually exclusive at the crypto \
                  layer (ADR 0019 §4 / aws-lc-rs #964). Build without `fips` to use ML-DSA \
-                 algorithms, or select a classical algorithm (ecdsa-p256, rsa-2048)."
+                 algorithms, or select a classical algorithm (ecdsa-p384, ecdsa-p256, rsa-2048)."
             )));
         }
     }
@@ -868,7 +868,7 @@ cyOZxZiK
         let pub_a = key_a.public_key_raw();
         let pub_b = key_b.public_key_raw();
 
-        // Both keys are default ECDSA P-256, so they must be the same length.
+        // Both keys come from `KeyPair::generate()`, so they share an algorithm and length.
         assert_eq!(
             pub_a.len(),
             pub_b.len(),
@@ -922,7 +922,7 @@ cyOZxZiK
     #[test]
     fn sign_csr_key_strength_checked_before_signing() {
         // Verify that sign_csr invokes key strength validation. Since
-        // rcgen::KeyPair::generate() defaults to P-256 (allowed), we can
+        // rcgen::KeyPair::generate() defaults to P-384 (allowed), we can
         // only confirm the happy path here. The validation function itself
         // is tested directly via validate_key_strength_accepts_ecdsa_p256.
         let (cert_pem, key_pem) = test_ca();

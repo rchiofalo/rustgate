@@ -160,6 +160,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **P-384 is now the default classical curve (closes #1826).**
+  - rustls 0.23.48 lists P-384 ahead of X25519 and P-256, so the default group list is X25519MLKEM768, P-384, X25519, P-256 (FIPS builds: X25519MLKEM768, P-384, P-256). Inbound, rustls follows the client's preference, so nothing changes. Outbound (federation, HTTP egress, the client library), rustgate still sends an X25519 key share alongside X25519MLKEM768, so X25519 peers are unaffected; a peer with neither, such as a FIPS-only server, now negotiates P-384 instead of P-256. `--kx-groups` still overrides the list.
+  - The quickstart, getting-started and TLS certificate guides now generate ECDSA P-384 keys signed with SHA-384 instead of RSA-4096. Their client certificates also gain the `clientAuth` extended key usage; without it rustgate rejected them with "certificate has no Extended Key Usage extension".
+  - `CaAlgorithm` gains `ecdsa-p384` and makes it the default; `ecdsa-p256` and `rsa-2048` stay selectable. Classical issuance still signs with the loaded CA key's own algorithm, so an existing P-256 or RSA CA keeps issuing exactly as before.
+  - rcgen 0.14.11 generates P-384 keys by default. rustgate only generates keys this way in tests.
+  - Data-package signatures checked against `--package-signature-ca` now also verify for an ECDSA P-384 (SHA-384) CA. Only P-256 and RSA-PSS were accepted before, so a CA made with the new guides would have rejected every signed package.
 - **Build toolchain moved to Rust 1.100 (#1819).** `rust-toolchain.toml`, the CI jobs, the `rust:1.100-alpine` builder images (multi-arch digest) and the Iron Bank `RUST_VERSION` move together, so released binaries and images are built by the compiler CI tests. The minimum supported Rust version stays 1.99 (`rust-version`), and the `msrv` job keeps checking it.
 - **quick-xml 0.42 and argon2 0.6.**
   - quick-xml now types XML names and attribute values as `&str` and validates UTF-8 while reading. The CoT, proto, NFFI, missions, guard and admin parsers are migrated; attribute values are still handled as raw, escaped text.
