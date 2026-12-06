@@ -4683,6 +4683,7 @@ dependencies = [
  "rustgate-core",
  "rustgate-resilience",
  "rustgate-test-utils",
+ "rustgate-tls",
  "rustls",
  "rustls-pki-types",
  "serde",

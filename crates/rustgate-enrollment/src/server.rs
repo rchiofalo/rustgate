@@ -287,6 +287,16 @@ impl EnrollmentServer {
                     }
                 };
 
+                {
+                    let conn = tls_stream.get_ref().1;
+                    rustgate_tls::policy::observe_handshake(
+                        "enrollment",
+                        peer,
+                        conn.negotiated_key_exchange_group().map(|g| g.name()),
+                        conn.peer_certificates(),
+                    );
+                }
+
                 let io = TokioIo::new(tls_stream);
 
                 let service = service_fn(move |req| {

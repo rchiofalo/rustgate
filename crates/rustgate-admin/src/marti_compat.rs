@@ -367,9 +367,10 @@ fn handle_tls_config(state: &MartiCompatState) -> Response<Full<Bytes>> {
     json_response(StatusCode::OK, Bytes::from(body.to_string()))
 }
 
-/// The cipher suites (IANA names) and TLS versions this process
-/// negotiates: those of the process-default rustls provider, which the
-/// crypto policy installs at startup (#1834).
+/// The cipher suites (IANA names) and TLS versions this process can
+/// negotiate: those of the process-default rustls provider, which the
+/// crypto policy installs at startup (#1834). A suite is listed only if its
+/// TLS version can be negotiated.
 fn advertised_tls() -> (Vec<String>, Vec<&'static str>) {
     let fallback;
     let provider = match rustls::crypto::CryptoProvider::get_default() {
@@ -379,9 +380,19 @@ fn advertised_tls() -> (Vec<String>, Vec<&'static str>) {
             &fallback
         }
     };
+    let negotiable = rustgate_tls::policy::negotiable_tls_versions(provider);
+    let usable = |suite: &rustls::SupportedCipherSuite| {
+        let version = if suite.version() == &rustls::version::TLS13 {
+            "1.3"
+        } else {
+            "1.2"
+        };
+        negotiable.contains(&version)
+    };
     let ciphers = provider
         .cipher_suites
         .iter()
+        .filter(|s| usable(s))
         .filter_map(|s| s.suite().as_str())
         .map(|name| {
             // rustls spells TLS 1.3 suites `TLS13_*`; the IANA name is `TLS_*`.
@@ -389,15 +400,11 @@ fn advertised_tls() -> (Vec<String>, Vec<&'static str>) {
                 .map_or_else(|| name.to_string(), |rest| format!("TLS_{rest}"))
         })
         .collect();
-    let tls12 = provider
-        .cipher_suites
+    let versions = negotiable
         .iter()
-        .any(|s| s.version() == &rustls::version::TLS12);
-    let versions = if tls12 {
-        vec!["TLSv1.3", "TLSv1.2"]
-    } else {
-        vec!["TLSv1.3"]
-    };
+        .rev()
+        .map(|v| if *v == "1.3" { "TLSv1.3" } else { "TLSv1.2" })
+        .collect();
     (ciphers, versions)
 }
 

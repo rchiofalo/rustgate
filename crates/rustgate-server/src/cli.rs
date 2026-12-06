@@ -289,10 +289,10 @@ pub(crate) struct TlsArgs {
     /// makes (#1834):
     ///   compatible   - hybrid post-quantum key exchange preferred, classical
     ///                  fallback, TLS 1.2+, classical and ML-DSA certificates
-    ///   pq-preferred - as compatible, and every classical fallback is logged
+    ///   pq-preferred - as compatible, and classical fallbacks are logged
     ///                  and audited (default)
     ///   pq-only      - post-quantum key exchange only, TLS 1.3, ML-DSA
-    ///                  certificates only
+    ///                  certificates only, no outbound connection without TLS
     ///   cnsa2        - NSA CNSA 2.0: ML-KEM-1024, TLS 1.3 with AES-256-GCM,
     ///                  ML-DSA-87 certificates only
     ///   custom       - no profile limits; the options below decide
@@ -3069,7 +3069,161 @@ define_config_file! {
     cot_delta_epsilon_meters in dedup: f64,
 }
 
+/// The host of `url` when connecting to it would carry traffic to another
+/// host without TLS: its scheme is not one of `tls_schemes` (a URL without a
+/// scheme counts as plaintext) and the host is not loopback.
+pub(crate) fn plaintext_host<'a>(url: &'a str, tls_schemes: &[&str]) -> Option<&'a str> {
+    let url = url.trim();
+    let scheme = url.split_once("://").map(|(scheme, _)| scheme);
+    if scheme.is_some_and(|s| tls_schemes.iter().any(|t| t.eq_ignore_ascii_case(s))) {
+        return None;
+    }
+    let Some(host) = rustgate_core::air_gap::extract_host(url) else {
+        return Some("unparsed host");
+    };
+    (!is_loopback_host(host)).then_some(host)
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
 impl Cli {
+    /// Resolve `--crypto-profile` and the operator's narrowing choices
+    /// (#1834). Under a post-quantum-only profile, also refuse a component
+    /// that would do classical cryptography outside the TLS provider, and an
+    /// outbound destination configured without TLS, rather than let either
+    /// quietly weaken the profile.
+    ///
+    /// Reads no files, so `check-config` runs it through [`Self::validate`];
+    /// startup activates the result.
+    pub(crate) fn crypto_policy(&self) -> anyhow::Result<rustgate_tls::policy::CryptoPolicy> {
+        use rustgate_tls::policy::{CryptoPolicy, CryptoProfile, PolicyChoices};
+
+        let profile: CryptoProfile = self.tls.crypto_profile.parse()?;
+        let tls_min_version = self
+            .tls
+            .tls_min_version
+            .as_deref()
+            .map(rustgate_tls::TlsMinVersion::from_str_version)
+            .transpose()?;
+        let policy = CryptoPolicy::resolve(
+            profile,
+            &PolicyChoices {
+                kx_groups: self.tls.kx_groups.as_deref(),
+                tls_min_version,
+                cipher_suites: self.tls.cipher_suites.as_deref(),
+                signature_algorithms: self.tls.signature_algorithms.as_deref(),
+            },
+        )
+        .map_err(|e| anyhow::anyhow!("--crypto-profile: {e}"))?;
+
+        if profile.is_post_quantum_only() {
+            let mut blocked: Vec<String> = Vec::new();
+            // Each of these does its cryptography outside the TLS provider,
+            // with classical algorithms only.
+            for (enabled, what) in [
+                (
+                    self.enrollment.enrollment_bind.is_some(),
+                    "--enrollment-bind (the enrollment server issues classical certificates; \
+                     ML-DSA issuance is #1833)",
+                ),
+                (
+                    self.enrollment.package_signature_ca.is_some(),
+                    "--package-signature-ca (data-package signatures are verified with \
+                     classical algorithms; ML-DSA verification is #1835)",
+                ),
+                (
+                    self.tls.ocsp_stapling,
+                    "--ocsp-stapling (OCSP responses are verified outside the crypto policy)",
+                ),
+                (
+                    self.tls.client_ocsp,
+                    "--client-ocsp (OCSP responses are verified outside the crypto policy)",
+                ),
+            ] {
+                if enabled {
+                    blocked.push(what.to_string());
+                }
+            }
+            blocked.extend(self.plaintext_destinations());
+            if !blocked.is_empty() {
+                anyhow::bail!(
+                    "crypto profile `{profile}` cannot be enforced with: {}. Change these, or \
+                     use a less strict profile such as pq-preferred.",
+                    blocked.join("; ")
+                );
+            }
+        }
+        Ok(policy)
+    }
+
+    /// Outbound destinations set on the command line that would connect
+    /// without TLS to another host. Loopback destinations stay on the host
+    /// and are not listed. Only hosts are named, never full URLs, which can
+    /// carry credentials.
+    fn plaintext_destinations(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut check = |flag: &str, url: &str, tls_schemes: &[&str], fix: &str| {
+            if let Some(host) = plaintext_host(url, tls_schemes) {
+                found.push(format!("{flag} (`{host}` without TLS; {fix})"));
+            }
+        };
+        #[cfg(feature = "nats")]
+        if let Some(urls) = self.nats.nats_url.as_deref()
+            && !self.nats.nats_tls_required
+        {
+            for url in urls.split(',') {
+                check(
+                    "--nats-url",
+                    url,
+                    &["tls"],
+                    "set --nats-tls-required or use tls://",
+                );
+            }
+        }
+        #[cfg(feature = "federation-ha")]
+        if let Some(urls) = self.federation.federation_ha_nats_url.as_deref() {
+            for url in urls.split(',') {
+                check("--federation-ha-nats-url", url, &["tls"], "use tls://");
+            }
+        }
+        #[cfg(feature = "otel")]
+        if let Some(url) = self.observability.otel_endpoint.as_deref() {
+            check("--otel-endpoint", url, &["https"], "use https://");
+        }
+        match self.federation.federation_peer_discovery {
+            PeerDiscoveryBackend::Consul => check(
+                "--federation-peer-discovery-consul-addr",
+                &self.federation.federation_peer_discovery_consul_addr,
+                &["https"],
+                "use https://",
+            ),
+            PeerDiscoveryBackend::Etcd => {
+                for url in self
+                    .federation
+                    .federation_peer_discovery_etcd_endpoints
+                    .split(',')
+                    .filter(|u| !u.trim().is_empty())
+                {
+                    check(
+                        "--federation-peer-discovery-etcd-endpoints",
+                        url,
+                        &["https"],
+                        "use https://",
+                    );
+                }
+            }
+            PeerDiscoveryBackend::None | PeerDiscoveryBackend::DnsSd => {}
+        }
+        found
+    }
+
     /// Check the `--siem-*` flags; see [`Self::siem_settings`].
     fn validate_siem(&self) -> anyhow::Result<()> {
         let obs = &self.observability;
@@ -3155,6 +3309,7 @@ impl Cli {
     /// so operators can fix configuration before the server starts.
     pub(crate) fn validate(&self) -> anyhow::Result<()> {
         self.validate_siem()?;
+        let _ = self.crypto_policy()?;
         // SPIFFE mode obtains cert/key/ca from the Workload API, so
         // file-based TLS checks do not apply.
         if !self.tls.spiffe {
@@ -3979,6 +4134,132 @@ mod tests {
             .validate_siem()
             .expect_err("ca without endpoint");
         assert!(err.to_string().contains("require --siem-endpoint"), "{err}");
+    }
+
+    fn profile_cli(extra: &[&str]) -> Cli {
+        let mut args = vec![
+            "rustgate", "--cert", "c.pem", "--key", "k.pem", "--ca", "ca.pem",
+        ];
+        args.extend_from_slice(extra);
+        Cli::try_parse_from(args).expect("should parse")
+    }
+
+    #[test]
+    fn plaintext_hosts_are_found_and_loopback_is_not() {
+        assert_eq!(
+            plaintext_host("nats://user:pw@broker:4222", &["tls"]),
+            Some("broker")
+        );
+        assert_eq!(plaintext_host("broker:4222", &["tls"]), Some("broker"));
+        assert_eq!(
+            plaintext_host("http://10.0.0.5:8500", &["https"]),
+            Some("10.0.0.5")
+        );
+        assert_eq!(plaintext_host("tls://broker:4222", &["tls"]), None);
+        assert_eq!(plaintext_host("HTTPS://collector:4317", &["https"]), None);
+        for loopback in [
+            "nats://127.0.0.1:4222",
+            "http://localhost:4317",
+            "http://[::1]:2379",
+            "127.0.0.1:2379",
+            "http://sidecar.localhost:8500",
+        ] {
+            assert_eq!(
+                plaintext_host(loopback, &["https", "tls"]),
+                None,
+                "{loopback}"
+            );
+        }
+    }
+
+    /// The profile checks run in `validate()`, so `check-config` catches a
+    /// configuration that would refuse to start.
+    #[test]
+    fn validate_resolves_the_crypto_profile() {
+        assert!(profile_cli(&[]).crypto_policy().is_ok());
+        let err = profile_cli(&["--crypto-profile", "cnsa2", "--tls-min-version", "1.2"])
+            .validate()
+            .expect_err("cnsa2 with TLS 1.2 must not validate");
+        assert!(
+            err.to_string()
+                .contains("does not allow minimum TLS version"),
+            "{err}"
+        );
+
+        let mut cli = profile_cli(&[]);
+        cli.tls.crypto_profile = "pq_only".to_string();
+        let err = cli
+            .validate()
+            .expect_err("an unknown profile from a config file");
+        assert!(err.to_string().contains("unknown crypto profile"), "{err}");
+    }
+
+    #[test]
+    fn strict_profiles_refuse_plaintext_destinations() {
+        let consul = [
+            "--crypto-profile",
+            "pq-only",
+            "--federation-peer-discovery",
+            "consul",
+            "--federation-peer-discovery-consul-addr",
+            "http://user:secret@consul.example:8500",
+        ];
+        let err = profile_cli(&consul)
+            .crypto_policy()
+            .expect_err("plaintext Consul under pq-only");
+        let msg = err.to_string();
+        assert!(msg.contains("`consul.example` without TLS"), "{msg}");
+        assert!(
+            !msg.contains("secret"),
+            "credentials must not be echoed: {msg}"
+        );
+
+        // The default (loopback) address and an https:// address are fine, and
+        // the open profiles do not check.
+        assert!(
+            profile_cli(&[
+                "--crypto-profile",
+                "pq-only",
+                "--federation-peer-discovery",
+                "consul"
+            ])
+            .crypto_policy()
+            .is_ok()
+        );
+        let mut https = consul;
+        https[5] = "https://consul.example:8500";
+        assert!(profile_cli(&https).crypto_policy().is_ok());
+        let mut open = consul;
+        open[1] = "pq-preferred";
+        assert!(profile_cli(&open).crypto_policy().is_ok());
+    }
+
+    #[cfg(feature = "nats")]
+    #[test]
+    fn strict_profiles_require_tls_to_the_nats_bridge() {
+        let base = [
+            "--crypto-profile",
+            "pq-only",
+            "--nats-url",
+            "nats://broker.example:4222",
+        ];
+        let err = profile_cli(&base)
+            .crypto_policy()
+            .expect_err("plaintext NATS under pq-only");
+        assert!(err.to_string().contains("--nats-tls-required"), "{err}");
+        let mut with_tls = base.to_vec();
+        with_tls.push("--nats-tls-required");
+        assert!(profile_cli(&with_tls).crypto_policy().is_ok());
+        assert!(
+            profile_cli(&[
+                "--crypto-profile",
+                "pq-only",
+                "--nats-url",
+                "tls://broker.example:4222"
+            ])
+            .crypto_policy()
+            .is_ok()
+        );
     }
 
     #[test]

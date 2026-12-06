@@ -258,6 +258,7 @@ async fn pq_only_accepts_ml_dsa_and_rejects_classical() {
         "an ML-DSA client with post-quantum key exchange must be accepted; log:\n{}",
         read(&log)
     );
+    let tls_errors_before = read(&log).matches(TLS_ERROR).count();
 
     // Same certificate, classical key exchange only.
     connect(
@@ -284,8 +285,49 @@ async fn pq_only_accepts_ml_dsa_and_rejects_classical() {
         "a classical client key must be rejected; log:\n{log_text}"
     );
     assert!(
-        !log_text.contains("tls.classical_fallback"),
-        "pq-only never completes a classical handshake to report"
+        log_text.matches(TLS_ERROR).count() >= tls_errors_before + 2,
+        "both classical attempts must fail the handshake; log:\n{log_text}"
+    );
+}
+
+const TLS_ERROR: &str = r#""event_type":"client.tls_error""#;
+
+/// A certificate rotated in on disk is held to the profile like the one
+/// loaded at startup: the classical replacement is refused and the ML-DSA
+/// certificate keeps serving.
+#[tokio::test]
+async fn strict_profile_refuses_a_classical_certificate_rotation() {
+    let mldsa = pki(&rcgen::PKCS_ML_DSA_87, "pq-client");
+    let classical = pki(&rcgen::PKCS_ECDSA_P384_SHA384, "unused");
+    let dir = tempfile::tempdir().unwrap();
+    let port = free_port();
+    let (child, log) = spawn(
+        dir.path(),
+        &mldsa,
+        port,
+        &["--crypto-profile", "pq-only", "--cert-reload-interval", "1"],
+    );
+    let _server = Server(child);
+    wait_for_listener(port, &log).await;
+
+    let _ = write_file(dir.path(), "server.key", &classical.server.key);
+    let _ = write_file(dir.path(), "server.pem", &classical.server.cert);
+    assert!(
+        log_shows(
+            &log,
+            "has a ecdsa-p384 key, which crypto profile `pq-only` does not allow",
+            Duration::from_secs(10)
+        )
+        .await,
+        "the classical rotation must be refused; log:\n{}",
+        read(&log)
+    );
+
+    connect(port, &mldsa.ca, &mldsa.client, None).await;
+    assert!(
+        log_shows(&log, &connected("pq-client"), Duration::from_secs(10)).await,
+        "the ML-DSA certificate must keep serving; log:\n{}",
+        read(&log)
     );
 }
 
@@ -362,6 +404,29 @@ fn choices_outside_the_profile_refuse_to_start() {
             "{args:?}: expected `{expected}`; got:\n{out}"
         );
     }
+}
+
+#[cfg(feature = "nats")]
+#[test]
+fn strict_profile_refuses_a_plaintext_destination() {
+    let mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
+    let out = refused_startup(
+        &mldsa,
+        &[
+            "--crypto-profile",
+            "pq-only",
+            "--nats-url",
+            "nats://bridge:hunter2@broker.example:4222",
+        ],
+    );
+    assert!(
+        out.contains("cannot be enforced with") && out.contains("`broker.example` without TLS"),
+        "expected a refusal naming the NATS host; got:\n{out}"
+    );
+    assert!(
+        !out.contains("hunter2"),
+        "credentials must not be echoed:\n{out}"
+    );
 }
 
 #[cfg(feature = "enrollment")]

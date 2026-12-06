@@ -50,17 +50,33 @@ operator's choices (`--kx-groups`, `--tls-min-version`, `--cipher-suites`,
 3. **Signature algorithms through the provider.** The provider's
    `signature_verification_algorithms` (chain signatures and
    `CertificateVerify` schemes) are filtered to the allowed families, so
-   peers presenting other keys fail verification. The server's own
-   certificate is checked at startup against the same families.
-4. **No uncovered component under a strict profile.** Under `pq-only` and
+   peers presenting other keys fail verification. Certificates rustgate
+   presents are checked against the same families, every key and signature
+   in the chain: the server certificate at startup and on every rotation
+   (file or SPIFFE; a refused rotation keeps the current certificate), and
+   the client certificates for the NATS bridge, SIEM forwarding and HTTP
+   egress. The trusted CA bundle must hold at least one allowed key.
+4. **Nothing uncovered under a strict profile.** Under `pq-only` and
    `cnsa2`, components that do cryptography outside the provider with
    classical algorithms refuse to start: enrollment (classical issuance,
    ML-DSA is #1833), `--package-signature-ca` (#1835), and OCSP (stapling and
-   client verification). Each refusal names the component.
+   client verification). So do outbound destinations configured without TLS
+   (NATS, federation HA NATS, OTEL, Consul, etcd; HTTP egress and
+   SensorThings refuse their subsystem when their config file loads),
+   except on the loopback interface. Each refusal names the component or
+   host, never a full URL, which can carry credentials. The checks that need
+   no files also run in `check-config`.
 5. **Visible fallbacks.** Under `pq-preferred`, a handshake with a classical
    key exchange or a classical peer key logs a warning and emits
-   `tls.classical_fallback`. The effective policy is logged and audited at
-   startup (`crypto.policy_applied`).
+   `tls.classical_fallback`, at most once an hour per surface, peer address
+   and kind, with a count of the repeats in between, so a classical fleet
+   does not add an audit record per connection. This covers the handshakes
+   rustgate drives itself (client listeners, federation V1, enrollment, the
+   SIEM connection); connections made inside libraries (NATS, HTTP egress,
+   discovery, SensorThings, OTEL, federation V2) cannot be observed and are
+   listed in `docs/post-quantum.md` for checking by hand before `pq-only`.
+   The effective policy is logged and audited at startup
+   (`crypto.policy_applied`).
 
 ## Alternatives considered
 
@@ -83,8 +99,9 @@ operator's choices (`--kx-groups`, `--tls-min-version`, `--cipher-suites`,
   `rustgate-client` library, the `test-connection` subcommand and the
   operator are separate processes and keep rustls's defaults.
 - Strict profiles cut off peers that cannot do ML-KEM or ML-DSA in TLS, by
-  design. Plaintext surfaces (UDP ingress, the plaintext listener, the
-  management API) are configured separately and are outside the profile.
+  design. Inbound plaintext surfaces (the plaintext TCP/UDP listeners, the
+  tactical codecs, the metrics and management endpoints) and DNS-SD
+  discovery are enabled separately and are outside the profile.
 - New strict-profile coverage (ML-DSA enrollment, ML-DSA data-package
   signatures) lifts the matching startup refusal as it lands.
 - rustls has no P-384 + ML-KEM-1024 hybrid yet; when it does, `cnsa2` can

@@ -21,18 +21,22 @@
 //! TLS 1.3 leaves no TLS 1.2 suites in the provider, so no surface can
 //! negotiate TLS 1.2 whatever version list it asks for.
 
+use std::collections::HashMap;
 use std::fmt;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::str::FromStr;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use rustgate_core::error::{ConfigError, Result};
 use rustls::crypto::aws_lc_rs::{cipher_suite, kx_group};
 use rustls::crypto::{CryptoProvider, SupportedKxGroup, WebPkiSupportedAlgorithms};
-use rustls::{NamedGroup, SupportedCipherSuite};
+use rustls::{NamedGroup, ProtocolVersion, SupportedCipherSuite};
 use rustls_pki_types::{
     AlgorithmIdentifier, CertificateDer, SignatureVerificationAlgorithm, alg_id,
 };
+use x509_parser::certificate::X509Certificate;
 
 use crate::config::{TlsMinVersion, parse_kx_groups};
 
@@ -79,8 +83,8 @@ impl CryptoProfile {
         }
     }
 
-    /// Whether every connection must use post-quantum key exchange and ML-DSA
-    /// certificates.
+    /// Whether every TLS connection must use post-quantum key exchange and
+    /// ML-DSA certificates.
     #[must_use]
     pub const fn is_post_quantum_only(self) -> bool {
         matches!(self, Self::PqOnly | Self::Cnsa2)
@@ -194,6 +198,36 @@ impl SignatureFamily {
     #[must_use]
     pub fn of_certificate(cert: &CertificateDer<'_>) -> Option<Self> {
         let (_, cert) = x509_parser::parse_x509_certificate(cert).ok()?;
+        Self::of_parsed_key(&cert)
+    }
+
+    /// A name for a certificate signature algorithm, and the families whose
+    /// keys produce it. ECDSA signature OIDs name only the hash, so they map
+    /// to every curve.
+    fn of_signature_algorithm(oid: &str) -> (&'static str, &'static [Self]) {
+        const ECDSA: [SignatureFamily; 3] = [
+            SignatureFamily::EcdsaP256,
+            SignatureFamily::EcdsaP384,
+            SignatureFamily::EcdsaP521,
+        ];
+        match oid {
+            "2.16.840.1.101.3.4.3.17" => ("ml-dsa-44", &[Self::MlDsa44]),
+            "2.16.840.1.101.3.4.3.18" => ("ml-dsa-65", &[Self::MlDsa65]),
+            "2.16.840.1.101.3.4.3.19" => ("ml-dsa-87", &[Self::MlDsa87]),
+            "1.3.101.112" => ("ed25519", &[Self::Ed25519]),
+            "1.2.840.10045.4.3.2" | "1.2.840.10045.4.3.3" | "1.2.840.10045.4.3.4" => {
+                ("ecdsa", &ECDSA)
+            }
+            "1.2.840.113549.1.1.5"
+            | "1.2.840.113549.1.1.10"
+            | "1.2.840.113549.1.1.11"
+            | "1.2.840.113549.1.1.12"
+            | "1.2.840.113549.1.1.13" => ("rsa", &[Self::Rsa]),
+            _ => ("an unrecognised algorithm", &[]),
+        }
+    }
+
+    fn of_parsed_key(cert: &X509Certificate<'_>) -> Option<Self> {
         let spki = cert.public_key();
         let oid = spki.algorithm.algorithm.to_id_string();
         let curve = || {
@@ -272,6 +306,9 @@ pub struct CryptoPolicy {
     min_version: TlsMinVersion,
     cipher_suites: Vec<SupportedCipherSuite>,
     signature_families: Vec<SignatureFamily>,
+    /// Signature verification algorithms restricted to
+    /// `signature_families`, built once at resolve time.
+    verification: WebPkiSupportedAlgorithms,
 }
 
 impl CryptoPolicy {
@@ -371,12 +408,15 @@ impl CryptoPolicy {
             }
         };
 
+        let verification =
+            verification_algorithms(&signature_families, base.signature_verification_algorithms);
         Ok(Self {
             profile,
             kx_groups,
             min_version,
             cipher_suites,
             signature_families,
+            verification,
         })
     }
 
@@ -400,9 +440,7 @@ impl CryptoPolicy {
 
     /// Whether the policy accepts every signature family (no restriction).
     fn allows_every_signature_family(&self) -> bool {
-        SignatureFamily::ALL
-            .iter()
-            .all(|f| self.signature_families.contains(f))
+        allows_every_signature_family(&self.signature_families)
     }
 
     /// The rustls provider that enforces this policy.
@@ -411,68 +449,100 @@ impl CryptoPolicy {
         let mut provider = rustls::crypto::aws_lc_rs::default_provider();
         provider.kx_groups = self.kx_groups.clone();
         provider.cipher_suites = self.cipher_suites.clone();
-        provider.signature_verification_algorithms =
-            self.verification_algorithms(provider.signature_verification_algorithms);
+        provider.signature_verification_algorithms = self.verification;
         provider
     }
 
-    /// Restrict `base` to the policy's signature families: certificate chain
-    /// signatures (`all`) and TLS `CertificateVerify` schemes (`mapping`).
-    fn verification_algorithms(
-        &self,
-        base: WebPkiSupportedAlgorithms,
-    ) -> WebPkiSupportedAlgorithms {
-        if self.allows_every_signature_family() {
-            return base;
-        }
-        let keep = |alg: &&'static dyn SignatureVerificationAlgorithm| {
-            SignatureFamily::of_key(alg.public_key_alg_id())
-                .is_some_and(|f| self.signature_families.contains(&f))
-        };
-        let all: Vec<_> = base.all.iter().copied().filter(keep).collect();
-        let mapping: Vec<_> = base
-            .mapping
-            .iter()
-            .filter_map(|(scheme, algs)| {
-                let kept: Vec<_> = algs.iter().copied().filter(keep).collect();
-                (!kept.is_empty()).then(|| (*scheme, leak(kept)))
-            })
-            .collect();
-        WebPkiSupportedAlgorithms {
-            all: leak(all),
-            mapping: leak(mapping),
-        }
-    }
-
-    /// Check that a certificate this server presents uses a key the policy
-    /// accepts, so the server never authenticates itself with something the
-    /// profile rules out.
+    /// Check a certificate chain this process presents (a server certificate,
+    /// or a client certificate for an outbound connection), so rustgate never
+    /// authenticates itself with something the profile rules out. Every
+    /// certificate's key and signature must be of an allowed family.
     ///
     /// # Errors
     ///
-    /// Returns a description of the mismatch.
-    pub fn check_own_certificate(
+    /// Returns a description of the first mismatch.
+    pub fn check_own_chain(
         &self,
         what: &str,
-        cert: &CertificateDer<'_>,
+        chain: &[CertificateDer<'_>],
     ) -> std::result::Result<(), String> {
         if self.allows_every_signature_family() {
             return Ok(());
         }
-        match SignatureFamily::of_certificate(cert) {
-            Some(family) if self.signature_families.contains(&family) => Ok(()),
-            Some(family) => Err(format!(
-                "{what} has a {} key, which crypto profile `{}` does not allow (allowed: {})",
-                family.as_str(),
-                self.profile,
-                self.signature_family_names()
-            )),
-            None => Err(format!(
-                "{what} has a key type rustgate cannot classify, so crypto profile `{}` cannot \
-                 check it",
-                self.profile
-            )),
+        if chain.is_empty() {
+            return Err(format!("{what} contains no certificate"));
         }
+        for (index, der) in chain.iter().enumerate() {
+            let label = if index == 0 {
+                what.to_string()
+            } else {
+                format!("{what} (chain certificate {index})")
+            };
+            let Ok((_, cert)) = x509_parser::parse_x509_certificate(der) else {
+                return Err(format!(
+                    "{label} cannot be parsed, so crypto profile `{}` cannot check it",
+                    self.profile
+                ));
+            };
+            match SignatureFamily::of_parsed_key(&cert) {
+                Some(family) if self.signature_families.contains(&family) => {}
+                Some(family) => {
+                    return Err(format!(
+                        "{label} has a {} key, which crypto profile `{}` does not allow \
+                         (allowed: {})",
+                        family.as_str(),
+                        self.profile,
+                        self.signature_family_names()
+                    ));
+                }
+                None => {
+                    return Err(format!(
+                        "{label} has a key type rustgate cannot classify, so crypto profile \
+                         `{}` cannot check it",
+                        self.profile
+                    ));
+                }
+            }
+            let oid = cert.signature_algorithm.algorithm.to_id_string();
+            let (signature, signers) = SignatureFamily::of_signature_algorithm(&oid);
+            if !signers.iter().any(|f| self.signature_families.contains(f)) {
+                return Err(format!(
+                    "{label} is signed with {signature}, which crypto profile `{}` does not \
+                     allow (allowed: {})",
+                    self.profile,
+                    self.signature_family_names()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Check that a trust store can verify anything under the policy: at
+    /// least one anchor must have an allowed key, since an anchor with any
+    /// other key can only verify signatures the policy rejects.
+    ///
+    /// # Errors
+    ///
+    /// Returns a description of the problem.
+    pub fn check_trust_anchors(
+        &self,
+        what: &str,
+        anchors: &[CertificateDer<'_>],
+    ) -> std::result::Result<(), String> {
+        if self.allows_every_signature_family()
+            || anchors.iter().any(|anchor| {
+                SignatureFamily::of_certificate(anchor)
+                    .is_some_and(|f| self.signature_families.contains(&f))
+            })
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "{what} has no certificate with a key crypto profile `{}` allows (allowed: {}), so \
+             no peer could be verified",
+            self.profile,
+            self.signature_family_names()
+        ))
     }
 
     /// Key-exchange group names, in preference order.
@@ -481,13 +551,10 @@ impl CryptoPolicy {
         names(self.kx_groups.iter().map(|g| group_name(g.name())))
     }
 
-    /// TLS versions the policy allows.
+    /// TLS versions the policy can actually negotiate.
     #[must_use]
     pub fn tls_version_names(&self) -> String {
-        match self.min_version {
-            TlsMinVersion::Tls12 => "1.2,1.3".to_string(),
-            TlsMinVersion::Tls13 => "1.3".to_string(),
-        }
+        names(versions_for(&self.cipher_suites, &self.kx_groups))
     }
 
     /// Cipher suite names.
@@ -528,11 +595,82 @@ pub fn active() -> Option<&'static CryptoPolicy> {
     ACTIVE.get()
 }
 
+/// How long a reported classical fallback suppresses repeats of the same
+/// kind (surface, peer address, key exchange and peer key) before the next
+/// one is reported again, carrying the count of those suppressed.
+pub const FALLBACK_REPORT_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// Fallback kinds tracked for suppression. Past this the oldest-window
+/// entries are dropped, which can only make reporting more frequent.
+const MAX_TRACKED_FALLBACKS: usize = 4096;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct FallbackKind {
+    surface: &'static str,
+    peer: IpAddr,
+    kx_group: String,
+    peer_key: &'static str,
+}
+
+#[derive(Debug)]
+struct FallbackSeen {
+    reported_at: Instant,
+    suppressed: u64,
+}
+
+/// Rate-limits classical-fallback reports, so a fleet of classical clients
+/// that reconnects often yields one record per peer and kind per interval
+/// rather than one per connection.
+#[derive(Debug, Default)]
+struct FallbackLimiter {
+    seen: Mutex<HashMap<FallbackKind, FallbackSeen>>,
+}
+
+impl FallbackLimiter {
+    /// `Some(n)` to report now, `n` being how many reports of this kind were
+    /// suppressed since the last one; `None` to suppress.
+    fn admit(&self, kind: FallbackKind, now: Instant) -> Option<u64> {
+        let mut seen = self.seen.lock();
+        if let Some(entry) = seen.get_mut(&kind) {
+            if now.saturating_duration_since(entry.reported_at) < FALLBACK_REPORT_INTERVAL {
+                entry.suppressed = entry.suppressed.saturating_add(1);
+                return None;
+            }
+            let suppressed = entry.suppressed;
+            *entry = FallbackSeen {
+                reported_at: now,
+                suppressed: 0,
+            };
+            return Some(suppressed);
+        }
+        if seen.len() >= MAX_TRACKED_FALLBACKS {
+            seen.retain(|_, e| {
+                now.saturating_duration_since(e.reported_at) < FALLBACK_REPORT_INTERVAL
+            });
+            if seen.len() >= MAX_TRACKED_FALLBACKS {
+                seen.clear();
+            }
+        }
+        let _ = seen.insert(
+            kind,
+            FallbackSeen {
+                reported_at: now,
+                suppressed: 0,
+            },
+        );
+        Some(0)
+    }
+}
+
+static FALLBACKS: OnceLock<FallbackLimiter> = OnceLock::new();
+
 /// Report a completed handshake under the active policy.
 ///
 /// Under `pq-preferred`, a classical key exchange or a classical peer
-/// certificate key is logged and audited (`tls.classical_fallback`); under
-/// the strict profiles such a handshake cannot complete at all.
+/// certificate key is logged and audited (`tls.classical_fallback`), at most
+/// once per [`FALLBACK_REPORT_INTERVAL`] for each surface, peer address, key
+/// exchange and peer key; under the strict profiles such a handshake cannot
+/// complete at all.
 pub fn observe_handshake(
     surface: &'static str,
     peer: SocketAddr,
@@ -558,14 +696,55 @@ pub fn observe_handshake(
         Some(None) => "unknown",
         None => "none",
     };
+    let kind = FallbackKind {
+        surface,
+        peer: peer.ip(),
+        kx_group: kx.clone(),
+        peer_key: key,
+    };
+    let Some(suppressed) = FALLBACKS
+        .get_or_init(FallbackLimiter::default)
+        .admit(kind, Instant::now())
+    else {
+        return;
+    };
     tracing::warn!(
         surface,
-        peer = %peer,
+        peer = %rustgate_core::masking::mask_ip(&peer.to_string()),
         kx_group = %kx,
         peer_key = key,
+        suppressed,
         "TLS handshake fell back to classical cryptography"
     );
-    rustgate_core::audit::tls_classical_fallback(surface, peer, &kx, key);
+    rustgate_core::audit::tls_classical_fallback(surface, peer, &kx, key, suppressed);
+}
+
+/// The TLS versions `provider` can negotiate, oldest first. A version needs
+/// a cipher suite for it, and TLS 1.2 also needs a key-exchange group usable
+/// with it (the ML-KEM groups are TLS 1.3-only).
+#[must_use]
+pub fn negotiable_tls_versions(provider: &CryptoProvider) -> Vec<&'static str> {
+    versions_for(&provider.cipher_suites, &provider.kx_groups)
+}
+
+fn versions_for(
+    suites: &[SupportedCipherSuite],
+    groups: &[&'static dyn SupportedKxGroup],
+) -> Vec<&'static str> {
+    let has_suite =
+        |version: &rustls::SupportedProtocolVersion| suites.iter().any(|s| s.version() == version);
+    let mut versions = Vec::new();
+    if has_suite(&rustls::version::TLS12)
+        && groups
+            .iter()
+            .any(|g| g.usable_for_version(ProtocolVersion::TLSv1_2))
+    {
+        versions.push("1.2");
+    }
+    if has_suite(&rustls::version::TLS13) && !groups.is_empty() {
+        versions.push("1.3");
+    }
+    versions
 }
 
 /// Groups each profile allows.
@@ -715,8 +894,40 @@ fn names(items: impl IntoIterator<Item = impl AsRef<str>>) -> String {
         .join(",")
 }
 
-/// rustls takes `'static` slices for signature algorithms. A policy is
-/// resolved once per process, so the leak is bounded.
+fn allows_every_signature_family(families: &[SignatureFamily]) -> bool {
+    SignatureFamily::ALL.iter().all(|f| families.contains(f))
+}
+
+/// Restrict `base` to `families`: certificate chain signatures (`all`) and
+/// TLS `CertificateVerify` schemes (`mapping`).
+fn verification_algorithms(
+    families: &[SignatureFamily],
+    base: WebPkiSupportedAlgorithms,
+) -> WebPkiSupportedAlgorithms {
+    if allows_every_signature_family(families) {
+        return base;
+    }
+    let keep = |alg: &&'static dyn SignatureVerificationAlgorithm| {
+        SignatureFamily::of_key(alg.public_key_alg_id()).is_some_and(|f| families.contains(&f))
+    };
+    let all: Vec<_> = base.all.iter().copied().filter(keep).collect();
+    let mapping: Vec<_> = base
+        .mapping
+        .iter()
+        .filter_map(|(scheme, algs)| {
+            let kept: Vec<_> = algs.iter().copied().filter(keep).collect();
+            (!kept.is_empty()).then(|| (*scheme, leak(kept)))
+        })
+        .collect();
+    WebPkiSupportedAlgorithms {
+        all: leak(all),
+        mapping: leak(mapping),
+    }
+}
+
+/// rustls takes `'static` slices for signature algorithms. They are built
+/// once per [`CryptoPolicy::resolve`] that narrows the signature families,
+/// which the server does at startup only, so the leak is bounded.
 fn leak<T>(items: Vec<T>) -> &'static [T] {
     Box::leak(items.into_boxed_slice())
 }
@@ -1002,19 +1213,140 @@ mod tests {
 
         let pq_only = resolve(CryptoProfile::PqOnly);
         let err = pq_only
-            .check_own_certificate("server certificate", ecdsa_cert.der())
+            .check_own_chain("server certificate", &[ecdsa_cert.der().clone()])
             .expect_err("pq-only must refuse a classical server certificate");
         assert!(err.contains("ecdsa-p384"), "{err}");
         assert!(
             pq_only
-                .check_own_certificate("server certificate", mldsa_cert.der())
+                .check_own_chain("server certificate", &[mldsa_cert.der().clone()])
                 .is_ok()
         );
         assert!(
             resolve(CryptoProfile::PqPreferred)
-                .check_own_certificate("server certificate", ecdsa_cert.der())
+                .check_own_chain("server certificate", &[ecdsa_cert.der().clone()])
                 .is_ok()
         );
+    }
+
+    /// An ML-DSA leaf issued by a classical CA still authenticates through a
+    /// classical signature, so the chain is checked, not just the leaf key.
+    #[test]
+    fn own_chain_signatures_must_be_allowed() {
+        let issuer = |alg: &'static rcgen::SignatureAlgorithm| {
+            let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+            params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+            rcgen::CertifiedIssuer::self_signed(params, rcgen::KeyPair::generate_for(alg).unwrap())
+                .unwrap()
+        };
+        let ecdsa_ca = issuer(&rcgen::PKCS_ECDSA_P384_SHA384);
+        let mldsa_ca = issuer(&rcgen::PKCS_ML_DSA_87);
+        let leaf_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87).unwrap();
+        let params = || rcgen::CertificateParams::new(vec!["localhost".into()]).unwrap();
+        let under_ecdsa = params().signed_by(&leaf_key, &ecdsa_ca).unwrap();
+        let under_mldsa = params().signed_by(&leaf_key, &mldsa_ca).unwrap();
+
+        let pq_only = resolve(CryptoProfile::PqOnly);
+        let err = pq_only
+            .check_own_chain("server certificate", &[under_ecdsa.der().clone()])
+            .expect_err("a classical issuer signature must be refused");
+        assert!(err.contains("signed with ecdsa"), "{err}");
+
+        // A classical intermediate in the presented chain is refused too.
+        let err = pq_only
+            .check_own_chain(
+                "server certificate",
+                &[under_mldsa.der().clone(), ecdsa_ca.der().clone()],
+            )
+            .expect_err("a classical chain certificate must be refused");
+        assert!(err.contains("chain certificate 1"), "{err}");
+
+        assert!(
+            pq_only
+                .check_own_chain("server certificate", &[under_mldsa.der().clone()])
+                .is_ok()
+        );
+        assert!(
+            resolve(CryptoProfile::Cnsa2)
+                .check_own_chain("server certificate", &[under_mldsa.der().clone()])
+                .is_ok()
+        );
+
+        // Trust anchors: one usable anchor is enough; none is refused.
+        assert!(
+            pq_only
+                .check_trust_anchors("--ca", &[ecdsa_ca.der().clone(), mldsa_ca.der().clone()])
+                .is_ok()
+        );
+        let err = pq_only
+            .check_trust_anchors("--ca", &[ecdsa_ca.der().clone()])
+            .expect_err("a classical-only trust store can verify nothing under pq-only");
+        assert!(err.contains("no peer could be verified"), "{err}");
+    }
+
+    /// Reported versions follow what can be negotiated, not just the minimum:
+    /// ML-KEM groups and TLS 1.3-only suites both rule out TLS 1.2.
+    #[test]
+    fn reported_versions_are_the_negotiable_ones() {
+        assert_eq!(
+            resolve(CryptoProfile::PqPreferred).tls_version_names(),
+            "1.2,1.3"
+        );
+        for choices in [
+            PolicyChoices {
+                kx_groups: Some("MLKEM1024"),
+                ..PolicyChoices::default()
+            },
+            PolicyChoices {
+                cipher_suites: Some("TLS13_AES_256_GCM_SHA384"),
+                ..PolicyChoices::default()
+            },
+        ] {
+            let policy = CryptoPolicy::resolve(CryptoProfile::Custom, &choices).unwrap();
+            assert_eq!(policy.tls_version_names(), "1.3", "{choices:?}");
+            assert_eq!(negotiable_tls_versions(&policy.provider()), ["1.3"]);
+        }
+    }
+
+    #[test]
+    fn classical_fallbacks_are_reported_once_per_interval() {
+        let limiter = FallbackLimiter::default();
+        let kind = |ip: [u8; 4]| FallbackKind {
+            surface: "tls",
+            peer: IpAddr::from(ip),
+            kx_group: "X25519".to_string(),
+            peer_key: "ecdsa-p384",
+        };
+        let start = Instant::now();
+        assert_eq!(limiter.admit(kind([10, 0, 0, 1]), start), Some(0));
+        for i in 1..=3 {
+            assert_eq!(
+                limiter.admit(kind([10, 0, 0, 1]), start + Duration::from_secs(i)),
+                None
+            );
+        }
+        // Another peer is reported independently.
+        assert_eq!(limiter.admit(kind([10, 0, 0, 2]), start), Some(0));
+        // After the interval the next one is reported with the suppressed count.
+        let later = start + FALLBACK_REPORT_INTERVAL;
+        assert_eq!(limiter.admit(kind([10, 0, 0, 1]), later), Some(3));
+        assert_eq!(limiter.admit(kind([10, 0, 0, 1]), later), None);
+    }
+
+    #[test]
+    fn fallback_tracking_is_bounded() {
+        let limiter = FallbackLimiter::default();
+        let now = Instant::now();
+        for i in 0..=MAX_TRACKED_FALLBACKS {
+            let octets = u32::try_from(i).unwrap().to_be_bytes();
+            let kind = FallbackKind {
+                surface: "tls",
+                peer: IpAddr::from(octets),
+                kx_group: "X25519".to_string(),
+                peer_key: "none",
+            };
+            assert_eq!(limiter.admit(kind, now), Some(0));
+        }
+        assert!(limiter.seen.lock().len() <= MAX_TRACKED_FALLBACKS);
     }
 
     #[test]

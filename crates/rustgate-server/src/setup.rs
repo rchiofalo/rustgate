@@ -130,7 +130,11 @@ pub(crate) async fn build_tls_config(cli: &Cli) -> anyhow::Result<TlsConfigBuild
             .await
             .context("fetching initial SPIFFE X.509-SVID")?;
 
-        check_server_certificate(&identity.cert_pem, "SPIFFE X.509-SVID")?;
+        check_server_identity(
+            &identity.cert_pem,
+            &identity.trust_bundle_pem,
+            "SPIFFE X.509-SVID",
+        )?;
         let tls_min_version = policy_min_version();
         let mut tls_config = TlsConfig::from_pem(
             &identity.cert_pem,
@@ -186,7 +190,7 @@ pub(crate) async fn build_tls_config(cli: &Cli) -> anyhow::Result<TlsConfigBuild
         .await
         .context("reading CA certificate")?;
 
-    check_server_certificate(&cert_pem, "server certificate (--cert)")?;
+    check_server_identity(&cert_pem, &ca_pem, "server certificate (--cert)")?;
     let tls_min_version = policy_min_version();
 
     let mut tls_config =
@@ -847,6 +851,37 @@ pub(crate) async fn connect_http(
         }
     }
 
+    // Crypto profile (#1834): every target's client certificate must be one
+    // the profile allows, and under a post-quantum-only profile every target
+    // must use TLS unless it stays on the host. Like the air-gap gate, a
+    // violation refuses the whole subsystem rather than some targets.
+    if let Some(policy) = rustgate_tls::policy::active() {
+        let mut violations: Vec<String> = Vec::new();
+        for target in &config.targets {
+            if policy.profile().is_post_quantum_only()
+                && let Some(host) = crate::cli::plaintext_host(&target.url, &["https"])
+            {
+                violations.push(format!("target `{}`: `{host}` without TLS", target.name));
+            }
+            if let Some(cert) = target.tls.as_ref().and_then(|t| t.client_cert.as_deref())
+                && let Err(e) = check_own_chain_file(
+                    std::path::Path::new(cert),
+                    &format!("client certificate of HTTP target `{}`", target.name),
+                )
+            {
+                violations.push(e.to_string());
+            }
+        }
+        if !violations.is_empty() {
+            tracing::error!(
+                profile = %policy.profile(),
+                violations = ?violations,
+                "crypto profile refuses HTTP egress; HTTP bridge will not start"
+            );
+            return None;
+        }
+    }
+
     match rustgate_http::HttpPublisher::new(config) {
         Ok(publisher) => {
             let p = publisher.clone();
@@ -1128,6 +1163,21 @@ pub(crate) async fn start_ogc_sensorthings(
         return None;
     }
 
+    // Crypto profile (#1834): a post-quantum-only profile refuses a
+    // SensorThings endpoint reached without TLS unless it stays on the host.
+    if let Some(policy) = rustgate_tls::policy::active()
+        && policy.profile().is_post_quantum_only()
+        && let Some(host) = crate::cli::plaintext_host(&cfg.endpoint, &["https"])
+    {
+        tracing::error!(
+            profile = %policy.profile(),
+            host = %host,
+            "crypto profile refuses the [sensorthings] endpoint without TLS; SensorThings \
+             ingest will not start"
+        );
+        return None;
+    }
+
     let bearer = match cfg.auth_token_path.as_deref() {
         // Read through `read_secret_file` (L-3, #1510): it enforces a size
         // cap, rejects a world/group-readable token file (mode 0o077), and
@@ -1183,71 +1233,26 @@ pub(crate) fn warn_ogc_sensorthings_disabled(cli: &Cli) {
 // Crypto policy
 // ---------------------------------------------------------------------------
 
-/// Resolve the crypto profile and the operator's narrowing choices, install
-/// the result as the process-default rustls provider, and report it (#1834).
-///
-/// Under a post-quantum-only profile, refuse to start when a component that
-/// cannot honour it yet is enabled, rather than let that component quietly
-/// use classical cryptography.
+/// Resolve the crypto profile (see [`Cli::crypto_policy`]), install it as
+/// the process-default rustls provider, check the client certificates
+/// rustgate presents on outbound connections, and report the policy (#1834).
 pub(crate) fn activate_crypto_policy(
     cli: &Cli,
 ) -> anyhow::Result<&'static rustgate_tls::policy::CryptoPolicy> {
-    use rustgate_tls::policy::{CryptoPolicy, CryptoProfile, PolicyChoices};
+    let policy = rustgate_tls::policy::activate(cli.crypto_policy()?)?;
 
-    let profile: CryptoProfile = cli.tls.crypto_profile.parse()?;
-    let tls_min_version = cli
-        .tls
-        .tls_min_version
-        .as_deref()
-        .map(TlsMinVersion::from_str_version)
-        .transpose()?;
-    let policy = CryptoPolicy::resolve(
-        profile,
-        &PolicyChoices {
-            kx_groups: cli.tls.kx_groups.as_deref(),
-            tls_min_version,
-            cipher_suites: cli.tls.cipher_suites.as_deref(),
-            signature_algorithms: cli.tls.signature_algorithms.as_deref(),
-        },
-    )
-    .context("resolving --crypto-profile")?;
-
-    if profile.is_post_quantum_only() {
-        // Each of these does its cryptography outside the TLS provider, with
-        // classical algorithms only.
-        let uncovered = [
-            (
-                cli.enrollment.enrollment_bind.is_some(),
-                "--enrollment-bind (the enrollment server issues classical certificates;                  ML-DSA issuance is #1833)",
-            ),
-            (
-                cli.enrollment.package_signature_ca.is_some(),
-                "--package-signature-ca (data-package signatures are verified with classical                  algorithms; ML-DSA verification is #1835)",
-            ),
-            (
-                cli.tls.ocsp_stapling,
-                "--ocsp-stapling (OCSP responses are verified outside the crypto policy)",
-            ),
-            (
-                cli.tls.client_ocsp,
-                "--client-ocsp (OCSP responses are verified outside the crypto policy)",
-            ),
-        ];
-        let blocked: Vec<&str> = uncovered
-            .iter()
-            .filter(|(enabled, _)| *enabled)
-            .map(|(_, what)| *what)
-            .collect();
-        if !blocked.is_empty() {
-            anyhow::bail!(
-                "crypto profile `{profile}` cannot be enforced with: {}. Disable these, or use \
-                 a less strict profile such as pq-preferred.",
-                blocked.join("; ")
-            );
-        }
+    // Client certificates rustgate presents to other servers are part of how
+    // it authenticates itself, so they are held to the profile too. (HTTP
+    // egress targets carry theirs in the HTTP config file, checked when it
+    // loads.)
+    #[cfg(feature = "nats")]
+    if let Some(path) = &cli.nats.nats_tls_cert {
+        check_own_chain_file(path, "NATS client certificate (--nats-tls-cert)")?;
+    }
+    if let Some(path) = &cli.observability.siem_cert {
+        check_own_chain_file(path, "SIEM client certificate (--siem-cert)")?;
     }
 
-    let policy = rustgate_tls::policy::activate(policy)?;
     tracing::info!(
         profile = %policy.profile(),
         kx_groups = %policy.kx_group_names(),
@@ -1272,21 +1277,37 @@ fn policy_min_version() -> TlsMinVersion {
     rustgate_tls::policy::active().map_or(TlsMinVersion::Tls12, |p| p.min_version())
 }
 
-/// Refuse a server certificate whose key the crypto policy does not allow,
-/// so rustgate never authenticates itself with something the profile rules
-/// out.
-fn check_server_certificate(cert_pem: &str, what: &str) -> anyhow::Result<()> {
+/// Refuse a server identity the crypto policy rules out: a certificate chain
+/// with a key or signature the profile does not allow, so rustgate never
+/// authenticates itself with one, or a trust store with no anchor the
+/// profile allows, under which no peer could ever be verified.
+fn check_server_identity(cert_pem: &str, ca_pem: &str, what: &str) -> anyhow::Result<()> {
     let Some(policy) = rustgate_tls::policy::active() else {
         return Ok(());
     };
     let certs = rustgate_core::pem::parse_certs(cert_pem.as_bytes())
         .map_err(|e| anyhow::anyhow!("parsing {what}: {e}"))?;
-    if let Some(leaf) = certs.first() {
-        policy
-            .check_own_certificate(what, leaf)
-            .map_err(|e| anyhow::anyhow!(e))?;
-    }
-    Ok(())
+    policy
+        .check_own_chain(what, &certs)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    let anchors = rustgate_core::pem::parse_certs(ca_pem.as_bytes())
+        .map_err(|e| anyhow::anyhow!("parsing the trusted CA certificates: {e}"))?;
+    policy
+        .check_trust_anchors("the trusted CA certificates (--ca)", &anchors)
+        .map_err(|e| anyhow::anyhow!(e))
+}
+
+/// Refuse a client certificate file the crypto policy rules out.
+pub(crate) fn check_own_chain_file(path: &std::path::Path, what: &str) -> anyhow::Result<()> {
+    let Some(policy) = rustgate_tls::policy::active() else {
+        return Ok(());
+    };
+    let pem = std::fs::read(path).with_context(|| format!("reading {what}"))?;
+    let certs = rustgate_core::pem::parse_certs(&pem)
+        .map_err(|e| anyhow::anyhow!("parsing {what}: {e}"))?;
+    policy
+        .check_own_chain(what, &certs)
+        .map_err(|e| anyhow::anyhow!(e))
 }
 
 // ---------------------------------------------------------------------------

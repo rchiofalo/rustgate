@@ -734,14 +734,23 @@ pub fn crypto_policy_applied(
 ///
 /// `surface` names the listener or client (e.g. `"tls"`, `"websocket"`,
 /// `"federation"`); `kx_group` and `peer_key` are rustls and policy names,
-/// `"none"` when absent.
-pub fn tls_classical_fallback(surface: &str, peer: SocketAddr, kx_group: &str, peer_key: &str) {
+/// `"none"` when absent. Repeats of the same kind from the same peer
+/// address are rate-limited by the caller; `suppressed` counts those not
+/// recorded since the previous record of this kind.
+pub fn tls_classical_fallback(
+    surface: &str,
+    peer: SocketAddr,
+    kx_group: &str,
+    peer_key: &str,
+    suppressed: u64,
+) {
     audit!(
         "tls.classical_fallback",
         surface = %surface,
         peer = %peer,
         kx_group = %kx_group,
         peer_key = %peer_key,
+        suppressed = suppressed,
         action = "tls_handshake",
         result = "classical"
     );
