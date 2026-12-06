@@ -198,15 +198,16 @@ async fn served_crl_is_issued_by_the_enrollment_ca() {
     .with_crls(vec![crl])
     .build()
     .unwrap();
-    let revoked_result = verifier.verify_client_cert(&revoked_der, &[], UnixTime::now());
-    assert!(
-        matches!(
-            revoked_result,
-            Err(rustls::Error::InvalidCertificate(
-                rustls::CertificateError::Revoked
-            ))
-        ),
-        "revoked client must be rejected as revoked, got {revoked_result:?}"
+    // Compare a fixed label rather than formatting the verifier's result
+    // into the failure message, which would log certificate data.
+    let revoked_outcome = match verifier.verify_client_cert(&revoked_der, &[], UnixTime::now()) {
+        Ok(_) => "accepted",
+        Err(rustls::Error::InvalidCertificate(rustls::CertificateError::Revoked)) => "revoked",
+        Err(_) => "rejected for another reason",
+    };
+    assert_eq!(
+        revoked_outcome, "revoked",
+        "revoked client must be rejected as revoked"
     );
     assert!(
         verifier
