@@ -55,6 +55,7 @@ exclude = [
   "tls-certificates\\.md",
   "deployment\\.md",
   "graceful-degradation\\.md",
+  "post-quantum\\.md",
   "configuration\\.md",
   "\\.\\./crates/",
   "\\.\\./SECURITY\\.md",
