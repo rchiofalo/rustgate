@@ -152,14 +152,22 @@ signature are verified with the key of the `--package-signature-ca`
 certificate, under the one algorithm that key calls for: ECDSA P-256 with
 SHA-256, ECDSA P-384 with SHA-384, RSA-PSS with SHA-256, or pure ML-DSA-44,
 ML-DSA-65 or ML-DSA-87 (FIPS 204, empty context) over the package bytes. A CA
-with any other key refuses to start. With OpenSSL 3.5, sign a package and
+with any other key, or an RSA key outside 2048 to 8192 bits, refuses to start.
+With OpenSSL 3.5, sign a package and
 send the base64 signature in the `X-Package-Signature` header:
 
 ```bash
 openssl pkeyutl -sign -rawin -inkey package-ca.key -in package.zip -out package.sig
-curl -u user:pass -H "X-Package-Signature: $(base64 < package.sig | tr -d '\n')" \
+curl --cacert ca.pem -u user:pass \
+  -H "X-Package-Signature: $(base64 < package.sig | tr -d '\n')" \
   --data-binary @package.zip https://rustgate:8446/Marti/sync/upload
 ```
+
+Packages are verified again when downloaded, against the CA configured at
+that time. After changing `--package-signature-ca`, for example to an ML-DSA
+CA before moving to `pq-only`, packages signed under the previous CA fail
+that check and are not served (#1846); upload them again, signed by the new
+CA.
 
 **Verification (#501):** on in every build. A chain is only verified with
 ML-DSA when its issuer key is ML-DSA, which means a trust anchor the operator
