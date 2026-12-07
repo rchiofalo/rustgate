@@ -702,6 +702,47 @@ fn pq_only_refuses_a_classical_package_signing_ca() {
     );
 }
 
+/// A previous package signing CA, kept after a rotation, is held to the
+/// profile like the current one (#1846).
+#[cfg(feature = "enrollment")]
+#[test]
+fn pq_only_refuses_a_classical_previous_package_signing_ca() {
+    let mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
+    let classical = pki(&rcgen::PKCS_ECDSA_P384_SHA384, "unused");
+    let files = tempfile::tempdir().unwrap();
+    let ca_key = write_file(files.path(), "mldsa-ca.key", &mldsa.ca_key);
+    let package_ca = write_file(files.path(), "package-ca.pem", &mldsa.ca);
+    let previous_ca = write_file(files.path(), "previous-ca.pem", &classical.ca);
+    let packages = files.path().join("packages");
+    let out = refused_startup(
+        &mldsa,
+        &[
+            "--crypto-profile",
+            "pq-only",
+            "--enrollment-bind",
+            "127.0.0.1:0",
+            "--mldsa-ca-key",
+            ca_key.to_str().unwrap(),
+            "--enrollment-user",
+            "pq-device",
+            "--enrollment-password",
+            "enrollment-test-password",
+            "--data-package-dir",
+            packages.to_str().unwrap(),
+            "--package-signature-ca",
+            package_ca.to_str().unwrap(),
+            "--package-signature-previous-ca",
+            previous_ca.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains(
+            "a previous package signature CA (--package-signature-previous-ca) has a ecdsa-p384 key"
+        ),
+        "expected a refusal naming the previous package CA; got:\n{out}"
+    );
+}
+
 /// One HTTPS request to the enrollment server, authenticated as
 /// `pq-device`; returns (status line, body).
 #[cfg(feature = "enrollment")]

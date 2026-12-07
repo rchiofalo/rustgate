@@ -1371,6 +1371,13 @@
       ],
       "default": null
     },
+    "package-signature-previous-ca": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "package-strict-signatures": {
       "type": [
         "boolean",

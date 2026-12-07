@@ -33,6 +33,11 @@ pub struct PackageMeta {
     /// Base64-encoded detached signature over the package bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
+    /// Hex SHA-256 of the SubjectPublicKeyInfo of the CA that verified
+    /// `signature` at upload. Absent on packages stored unverified, and on
+    /// packages stored before the signer was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_by: Option<String>,
 }
 
 /// On-disk data package store.
@@ -44,6 +49,11 @@ pub struct PackageMeta {
 /// When `signing_ca` is configured, uploaded packages may carry a detached
 /// signature that is verified against the CA's public key. When
 /// `strict_signatures` is also enabled, unsigned packages are rejected.
+///
+/// Signatures are verified again on download, against the CA that verified
+/// them at upload. After a CA rotation, the previous CA can be kept as a
+/// verify-only CA ([`Self::with_previous_signing_ca`]) so the packages it
+/// signed are still served until they are uploaded again.
 #[derive(Debug, Clone)]
 pub struct DataPackageStore {
     base_dir: PathBuf,
@@ -51,6 +61,9 @@ pub struct DataPackageStore {
     strict_signatures: bool,
     /// The signing CA's key and verification algorithm.
     signing_ca: Option<SigningCa>,
+    /// Previous signing CAs, kept after a rotation to verify the packages
+    /// they signed on download. New uploads must be signed by `signing_ca`.
+    previous_signing_cas: Vec<SigningCa>,
 }
 
 /// The signing CA's public key, parsed for the one algorithm that verifies
@@ -62,12 +75,16 @@ pub(crate) struct SigningCa {
     key: ParsedPublicKey,
     /// The algorithm's name, for logs and errors.
     name: &'static str,
+    /// Hex SHA-256 of the CA's SubjectPublicKeyInfo, recorded with each
+    /// package this CA verifies.
+    fingerprint: String,
 }
 
 impl std::fmt::Debug for SigningCa {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SigningCa")
             .field("algorithm", &self.name)
+            .field("fingerprint", &self.fingerprint)
             .finish_non_exhaustive()
     }
 }
@@ -83,6 +100,7 @@ impl DataPackageStore {
             base_dir,
             strict_signatures: false,
             signing_ca: None,
+            previous_signing_cas: Vec::new(),
         })
     }
 
@@ -107,9 +125,30 @@ impl DataPackageStore {
         let ca = SigningCa::from_certificate(ca_der)?;
         tracing::info!(
             algorithm = ca.name,
+            fingerprint = %ca.fingerprint,
             "package signature verification CA configured"
         );
         self.signing_ca = Some(ca);
+        Ok(self)
+    }
+
+    /// Add a previous signing CA (DER-encoded certificate) after a rotation.
+    ///
+    /// It verifies, on download, the packages it signed before the rotation;
+    /// uploads are still verified against the CA set by
+    /// [`Self::with_signing_ca`] only. Supported keys are as for that CA.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::with_signing_ca`].
+    pub fn with_previous_signing_ca(mut self, ca_der: &[u8]) -> Result<Self, EnrollmentError> {
+        let ca = SigningCa::from_certificate(ca_der)?;
+        tracing::info!(
+            algorithm = ca.name,
+            fingerprint = %ca.fingerprint,
+            "previous package signature verification CA configured"
+        );
+        self.previous_signing_cas.push(ca);
         Ok(self)
     }
 
@@ -151,7 +190,11 @@ impl DataPackageStore {
         }
 
         // Verify signature if provided, enforce strict mode
-        let verified_sig = match (signature_b64, &self.signing_ca, self.strict_signatures) {
+        let (verified_sig, signed_by) = match (
+            signature_b64,
+            &self.signing_ca,
+            self.strict_signatures,
+        ) {
             // Signature provided and CA configured — verify it
             (Some(sig_b64), Some(ca), _) => {
                 let sig_bytes = b64::decode(sig_b64).map_err(|e| {
@@ -160,12 +203,12 @@ impl DataPackageStore {
 
                 ca.verify(data, &sig_bytes)?;
                 tracing::debug!(name = %name, "package signature verified");
-                Some(sig_b64.to_string())
+                (Some(sig_b64.to_string()), Some(ca.fingerprint.clone()))
             }
             // Signature provided but no CA configured — store but skip verification
             (Some(sig_b64), None, _) => {
                 tracing::debug!(name = %name, "signature provided but no CA configured, storing unverified");
-                Some(sig_b64.to_string())
+                (Some(sig_b64.to_string()), None)
             }
             // No signature, strict mode — reject
             (None, _, true) => {
@@ -174,7 +217,7 @@ impl DataPackageStore {
                 ));
             }
             // No signature, non-strict — allow
-            (None, _, false) => None,
+            (None, _, false) => (None, None),
         };
 
         let hash = hex_sha256(data);
@@ -194,6 +237,7 @@ impl DataPackageStore {
             size: data.len() as u64,
             upload_time: now,
             signature: verified_sig,
+            signed_by,
         };
 
         fs::write(&pkg_path, data).await?;
@@ -226,23 +270,118 @@ impl DataPackageStore {
         let meta = self.read_meta(hash).await?;
         let data = fs::read(self.package_path(hash)).await?;
 
-        // Re-verify signature at download time to detect on-disk tampering
-        if let (Some(sig_b64), Some(ca)) = (&meta.signature, &self.signing_ca) {
-            let sig_bytes = b64::decode(sig_b64).map_err(|e| {
-                EnrollmentError::Config(format!("stored signature is invalid base64: {e}"))
-            })?;
-            ca.verify(&data, &sig_bytes).map_err(|_| {
-                tracing::error!(hash = %hash, "download-time signature verification failed — possible tampering");
-                EnrollmentError::Config(
-                    "package signature verification failed at download time".to_string(),
-                )
-            })?;
+        // Re-verify the signature against the CA that verified it at upload,
+        // so a package changed on disk is not served.
+        if let Some(sig_b64) = &meta.signature {
+            self.verify_stored_signature(hash, &meta, sig_b64, &data)
+                .await?;
         }
 
         Ok((meta, data))
     }
 
+    /// Check a stored signature on download.
+    ///
+    /// With a recorded signer, only that CA is tried. Metadata from before
+    /// signers were recorded is tried against every configured CA, and the
+    /// one that verifies is recorded. Every refusal is audited.
+    async fn verify_stored_signature(
+        &self,
+        hash: &str,
+        meta: &PackageMeta,
+        sig_b64: &str,
+        data: &[u8],
+    ) -> Result<(), EnrollmentError> {
+        let cas: Vec<&SigningCa> = self
+            .signing_ca
+            .iter()
+            .chain(&self.previous_signing_cas)
+            .collect();
+        if cas.is_empty() {
+            return Ok(());
+        }
+        let sig_bytes = b64::decode(sig_b64).map_err(|e| {
+            EnrollmentError::Config(format!("stored signature is invalid base64: {e}"))
+        })?;
+        let refuse = |reason: &str, message: &str| {
+            rustgate_core::audit::package_download_refused(
+                hash,
+                meta.signed_by.as_deref().unwrap_or_default(),
+                reason,
+            );
+            EnrollmentError::Config(message.to_string())
+        };
+
+        match &meta.signed_by {
+            Some(fingerprint) => {
+                let Some(ca) = cas.iter().find(|ca| &ca.fingerprint == fingerprint) else {
+                    tracing::warn!(
+                        hash = %hash,
+                        signed_by = %fingerprint,
+                        "package refused: the CA recorded as its signer is not configured. \
+                         Keep that CA as a previous CA, or upload the package again signed by \
+                         the current one; if no such CA was removed, the package metadata was \
+                         altered"
+                    );
+                    return Err(refuse(
+                        "signer_not_configured",
+                        "package was signed by a package signature CA that is no longer configured",
+                    ));
+                };
+                if ca.verify(data, &sig_bytes).is_err() {
+                    tracing::error!(hash = %hash, "download-time signature verification failed — possible tampering");
+                    return Err(refuse(
+                        "signature_mismatch",
+                        "package signature verification failed at download time",
+                    ));
+                }
+            }
+            None => {
+                let Some(ca) = cas.iter().find(|ca| ca.verify(data, &sig_bytes).is_ok()) else {
+                    tracing::error!(
+                        hash = %hash,
+                        "package refused: no configured CA verifies it. It predates signer \
+                         recording, so it was either altered (possible tampering) or signed by \
+                         a CA that is no longer configured"
+                    );
+                    return Err(refuse(
+                        "signer_unknown",
+                        "package signature verification failed at download time",
+                    ));
+                };
+                self.record_signer(hash, sig_b64, &ca.fingerprint).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Record the signer of a package stored before signers were recorded,
+    /// so later checks (and a later CA rotation) use it. Best effort: the
+    /// package is served either way.
+    async fn record_signer(&self, hash: &str, sig_b64: &str, fingerprint: &str) {
+        let result: Result<(), EnrollmentError> = async {
+            // Re-read, so a package uploaded again in the meantime keeps its
+            // new metadata.
+            let mut meta = self.read_meta(hash).await?;
+            if meta.signed_by.is_some() || meta.signature.as_deref() != Some(sig_b64) {
+                return Ok(());
+            }
+            meta.signed_by = Some(fingerprint.to_string());
+            let meta_path = self.meta_path(hash);
+            let tmp_path = meta_path.with_extension("json.tmp");
+            fs::write(&tmp_path, serde_json::to_vec(&meta)?).await?;
+            fs::rename(&tmp_path, &meta_path).await?;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = result {
+            tracing::debug!(hash = %hash, error = %e, "could not record a package's signer");
+        }
+    }
+
     /// Search packages by keyword (matches against name and creator_uid).
+    ///
+    /// Results leave out `signed_by`, which is kept for download checks.
     pub async fn search(&self, keyword: &str) -> Result<Vec<PackageMeta>, EnrollmentError> {
         let keyword_lower = keyword.to_lowercase();
         let mut results = Vec::new();
@@ -269,7 +408,10 @@ impl DataPackageStore {
                         .to_ascii_lowercase()
                         .contains(&keyword_lower))
             {
-                results.push(meta);
+                results.push(PackageMeta {
+                    signed_by: None,
+                    ..meta
+                });
             }
         }
 
@@ -374,7 +516,11 @@ impl SigningCa {
                 "package signature CA key is not a valid {name} key: {e}"
             ))
         })?;
-        Ok(Self { key, name })
+        Ok(Self {
+            key,
+            name,
+            fingerprint: hex_sha256(spki.raw),
+        })
     }
 
     /// Verify a detached signature over `data`.
@@ -557,6 +703,7 @@ mod tests {
     /// A P-256 signing CA over a raw public key, without a certificate.
     fn p256_signing_ca(public_key: Vec<u8>) -> SigningCa {
         SigningCa {
+            fingerprint: hex_sha256(&public_key),
             key: ParsedPublicKey::new(&aws_lc_rs::signature::ECDSA_P256_SHA256_ASN1, public_key)
                 .expect("P-256 key"),
             name: "ecdsa-p256-sha256",
@@ -1062,6 +1209,246 @@ mod tests {
             .expect("test");
         let store = rt.block_on(store_future).expect("test");
         assert!(!store.strict_signatures());
+    }
+
+    /// A CA certificate and its key, for rotation tests.
+    fn rotation_ca(alg: &'static rcgen::SignatureAlgorithm) -> (Vec<u8>, rcgen::KeyPair) {
+        let key = rcgen::KeyPair::generate_for(alg).expect("keygen");
+        let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let der = params.self_signed(&key).expect("self-sign").der().to_vec();
+        (der, key)
+    }
+
+    fn sign_with(key: &rcgen::KeyPair, data: &[u8]) -> String {
+        use rcgen::SigningKey as _;
+        b64::encode(key.sign(data).expect("sign"))
+    }
+
+    async fn store_with(dir: &std::path::Path, ca: &[u8], previous: &[&[u8]]) -> DataPackageStore {
+        let mut store = DataPackageStore::new(dir.to_path_buf())
+            .await
+            .expect("store")
+            .with_strict_signatures(true)
+            .with_signing_ca(ca)
+            .expect("signing CA");
+        for der in previous {
+            store = store.with_previous_signing_ca(der).expect("previous CA");
+        }
+        store
+    }
+
+    /// After the signing CA is rotated (here from P-384 to ML-DSA-87), the
+    /// packages the old CA signed are still served while it is kept as a
+    /// previous CA. Without it, the download is refused as signed by a CA
+    /// no longer configured, not as tampering, and uploading the package
+    /// again under the new CA serves it again (#1846).
+    #[tokio::test]
+    async fn packages_survive_a_signing_ca_rotation() {
+        let (old_ca, old_key) = rotation_ca(&rcgen::PKCS_ECDSA_P384_SHA384);
+        let (new_ca, new_key) = rotation_ca(&rcgen::PKCS_ML_DSA_87);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = b"PK\x03\x04package signed before the rotation";
+
+        let meta = store_with(dir.path(), &old_ca, &[])
+            .await
+            .upload_with_signature(data, "old.zip", "uid-1", Some(&sign_with(&old_key, data)))
+            .await
+            .expect("upload under the old CA");
+        let old_fingerprint = SigningCa::from_certificate(&old_ca)
+            .expect("old CA")
+            .fingerprint;
+        assert_eq!(meta.signed_by.as_deref(), Some(old_fingerprint.as_str()));
+
+        let rotated = store_with(dir.path(), &new_ca, &[&old_ca]).await;
+        let (_, served) = rotated
+            .download(&meta.hash)
+            .await
+            .expect("served through the previous CA");
+        assert_eq!(served, data);
+        assert!(
+            rotated
+                .upload_with_signature(
+                    b"new",
+                    "new.zip",
+                    "uid-1",
+                    Some(&sign_with(&old_key, b"new"))
+                )
+                .await
+                .is_err(),
+            "a new upload must be signed by the current CA"
+        );
+
+        let dropped = store_with(dir.path(), &new_ca, &[]).await;
+        let err = dropped
+            .download(&meta.hash)
+            .await
+            .expect_err("the old CA is no longer configured");
+        assert!(err.to_string().contains("no longer configured"), "{err}");
+
+        let _ = dropped
+            .upload_with_signature(data, "old.zip", "uid-1", Some(&sign_with(&new_key, data)))
+            .await
+            .expect("upload again under the new CA");
+        assert!(dropped.download(&meta.hash).await.is_ok());
+    }
+
+    /// Captures formatted tracing output for audit assertions.
+    #[derive(Clone, Default)]
+    struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl tracing_subscriber::fmt::MakeWriter<'_> for Captured {
+        type Writer = Captured;
+
+        fn make_writer(&self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    /// Every refused download emits `package.download_refused` with its
+    /// reason.
+    #[tokio::test]
+    async fn refused_downloads_are_audited() {
+        let captured = Captured::default();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .json()
+                .with_writer(captured.clone())
+                .finish(),
+        );
+        let (old_ca, old_key) = rotation_ca(&rcgen::PKCS_ECDSA_P384_SHA384);
+        let (new_ca, _) = rotation_ca(&rcgen::PKCS_ML_DSA_87);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = b"PK\x03\x04audited";
+        let store = store_with(dir.path(), &old_ca, &[]).await;
+        let meta = store
+            .upload_with_signature(data, "a.zip", "uid-1", Some(&sign_with(&old_key, data)))
+            .await
+            .expect("upload");
+
+        assert!(
+            store_with(dir.path(), &new_ca, &[])
+                .await
+                .download(&meta.hash)
+                .await
+                .is_err()
+        );
+        std::fs::write(store.package_path(&meta.hash), b"PK\x03\x04altered").expect("tamper");
+        assert!(store.download(&meta.hash).await.is_err());
+
+        let output = String::from_utf8(captured.0.lock().unwrap().clone()).expect("utf-8");
+        let refusals: Vec<&str> = output
+            .lines()
+            .filter(|line| line.contains("package.download_refused"))
+            .collect();
+        assert_eq!(refusals.len(), 2, "{output}");
+        assert!(refusals[0].contains("signer_not_configured"));
+        assert!(refusals[1].contains("signature_mismatch"));
+    }
+
+    /// Search results leave out the recorded signer.
+    #[tokio::test]
+    async fn search_results_leave_out_the_signer() {
+        let (ca, key) = rotation_ca(&rcgen::PKCS_ECDSA_P384_SHA384);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = store_with(dir.path(), &ca, &[]).await;
+        let data = b"PK\x03\x04searchable";
+        let meta = store
+            .upload_with_signature(data, "findme.zip", "uid-1", Some(&sign_with(&key, data)))
+            .await
+            .expect("upload");
+        assert!(meta.signed_by.is_some());
+        let found = store.search("findme").await.expect("search");
+        assert_eq!(found.len(), 1);
+        assert!(found[0].signature.is_some());
+        assert!(found[0].signed_by.is_none());
+    }
+
+    /// Tampering is still reported as tampering when the signer is a
+    /// previous CA.
+    #[tokio::test]
+    async fn tampering_is_caught_under_a_previous_ca() {
+        let (old_ca, old_key) = rotation_ca(&rcgen::PKCS_ECDSA_P256_SHA256);
+        let (new_ca, _) = rotation_ca(&rcgen::PKCS_ML_DSA_65);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = b"PK\x03\x04package";
+        let store = store_with(dir.path(), &old_ca, &[]).await;
+        let meta = store
+            .upload_with_signature(data, "p.zip", "uid-1", Some(&sign_with(&old_key, data)))
+            .await
+            .expect("upload");
+        std::fs::write(store.package_path(&meta.hash), b"PK\x03\x04altered").expect("tamper");
+
+        let err = store_with(dir.path(), &new_ca, &[&old_ca])
+            .await
+            .download(&meta.hash)
+            .await
+            .expect_err("tampered package");
+        assert!(err.to_string().contains("verification failed"), "{err}");
+    }
+
+    /// Metadata stored before the signer was recorded is checked against
+    /// every configured CA, so it survives a rotation too.
+    #[tokio::test]
+    async fn metadata_without_a_signer_verifies_against_any_configured_ca() {
+        let (old_ca, old_key) = rotation_ca(&rcgen::PKCS_ECDSA_P384_SHA384);
+        let (new_ca, _) = rotation_ca(&rcgen::PKCS_ML_DSA_87);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = b"PK\x03\x04legacy package";
+        let store = store_with(dir.path(), &old_ca, &[]).await;
+        let mut meta = store
+            .upload_with_signature(data, "l.zip", "uid-1", Some(&sign_with(&old_key, data)))
+            .await
+            .expect("upload");
+        meta.signed_by = None;
+        std::fs::write(
+            store.meta_path(&meta.hash),
+            serde_json::to_vec(&meta).expect("meta json"),
+        )
+        .expect("rewrite meta");
+
+        let err = store_with(dir.path(), &new_ca, &[])
+            .await
+            .download(&meta.hash)
+            .await
+            .expect_err("no configured CA signed it");
+        assert!(err.to_string().contains("verification failed"), "{err}");
+
+        // Verified through the previous CA, the package gets its signer
+        // recorded, so once that CA is removed it is refused as signed by a
+        // CA no longer configured rather than as possibly tampered.
+        assert!(
+            store_with(dir.path(), &new_ca, &[&old_ca])
+                .await
+                .download(&meta.hash)
+                .await
+                .is_ok()
+        );
+        let recorded = store.read_meta(&meta.hash).await.expect("meta");
+        let old_fingerprint = SigningCa::from_certificate(&old_ca)
+            .expect("old CA")
+            .fingerprint;
+        assert_eq!(
+            recorded.signed_by.as_deref(),
+            Some(old_fingerprint.as_str())
+        );
+        let err = store_with(dir.path(), &new_ca, &[])
+            .await
+            .download(&meta.hash)
+            .await
+            .expect_err("the old CA is no longer configured");
+        assert!(err.to_string().contains("no longer configured"), "{err}");
     }
 
     /// The algorithm comes from the CA's key; a key of any other type is
