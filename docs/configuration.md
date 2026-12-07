@@ -143,7 +143,8 @@ makes that release a no-op for your deployment.
 | Flag | Env Var | Default | Description |
 |------|---------|---------|-------------|
 | `--enrollment-bind` | `RUSTGATE_ENROLLMENT_BIND` | — | Enrollment HTTPS listen address |
-| `--ca-key` | `RUSTGATE_CA_KEY` | — | CA private key for signing CSRs |
+| `--ca-key` | `RUSTGATE_CA_KEY` | — | CA private key for signing CSRs with classical keys |
+| `--mldsa-ca-key` | `RUSTGATE_MLDSA_CA_KEY` | — | ML-DSA-87 CA private key (PKCS#8 PEM) for signing CSRs with ML-DSA-87 keys; its certificate must be in `--ca`. Set either CA key or both; `pq-only` and `cnsa2` allow only this one ([details](post-quantum.md#certificate-authentication)) |
 | `--enrollment-user` | `RUSTGATE_ENROLLMENT_USER` | — | HTTP Basic Auth username |
 | `--enrollment-password` | `RUSTGATE_ENROLLMENT_PASSWORD` | — | HTTP Basic Auth password |
 | `--ca-organization` | `RUSTGATE_CA_ORG` | `rustgate` | Organization for issued certs |

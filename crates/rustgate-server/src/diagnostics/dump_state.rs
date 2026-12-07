@@ -98,6 +98,7 @@ pub(crate) const REDACTED: &str = "<redacted>";
 pub(crate) const SECRET_PATH_FIELDS: &[&str] = &[
     "key",                   // TLS server private key
     "ca-key",                // CA private key (signs enrollment CSRs)
+    "mldsa-ca-key",          // ML-DSA CA private key (signs ML-DSA CSRs)
     "nats-credentials",      // NATS JWT / NKey credentials file
     "nats-tls-key",          // NATS mTLS client private key
     "metrics-token-file",    // Prometheus bearer token

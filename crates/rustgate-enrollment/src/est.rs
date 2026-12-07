@@ -44,10 +44,11 @@ const CT_PKCS10: &str = "application/pkcs10";
 
 /// Handle `GET /.well-known/est/cacerts`.
 ///
-/// Returns the CA certificate chain as a PKCS#7 certs-only bag,
-/// base64-encoded per RFC 7030. No authentication required.
+/// Returns the enrollment CA certificates (classical and ML-DSA, whichever
+/// are configured) as a PKCS#7 certs-only bag, base64-encoded per RFC 7030.
+/// No authentication required.
 pub fn handle_cacerts(signer: &CsrSigner) -> Response<Full<Bytes>> {
-    match cms_bag::build_certs_only_base64(&[signer.ca_cert_der()]) {
+    match cms_bag::build_certs_only_base64(&signer.ca_certs_der()) {
         Ok(body) => build_response(StatusCode::OK, CT_PKCS7_CERTS_ONLY, Bytes::from(body)),
         Err(e) => {
             tracing::error!(error = %e, "EST /cacerts: failed to build PKCS#7 bag");
@@ -304,8 +305,8 @@ fn sign_and_respond(
     };
 
     // Sign the CSR.
-    let signed_der = match signer.sign_csr(&csr_pem, username) {
-        Ok(der) => der,
+    let issued = match signer.sign_csr(&csr_pem, username) {
+        Ok(issued) => issued,
         Err(e) => {
             tracing::warn!(error = %e, endpoint = %endpoint, "EST: CSR signing failed");
             return build_response(
@@ -325,8 +326,8 @@ fn sign_and_respond(
         "EST certificate issued"
     );
 
-    // Build PKCS#7 certs-only bag with [client cert, CA cert].
-    match cms_bag::build_certs_only_base64(&[&signed_der, signer.ca_cert_der()]) {
+    // Build PKCS#7 certs-only bag with [client cert, issuing CA cert].
+    match cms_bag::build_certs_only_base64(&[&issued.cert_der, issued.ca_cert_der]) {
         Ok(body) => build_response(StatusCode::OK, CT_PKCS7_CERTS_ONLY, Bytes::from(body)),
         Err(e) => {
             tracing::error!(error = %e, endpoint = %endpoint, "EST: failed to build response");

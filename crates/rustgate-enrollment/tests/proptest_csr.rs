@@ -131,7 +131,8 @@ proptest! {
         let csr_pem = make_valid_csr("ignored-cn", &[]);
         let signed = signer
             .sign_csr(&csr_pem, &cn)
-            .expect("valid CSR + valid CN must sign");
+            .expect("valid CSR + valid CN must sign")
+            .cert_der;
         let (_, parsed) = X509Certificate::from_der(&signed).expect("parse signed cert");
         let subject = parsed.subject().to_string();
         prop_assert!(
@@ -154,7 +155,8 @@ proptest! {
         let csr_pem = make_valid_csr("san-test", &sans);
         let signed = signer
             .sign_csr(&csr_pem, "san-test")
-            .expect("valid CSR must sign regardless of CSR-supplied SANs");
+            .expect("valid CSR must sign regardless of CSR-supplied SANs")
+            .cert_der;
         let (_, parsed) = X509Certificate::from_der(&signed).expect("parse signed cert");
         // The signed cert must carry no SAN extension at all; the
         // allowlist clears the SAN list before signing.

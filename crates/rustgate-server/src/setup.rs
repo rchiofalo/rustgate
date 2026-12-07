@@ -1328,11 +1328,6 @@ pub(crate) async fn start_enrollment(
         None => return Ok(()),
     };
 
-    let ca_key_path = cli
-        .enrollment
-        .ca_key
-        .as_deref()
-        .ok_or_else(|| anyhow::anyhow!("--ca-key is required when --enrollment-bind is set"))?;
     let enrollment_user = cli.enrollment.enrollment_user.as_deref().ok_or_else(|| {
         anyhow::anyhow!("--enrollment-user is required when --enrollment-bind is set")
     })?;
@@ -1344,28 +1339,57 @@ pub(crate) async fn start_enrollment(
             anyhow::anyhow!("--enrollment-password is required when --enrollment-bind is set")
         })?;
 
-    // Closes #797: the CA private key is the most sensitive on-disk
-    // material rustgate handles — route it through the shared
-    // `read_secret_file` helper so the unified mode 0o077 perm gate,
-    // size cap, and Zeroizing wrap apply universally. The 16 KiB cap
-    // covers RSA-4096 PKCS#8 PEM with comfortable headroom.
-    let ca_key_path_owned = ca_key_path.to_string();
-    let ca_key_pem = tokio::task::spawn_blocking(move || {
-        rustgate_core::read_secret_file(
-            &ca_key_path_owned,
-            &rustgate_core::SecretFileOpts::with_max_bytes(16 * 1024),
+    let ca_key_pem = match cli.enrollment.ca_key.as_deref() {
+        Some(path) => Some(read_enrollment_ca_key(path, "CA private key for enrollment").await?),
+        None => None,
+    };
+    let mldsa_ca_key_pem = match cli.enrollment.mldsa_ca_key.as_deref() {
+        Some(path) => Some(read_enrollment_ca_key(path, "ML-DSA CA private key").await?),
+        None => None,
+    };
+    // The ML-DSA CA certificate comes from `--ca`, so this server trusts
+    // what it issues. Loaded once for the signer and once for the CRLs.
+    let mldsa_ca = |key_pem: &str| {
+        rustgate_enrollment::MlDsaCa::from_pem(ca_pem, key_pem).context(
+            "loading the ML-DSA enrollment CA (--mldsa-ca-key; its certificate must be in --ca)",
         )
-    })
-    .await
-    .map_err(|e| anyhow::anyhow!("blocking task panic: {e}"))?
-    .context("reading CA private key for enrollment")?;
+    };
 
-    let signer = rustgate_enrollment::CsrSigner::from_pem(
-        ca_pem,
-        &ca_key_pem,
-        &cli.enrollment.ca_organization,
-    )
-    .context("building CSR signer for enrollment")?;
+    let mut signer = match &ca_key_pem {
+        Some(key_pem) => Some(
+            rustgate_enrollment::CsrSigner::from_pem(
+                ca_pem,
+                key_pem,
+                &cli.enrollment.ca_organization,
+            )
+            .context("building CSR signer for enrollment")?,
+        ),
+        None => None,
+    };
+    if let Some(key_pem) = &mldsa_ca_key_pem {
+        let ca = mldsa_ca(key_pem)?;
+        signer = Some(match signer {
+            Some(signer) => signer.with_mldsa_ca(ca),
+            None => {
+                rustgate_enrollment::CsrSigner::from_mldsa_ca(ca, &cli.enrollment.ca_organization)
+            }
+        });
+    }
+    let signer = signer.ok_or_else(|| {
+        anyhow::anyhow!("--ca-key or --mldsa-ca-key is required when --enrollment-bind is set")
+    })?;
+    // A CA the crypto profile rules out would issue certificates the server
+    // refuses, so hold the enrollment CAs to it like the server's own chain.
+    if let Some(policy) = rustgate_tls::policy::active() {
+        for ca in signer.ca_certs_der() {
+            policy
+                .check_own_chain(
+                    "the enrollment CA certificate",
+                    &[rustls_pki_types::CertificateDer::from(ca)],
+                )
+                .map_err(|e| anyhow::anyhow!(e))?;
+        }
+    }
     let credentials = rustgate_enrollment::Credentials::new(
         enrollment_user.to_string(),
         zeroize::Zeroizing::new(enrollment_password.to_string()),
@@ -1471,13 +1495,26 @@ pub(crate) async fn start_enrollment(
         // the same CA and key the CSR signer uses. `cert_pem` / `key_pem` are
         // this server's own TLS identity: a CRL signed with them names the
         // server as issuer, so no verifier applies it to client certificates.
-        let revocation_store = rustgate_enrollment::RevocationStore::new(
-            std::path::PathBuf::from(db_path),
-            ca_pem,
-            &ca_key_pem,
-        )
-        .await
-        .context("initializing revocation store")?
+        // With both CAs, each signs a CRL over the same revocation list.
+        let db_path_buf = std::path::PathBuf::from(db_path);
+        let classical_store = match &ca_key_pem {
+            Some(key_pem) => Some(
+                rustgate_enrollment::RevocationStore::new(db_path_buf.clone(), ca_pem, key_pem)
+                    .await
+                    .context("initializing revocation store")?,
+            ),
+            None => None,
+        };
+        let revocation_store = match (classical_store, &mldsa_ca_key_pem) {
+            (Some(store), Some(key_pem)) => store.with_mldsa_ca(mldsa_ca(key_pem)?),
+            (Some(store), None) => store,
+            (None, Some(key_pem)) => {
+                rustgate_enrollment::RevocationStore::new_mldsa(db_path_buf, mldsa_ca(key_pem)?)
+                    .await
+                    .context("initializing revocation store")?
+            }
+            (None, None) => anyhow::bail!("the revocation store needs an enrollment CA"),
+        }
         .with_crl_validity_days(cli.enrollment.crl_validity_days);
 
         let revoked_count = revocation_store.count().await;
@@ -1506,8 +1543,36 @@ pub(crate) async fn start_enrollment(
         }
     });
 
-    tracing::info!(addr = %enrollment_bind, "enrollment server started");
+    tracing::info!(
+        addr = %enrollment_bind,
+        classical_ca = ca_key_pem.is_some(),
+        ml_dsa_ca = mldsa_ca_key_pem.is_some(),
+        "enrollment server started"
+    );
     Ok(())
+}
+
+/// Read an enrollment CA private key.
+///
+/// Closes #797: CA private keys are the most sensitive on-disk material
+/// rustgate handles, so they go through the shared `read_secret_file`
+/// helper and its mode 0o077 permission gate, size cap and Zeroizing wrap.
+/// The 16 KiB cap covers RSA-4096 and ML-DSA-87 PKCS#8 PEM with headroom.
+#[cfg(feature = "enrollment")]
+async fn read_enrollment_ca_key(
+    path: &str,
+    what: &str,
+) -> anyhow::Result<zeroize::Zeroizing<String>> {
+    let path = path.to_string();
+    tokio::task::spawn_blocking(move || {
+        rustgate_core::read_secret_file(
+            &path,
+            &rustgate_core::SecretFileOpts::with_max_bytes(16 * 1024),
+        )
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!("blocking task panic: {e}"))?
+    .with_context(|| format!("reading {what}"))
 }
 
 /// Warn when enrollment is requested without the feature.

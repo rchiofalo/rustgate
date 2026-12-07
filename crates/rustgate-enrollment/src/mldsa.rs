@@ -54,7 +54,7 @@ use rcgen::{
     ExtendedKeyUsagePurpose, IsCa, Issuer, KeyIdMethod, KeyUsagePurpose, PublicKeyData,
     RevocationReason, RevokedCertParams, SerialNumber, SignatureAlgorithm, SigningKey,
 };
-use rustls_pki_types::CertificateDer;
+use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use time::OffsetDateTime;
 use x509_parser::asn1_rs::{Oid, oid};
 use x509_parser::certification_request::X509CertificationRequest;
@@ -166,12 +166,45 @@ impl MlDsaCa {
     /// subject name that cannot be reproduced exactly as the issuer of what it
     /// signs.
     pub fn from_der(cert_der: Vec<u8>, key_pkcs8_der: Vec<u8>) -> Result<Self, EnrollmentError> {
-        let key_pkcs8_der = Zeroizing::new(key_pkcs8_der);
-        let key = PqdsaKeyPair::from_pkcs8(&ML_DSA_87_SIGNING, &key_pkcs8_der).map_err(|e| {
-            EnrollmentError::Config(format!(
-                "ML-DSA CA key is not an ML-DSA-87 PKCS#8 private key: {e}"
-            ))
-        })?;
+        let key = parse_ca_key(&Zeroizing::new(key_pkcs8_der))?;
+        Self::from_cert_and_key(cert_der, key)
+    }
+
+    /// Construct an issuing CA from a PEM certificate file and an ML-DSA-87
+    /// private key in PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`).
+    ///
+    /// `ca_certs_pem` may hold several certificates, like the `--ca` trust
+    /// bundle; the CA certificate is the one whose public key is the private
+    /// key's. Loading it from the trust bundle means a server issuing these
+    /// certificates also trusts them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EnrollmentError::Config`] if the key is not an ML-DSA-87
+    /// PKCS#8 private key, no certificate in `ca_certs_pem` carries its public
+    /// key, or that certificate fails the checks of [`Self::from_der`].
+    pub fn from_pem(ca_certs_pem: &str, key_pem: &str) -> Result<Self, EnrollmentError> {
+        let key_der = Zeroizing::new(rustgate_core::pem::parse_key(key_pem.as_bytes()).map_err(
+            |e| EnrollmentError::Config(format!("failed to parse ML-DSA CA key PEM: {e}")),
+        )?);
+        let PrivateKeyDer::Pkcs8(pkcs8) = &*key_der else {
+            return Err(EnrollmentError::Config(
+                "ML-DSA CA key must be a PKCS#8 private key (-----BEGIN PRIVATE KEY-----)"
+                    .to_string(),
+            ));
+        };
+        let key = parse_ca_key(pkcs8.secret_pkcs8_der())?;
+        let cert_der = crate::signing::ca_cert_for_key(
+            ca_certs_pem,
+            &MlDsaPublicKey(key.public_key().as_ref()),
+        )?
+        .to_vec();
+        Self::from_cert_and_key(cert_der, key)
+    }
+
+    /// The checks and setup shared by [`Self::from_der`] and
+    /// [`Self::from_pem`].
+    fn from_cert_and_key(cert_der: Vec<u8>, key: PqdsaKeyPair) -> Result<Self, EnrollmentError> {
         let public_key = key.public_key().as_ref().to_vec();
 
         let (rest, cert) = x509_parser::parse_x509_certificate(&cert_der).map_err(|e| {
@@ -416,6 +449,15 @@ fn offset_date_time(t: SystemTime) -> Result<OffsetDateTime, EnrollmentError> {
         .ok_or_else(|| EnrollmentError::Signing("CRL time is out of range".to_string()))
 }
 
+/// Parse an ML-DSA-87 CA private key from any PKCS#8 encoding.
+fn parse_ca_key(key_pkcs8_der: &[u8]) -> Result<PqdsaKeyPair, EnrollmentError> {
+    PqdsaKeyPair::from_pkcs8(&ML_DSA_87_SIGNING, key_pkcs8_der).map_err(|e| {
+        EnrollmentError::Config(format!(
+            "ML-DSA CA key is not an ML-DSA-87 PKCS#8 private key: {e}"
+        ))
+    })
+}
+
 /// The issuer name rcgen writes for the CA certificate `ca_cert_der`, taken
 /// from a throwaway certificate signed with a throwaway key.
 fn probe_issuer_name(ca_cert_der: &[u8]) -> Result<Vec<u8>, EnrollmentError> {
@@ -497,6 +539,45 @@ mod tests {
     }
 
     const ML_DSA_87_OID_STR: &str = "2.16.840.1.101.3.4.3.19";
+
+    fn pem(label: &str, der: &[u8]) -> String {
+        let b64 = rustgate_core::b64::encode(der);
+        let lines: Vec<&str> = b64
+            .as_bytes()
+            .chunks(64)
+            .map(|line| std::str::from_utf8(line).unwrap())
+            .collect();
+        format!(
+            "-----BEGIN {label}-----\n{}\n-----END {label}-----\n",
+            lines.join("\n")
+        )
+    }
+
+    /// `from_pem` finds the CA certificate in a bundle like `--ca`, whatever
+    /// its position, and refuses a key that no certificate in the bundle
+    /// carries or that is not ML-DSA-87.
+    #[test]
+    fn from_pem_finds_the_ca_certificate_in_a_bundle() {
+        let ca = generate_mldsa_ca("Bundle ML-DSA CA");
+        let other = generate_mldsa_ca("Other ML-DSA CA");
+        let classical = rustgate_test_utils::certs::TestCa::new("Bundle Classical CA");
+        let key_pem = pem("PRIVATE KEY", &ca.key_pkcs8_der);
+        let bundle = format!(
+            "{}{}{}",
+            classical.cert_pem,
+            pem("CERTIFICATE", &other.cert_der),
+            pem("CERTIFICATE", &ca.cert_der)
+        );
+
+        let loaded = MlDsaCa::from_pem(&bundle, &key_pem).expect("load from bundle");
+        assert_eq!(loaded.ca_cert_der(), ca.cert_der.as_slice());
+
+        let err = MlDsaCa::from_pem(&classical.cert_pem, &key_pem)
+            .expect_err("no certificate carries the key");
+        assert!(err.to_string().contains("matches the CA private key"));
+        let err = MlDsaCa::from_pem(&bundle, &classical.key_pem).expect_err("a classical key");
+        assert!(err.to_string().contains("not an ML-DSA-87"));
+    }
 
     /// Correctness gate: issue a leaf through the full path, re-parse it with
     /// x509-parser, and verify the signature over the TBS bytes with

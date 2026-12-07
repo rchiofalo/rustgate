@@ -3,8 +3,9 @@
 
 //! Crypto profiles end to end (#1834), against the real binary: the server
 //! enforces the profile on live handshakes, refuses to start when an explicit
-//! choice or an enabled component would weaken the profile, and audits
-//! classical fallbacks under `pq-preferred`.
+//! choice or an enabled component would weaken the profile, audits classical
+//! fallbacks under `pq-preferred`, and enrolls ML-DSA clients under `pq-only`
+//! (#1833).
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::Write as _;
@@ -42,6 +43,9 @@ struct Leaf {
 /// same CA.
 struct Pki {
     ca: String,
+    /// Read only by the enrollment tests.
+    #[cfg_attr(not(feature = "enrollment"), allow(dead_code))]
+    ca_key: String,
     server: Leaf,
     client: Leaf,
     ecdsa_client: Leaf,
@@ -80,9 +84,12 @@ fn pki(alg: &'static SignatureAlgorithm, client_cn: &str) -> Pki {
     params.distinguished_name = name("Profile Test CA");
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-    let issuer = CertifiedIssuer::self_signed(params, KeyPair::generate_for(alg).unwrap()).unwrap();
+    let ca_key = KeyPair::generate_for(alg).unwrap();
+    let ca_key_pem = ca_key.serialize_pem();
+    let issuer = CertifiedIssuer::self_signed(params, ca_key).unwrap();
     Pki {
         ca: issuer.pem(),
+        ca_key: ca_key_pem,
         server: leaf(
             &issuer,
             alg,
@@ -431,7 +438,7 @@ fn strict_profile_refuses_a_plaintext_destination() {
 
 #[cfg(feature = "enrollment")]
 #[test]
-fn strict_profile_refuses_an_uncovered_component() {
+fn strict_profile_refuses_classical_enrollment() {
     let mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
     let out = refused_startup(
         &mldsa,
@@ -440,10 +447,209 @@ fn strict_profile_refuses_an_uncovered_component() {
             "pq-only",
             "--enrollment-bind",
             "127.0.0.1:0",
+            "--ca-key",
+            "ca.key",
         ],
     );
     assert!(
-        out.contains("cannot be enforced with") && out.contains("#1833"),
-        "expected a refusal naming the enrollment server; got:\n{out}"
+        out.contains("cannot be enforced with")
+            && out.contains("--ca-key (the enrollment server would issue classical"),
+        "expected a refusal naming --ca-key; got:\n{out}"
     );
+}
+
+/// A profile narrowed to ML-DSA signatures refuses a classical enrollment CA
+/// at startup: it would issue certificates the server cannot accept.
+#[cfg(feature = "enrollment")]
+#[test]
+fn narrowed_profile_refuses_a_classical_enrollment_ca() {
+    let mut mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
+    let classical = pki(&rcgen::PKCS_ECDSA_P384_SHA384, "unused");
+    mldsa.ca = format!("{}{}", mldsa.ca, classical.ca);
+    let keys = tempfile::tempdir().unwrap();
+    let ca_key = write_file(keys.path(), "ca.key", &classical.ca_key);
+    let out = refused_startup(
+        &mldsa,
+        &[
+            "--signature-algorithms",
+            "ml-dsa-87",
+            "--enrollment-bind",
+            "127.0.0.1:0",
+            "--ca-key",
+            ca_key.to_str().unwrap(),
+            "--enrollment-user",
+            "pq-device",
+            "--enrollment-password",
+            "enrollment-test-password",
+        ],
+    );
+    assert!(
+        out.contains("the enrollment CA certificate has a ecdsa-p384 key"),
+        "expected a refusal naming the enrollment CA; got:\n{out}"
+    );
+}
+
+/// One HTTPS request to the enrollment server, authenticated as
+/// `pq-device`; returns (status line, body).
+#[cfg(feature = "enrollment")]
+async fn https(port: u16, ca_pem: &str, method: &str, path: &str, body: &str) -> (String, String) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots
+        .add(CertificateDer::from_pem_slice(ca_pem.as_bytes()).unwrap())
+        .unwrap();
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let mut tls = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(ServerName::try_from("localhost").unwrap(), tcp)
+        .await
+        .expect("TLS to the enrollment server");
+    let auth = rustgate_core::b64::encode(b"pq-device:enrollment-test-password");
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic {auth}\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    tls.write_all(request.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    let _ = tls.read_to_end(&mut response).await;
+    let response = String::from_utf8_lossy(&response).into_owned();
+    let (head, body) = response.split_once("\r\n\r\n").expect("HTTP response");
+    (
+        head.lines().next().unwrap_or_default().to_string(),
+        body.to_string(),
+    )
+}
+
+/// Under `pq-only`, the enrollment server issues ML-DSA-87 certificates from
+/// `--mldsa-ca-key` and signs its CRL with that CA (#1833). A client enrolled
+/// this way connects, and once revoked, the served CRL revokes it.
+#[cfg(feature = "enrollment")]
+#[tokio::test]
+async fn pq_only_enrollment_issues_ml_dsa_certificates() {
+    let mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
+    let dir = tempfile::tempdir().unwrap();
+    let ca_key = write_file(dir.path(), "mldsa-ca.key", &mldsa.ca_key);
+    let db = dir.path().join("revocations.json");
+    let port = free_port();
+    let enroll_port = free_port();
+    let enroll_bind = format!("127.0.0.1:{enroll_port}");
+    let (child, log) = spawn(
+        dir.path(),
+        &mldsa,
+        port,
+        &[
+            "--crypto-profile",
+            "pq-only",
+            "--enrollment-bind",
+            &enroll_bind,
+            "--mldsa-ca-key",
+            ca_key.to_str().unwrap(),
+            "--enrollment-user",
+            "pq-device",
+            "--enrollment-password",
+            "enrollment-test-password",
+            "--revocation-db",
+            db.to_str().unwrap(),
+        ],
+    );
+    let _server = Server(child);
+    wait_for_listener(port, &log).await;
+    wait_for_listener(enroll_port, &log).await;
+
+    let key = KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87).unwrap();
+    let csr = CertificateParams::default()
+        .serialize_request(&key)
+        .unwrap()
+        .pem()
+        .unwrap();
+    let (status, body) = https(
+        enroll_port,
+        &mldsa.ca,
+        "POST",
+        "/Marti/api/tls/signClient/v2?clientUid=pq-device",
+        &csr,
+    )
+    .await;
+    assert!(status.contains("200"), "enrollment failed: {status}");
+    let response: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let field = |name: &str| -> Vec<u8> {
+        let b64: String = response[name]
+            .as_str()
+            .unwrap()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        rustgate_core::b64::decode(&b64).unwrap()
+    };
+    let ca_der = CertificateDer::from_pem_slice(mldsa.ca.as_bytes()).unwrap();
+    assert_eq!(field("ca0"), ca_der.as_ref(), "the issuing CA is returned");
+    let cert_der = field("signedCert");
+    let (_, cert) = x509_parser::parse_x509_certificate(&cert_der).unwrap();
+    assert_eq!(
+        cert.signature_algorithm.algorithm.to_id_string(),
+        "2.16.840.1.101.3.4.3.19",
+        "the certificate is signed with ML-DSA-87"
+    );
+    let serial: String = cert
+        .raw_serial()
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect();
+
+    let enrolled = Leaf {
+        cert: format!(
+            "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
+            rustgate_core::b64::encode(&cert_der)
+        ),
+        key: key.serialize_pem(),
+    };
+    connect(port, &mldsa.ca, &enrolled, None).await;
+    assert!(
+        log_shows(&log, &connected("pq-device"), Duration::from_secs(10)).await,
+        "the enrolled ML-DSA client must connect; log:\n{}",
+        read(&log)
+    );
+
+    let (status, body) = https(
+        enroll_port,
+        &mldsa.ca,
+        "POST",
+        "/api/revoke",
+        &format!(r#"{{"serial":"{serial}","reason":"key_compromise"}}"#),
+    )
+    .await;
+    assert!(status.contains("200"), "revoke failed: {status} {body}");
+    let (status, crl_pem) = https(enroll_port, &mldsa.ca, "GET", "/api/crl", "").await;
+    assert!(status.contains("200"), "CRL fetch failed: {status}");
+    let crl = rustls::pki_types::CertificateRevocationListDer::from_pem_slice(crl_pem.as_bytes())
+        .unwrap();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(ca_der).unwrap();
+    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(roots),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+    )
+    .with_crls(vec![crl])
+    .build()
+    .unwrap();
+    // Compare a fixed label rather than formatting the verifier's result,
+    // which would log certificate data.
+    let outcome = match verifier.verify_client_cert(
+        &CertificateDer::from(cert_der),
+        &[],
+        rustls::pki_types::UnixTime::now(),
+    ) {
+        Ok(_) => "accepted",
+        Err(rustls::Error::InvalidCertificate(rustls::CertificateError::Revoked)) => "revoked",
+        Err(_) => "rejected for another reason",
+    };
+    assert_eq!(outcome, "revoked", "the ML-DSA CRL must revoke the client");
 }

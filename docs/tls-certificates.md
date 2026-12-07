@@ -85,6 +85,11 @@ rustgate \
   --enrollment-password changeme
 ```
 
+To issue post-quantum certificates, add `--mldsa-ca-key` with an ML-DSA-87 CA
+whose certificate is in `--ca`. Clients whose CSR has an ML-DSA-87 key then
+get an ML-DSA-87 certificate; others still get a classical one from
+`--ca-key`. See [Post-Quantum Cryptography](post-quantum.md#certificate-authentication).
+
 ### Enrollment Flow
 
 1. Client connects to the enrollment HTTPS endpoint (port 8446)
@@ -92,8 +97,8 @@ rustgate \
 3. Client submits a PKCS#10 Certificate Signing Request (CSR)
 4. Server ignores the CSR subject and sets CN from the authenticated username
 5. Server strips SANs and custom extensions from the CSR (anti-impersonation)
-6. Server signs the certificate with the CA key
-7. Server returns the signed certificate and CA cert in JSON or XML format
+6. Server signs the certificate with the CA for the CSR's key type (classical or ML-DSA-87)
+7. Server returns the signed certificate and the issuing CA cert in JSON or XML format
 
 ### Security Notes
 
