@@ -228,6 +228,9 @@ impl CsrSigner {
         dn.push(rcgen::DnType::OrganizationName, &self.organization);
 
         let mut params = rcgen::CertificateParams::default();
+        // rcgen would derive the serial from the key, so re-enrolling a key
+        // would reuse a serial, revoked or not (#1841).
+        params.serial_number = Some(crate::mldsa::random_serial()?);
         params.distinguished_name = dn;
         params.not_before = time::OffsetDateTime::now_utc() - time::Duration::minutes(5);
         params.not_after = time::OffsetDateTime::now_utc() + time::Duration::days(365);
@@ -451,6 +454,9 @@ fn csr_public_key(csr_der: &[u8]) -> Result<CsrPublicKey, EnrollmentError> {
 
 /// Refuse a certificate the active crypto profile would not accept from a
 /// client, so the enrollment server never issues one that cannot connect.
+///
+/// A handshake checks the client's key and the CA's signature on it; the CA
+/// is a trust anchor, so its own signature is never verified.
 fn check_crypto_profile(issued: &IssuedCertificate<'_>) -> Result<(), EnrollmentError> {
     let Some(policy) = rustgate_tls::policy::active() else {
         return Ok(());
@@ -458,10 +464,7 @@ fn check_crypto_profile(issued: &IssuedCertificate<'_>) -> Result<(), Enrollment
     policy
         .check_own_chain(
             "the requested certificate",
-            &[
-                CertificateDer::from(issued.cert_der.as_slice()),
-                CertificateDer::from(issued.ca_cert_der),
-            ],
+            &[CertificateDer::from(issued.cert_der.as_slice())],
         )
         .map_err(EnrollmentError::Csr)
 }
@@ -1367,6 +1370,21 @@ iUDvhVnbC7tIOEA6VG69pV/R
             assert_eq!(key.algorithm(), &rcgen::PKCS_RSA_SHA256);
             assert_eq!(key.der_bytes(), rsa_key.as_slice());
         }
+    }
+
+    /// Re-enrolling the same key gives a new serial number (#1841).
+    #[test]
+    fn re_enrolling_a_key_gives_a_new_serial() {
+        let (cert_pem, key_pem) = test_ca();
+        let signer = CsrSigner::from_pem(&cert_pem, &key_pem, "TestOrg").expect("signer");
+        let csr = generate_csr("same-key");
+        let serial = |der: &[u8]| {
+            let (_, cert) = x509_parser::parse_x509_certificate(der).expect("parse");
+            cert.raw_serial().to_vec()
+        };
+        let first = signer.sign_csr(&csr, "device").expect("sign").cert_der;
+        let second = signer.sign_csr(&csr, "device").expect("sign").cert_der;
+        assert_ne!(serial(&first), serial(&second));
     }
 
     /// A CSR whose key is of `alg`.

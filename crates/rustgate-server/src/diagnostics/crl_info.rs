@@ -69,17 +69,16 @@ pub(crate) struct CrlReport {
 /// is signalled in-band (Ok(2)) because the CRL itself parses cleanly
 /// and the operator still wants to see the report fields.
 ///
-/// With `--json`, a file holding one CRL prints one report object, and a
-/// file holding several prints an array of them, in file order.
+/// With `--json`, each CRL prints as its own report object, in file order,
+/// so a file holding one CRL prints exactly one object.
 pub(crate) fn run(path: &Path, json: bool) -> Result<i32> {
     let reports = build_reports(path)?;
     if json {
-        let out = match reports.as_slice() {
-            [report] => serde_json::to_string_pretty(report),
-            all => serde_json::to_string_pretty(all),
+        for report in &reports {
+            let out = serde_json::to_string_pretty(report)
+                .map_err(|e| anyhow!("serialize CRL report: {e}"))?;
+            println!("{out}");
         }
-        .map_err(|e| anyhow!("serialize CRL report: {e}"))?;
-        println!("{out}");
     } else {
         let rendered: Vec<String> = reports.iter().map(render_human).collect();
         print!("{}", rendered.join("\n"));
@@ -91,12 +90,17 @@ pub(crate) fn run(path: &Path, json: bool) -> Result<i32> {
     })
 }
 
-/// A report for the first CRL in the PEM file at `path`.
+/// A report for the first CRL in the PEM file at `path`; any later blocks
+/// are not read.
 pub(crate) fn build_report(path: &Path) -> Result<CrlReport> {
-    build_reports(path)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| anyhow!("no X509 CRL block found in {}", path.display()))
+    let bytes = std::fs::read(path).with_context(|| format!("read CRL file {}", path.display()))?;
+    let crl_der: CertificateRevocationListDer<'static> =
+        CertificateRevocationListDer::pem_slice_iter(&bytes)
+            .next()
+            .ok_or_else(|| anyhow!("no X509 CRL block found in {}", path.display()))?
+            .map_err(|e| anyhow!("invalid PEM in {}: {e}", path.display()))?;
+
+    build_report_from_der(path.to_path_buf(), crl_der.as_ref())
 }
 
 /// A report for each CRL in the PEM file at `path`, in file order.
@@ -247,6 +251,20 @@ mod tests {
             summary,
             vec![(Some("classical-ca"), 0), (Some("second-ca"), 1)]
         );
+    }
+
+    /// `dump-state` reads only the first CRL, so a broken later block does
+    /// not hide it.
+    #[test]
+    fn first_crl_is_reported_whatever_follows() {
+        let ca = TestCa::new("first-ca");
+        let file = write_pem(&format!(
+            "{}-----BEGIN X509 CRL-----\nnot base64!\n-----END X509 CRL-----\n",
+            ca.generate_crl(&[])
+        ));
+        let r = build_report(file.path()).expect("the first CRL is readable");
+        assert_eq!(r.issuer_cn.as_deref(), Some("first-ca"));
+        assert!(build_reports(file.path()).is_err());
     }
 
     fn write_pem(pem: &str) -> NamedTempFile {

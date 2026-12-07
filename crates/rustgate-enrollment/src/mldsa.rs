@@ -485,7 +485,7 @@ fn is_ml_dsa_87(alg: &AlgorithmIdentifier<'_>) -> bool {
 /// The high bit of the first byte is cleared (so the DER integer stays
 /// positive without a leading sign octet) and the next bit is set (so the
 /// value is never zero and has no leading zero byte to strip).
-fn random_serial() -> Result<SerialNumber, EnrollmentError> {
+pub(crate) fn random_serial() -> Result<SerialNumber, EnrollmentError> {
     let mut bytes = [0u8; 20];
     SystemRandom::new()
         .fill(&mut bytes)

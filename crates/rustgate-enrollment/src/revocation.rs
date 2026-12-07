@@ -449,9 +449,12 @@ impl RevocationStore {
     }
 
     /// Regenerate the CRL from the current revocation list and update the cache.
+    ///
+    /// Builds under the cache lock, so a CRL built from an older snapshot of
+    /// the list never replaces a newer one when revocations race (#1842).
     async fn regenerate_crl(&self) -> Result<(), EnrollmentError> {
-        let crl = self.build_cached_crl().await?;
-        *self.cached_crl.write().await = Some(crl);
+        let mut cache = self.cached_crl.write().await;
+        *cache = Some(self.build_cached_crl().await?);
         Ok(())
     }
 

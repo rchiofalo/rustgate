@@ -20,10 +20,10 @@ This document covers recovery procedures for rustgate subsystem failures, includ
 
 ### CA Key Loss
 
-**Impact:** Cannot issue new client certificates via enrollment. Existing certificates remain valid until expiry.
+**Impact:** Cannot issue new client certificates via enrollment, or sign CRLs that revoke them. Existing certificates remain valid until expiry. With both a classical (`--ca-key`) and an ML-DSA (`--mldsa-ca-key`) CA, each key covers only the certificates it issued.
 
 **Prevention:**
-- Back up the CA private key (`--ca-key`) to an offline, encrypted store (HSM, Vault, air-gapped backup).
+- Back up the CA private keys (`--ca-key`, `--mldsa-ca-key`) to an offline, encrypted store (HSM, Vault, air-gapped backup).
 - Use separate CA keys for different security domains.
 - Store CA certificate backups in at least two geographically separate locations.
 
@@ -230,10 +230,10 @@ For a complete cluster recovery from backup:
 
 ## Enrollment Service Recovery
 
-The enrollment service is stateless. It reads the CA key and certificate at startup and signs CSRs on demand.
+The enrollment service is stateless. It reads the CA keys and certificates at startup and signs CSRs on demand.
 
 **Recovery:**
-1. Ensure the CA key file (`--ca-key`) and CA certificate (`--ca`) are available.
+1. Ensure the CA key files (`--ca-key`, `--mldsa-ca-key`, whichever are configured) and the CA certificates (`--ca`) are available.
 2. Ensure the enrollment credentials (`--enrollment-user`, `--enrollment-password`) are configured.
 3. Restart rustgate with `--enrollment-bind` set.
 

@@ -59,6 +59,16 @@ pub(crate) async fn handle_sign_client_v1(
             Bytes::from("rate limit exceeded"),
         );
     }
+    if crate::pkcs12::refused_by_crypto_profile().is_some() {
+        return build_response(
+            StatusCode::FORBIDDEN,
+            "text/plain",
+            Bytes::from(
+                "PKCS#12 responses are not available under a post-quantum-only crypto profile; \
+                 use /Marti/api/tls/signClient/v2",
+            ),
+        );
+    }
 
     // Validate Basic Auth
     let auth_header = req

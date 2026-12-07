@@ -491,15 +491,27 @@ fn narrowed_profile_refuses_a_classical_enrollment_ca() {
 
 /// Under a profile narrowed to ML-DSA-87 and ECDSA P-384, a P-384 enrollment
 /// CA issues a certificate for a P-384 key but refuses a P-256 key: the
-/// server would not accept that certificate from a client.
+/// server would not accept that certificate from a client. The CA itself is
+/// signed by an Ed25519 root the profile rules out, which does not matter:
+/// it is a trust anchor in `--ca`, so its own signature is never verified.
 #[cfg(feature = "enrollment")]
 #[tokio::test]
 async fn narrowed_profile_issues_only_certificates_it_accepts() {
     let mut mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
-    let classical = pki(&rcgen::PKCS_ECDSA_P384_SHA384, "unused");
-    mldsa.ca = format!("{}{}", mldsa.ca, classical.ca);
+    let root = CertifiedIssuer::self_signed(
+        CertificateParams::default(),
+        KeyPair::generate_for(&rcgen::PKCS_ED25519).unwrap(),
+    )
+    .unwrap();
+    let ca_key_pair = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+    let mut ca_params = CertificateParams::default();
+    ca_params.distinguished_name = name("Narrowed Enrollment CA");
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+    let ca_cert = ca_params.signed_by(&ca_key_pair, &root).unwrap();
+    mldsa.ca = format!("{}{}", mldsa.ca, ca_cert.pem());
     let dir = tempfile::tempdir().unwrap();
-    let ca_key = write_file(dir.path(), "ca.key", &classical.ca_key);
+    let ca_key = write_file(dir.path(), "ca.key", &ca_key_pair.serialize_pem());
     let port = free_port();
     let enroll_port = free_port();
     let enroll_bind = format!("127.0.0.1:{enroll_port}");
@@ -552,6 +564,39 @@ async fn narrowed_profile_issues_only_certificates_it_accepts() {
         .await,
         "the refusal must name the key; log:\n{}",
         read(&log)
+    );
+}
+
+/// Two enrollment CAs with one subject name are refused: verifiers pick a
+/// CRL by issuer name, so one CA's CRL would be applied to the other's
+/// clients.
+#[cfg(feature = "enrollment")]
+#[test]
+fn enrollment_cas_with_one_name_are_refused() {
+    let mut mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
+    let classical = pki(&rcgen::PKCS_ECDSA_P384_SHA384, "unused");
+    mldsa.ca = format!("{}{}", mldsa.ca, classical.ca);
+    let keys = tempfile::tempdir().unwrap();
+    let ca_key = write_file(keys.path(), "ca.key", &classical.ca_key);
+    let mldsa_ca_key = write_file(keys.path(), "mldsa-ca.key", &mldsa.ca_key);
+    let out = refused_startup(
+        &mldsa,
+        &[
+            "--enrollment-bind",
+            "127.0.0.1:0",
+            "--ca-key",
+            ca_key.to_str().unwrap(),
+            "--mldsa-ca-key",
+            mldsa_ca_key.to_str().unwrap(),
+            "--enrollment-user",
+            "pq-device",
+            "--enrollment-password",
+            "enrollment-test-password",
+        ],
+    );
+    assert!(
+        out.contains("CA certificates have the same subject name"),
+        "expected a refusal naming the shared subject; got:\n{out}"
     );
 }
 
@@ -645,6 +690,16 @@ async fn pq_only_enrollment_issues_ml_dsa_certificates() {
     )
     .await;
     assert!(status.contains("200"), "enrollment failed: {status}");
+    // The v1 PKCS#12 response is MACed with SHA-1, which pq-only refuses.
+    let (v1_status, _) = https(
+        enroll_port,
+        &mldsa.ca,
+        "POST",
+        "/Marti/api/tls/signClient?clientUid=pq-device",
+        &csr,
+    )
+    .await;
+    assert!(v1_status.contains("403"), "{v1_status}");
     let response: serde_json::Value = serde_json::from_str(&body).unwrap();
     let field = |name: &str| -> Vec<u8> {
         let b64: String = response[name]

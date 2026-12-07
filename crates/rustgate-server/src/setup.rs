@@ -1378,8 +1378,8 @@ pub(crate) async fn start_enrollment(
     let signer = signer.ok_or_else(|| {
         anyhow::anyhow!("--ca-key or --mldsa-ca-key is required when --enrollment-bind is set")
     })?;
-    // A CA the crypto profile rules out would issue certificates the server
-    // refuses, so hold the enrollment CAs to it like the server's own chain.
+    // A CA whose key the crypto profile rules out would issue certificates
+    // the server refuses.
     if let Some(policy) = rustgate_tls::policy::active() {
         // `ca_certs_der` lists the classical CA first.
         let flags = [
@@ -1392,11 +1392,27 @@ pub(crate) async fn start_enrollment(
             .zip(flags.into_iter().flatten())
         {
             policy
-                .check_own_chain(
+                .check_issuer_key(
                     &format!("the enrollment CA certificate ({flag})"),
-                    &[rustls_pki_types::CertificateDer::from(ca)],
+                    &rustls_pki_types::CertificateDer::from(ca),
                 )
                 .map_err(|e| anyhow::anyhow!(e))?;
+        }
+    }
+    // Verifiers pick a CRL by issuer name and do not try another when its
+    // signature fails, so with one name for both CAs the classical CRL,
+    // served first, would be applied to ML-DSA clients and reject them all.
+    if let [classical, mldsa] = signer.ca_certs_der().as_slice() {
+        let subject = |der: &[u8]| {
+            x509_parser::parse_x509_certificate(der)
+                .map(|(_, cert)| cert.subject().as_raw().to_vec())
+                .map_err(|e| anyhow::anyhow!("parsing an enrollment CA certificate: {e}"))
+        };
+        if subject(classical)? == subject(mldsa)? {
+            anyhow::bail!(
+                "the --ca-key and --mldsa-ca-key CA certificates have the same subject name; \
+                 give the ML-DSA CA a different name, or clients cannot tell their CRLs apart"
+            );
         }
     }
     let credentials = rustgate_enrollment::Credentials::new(

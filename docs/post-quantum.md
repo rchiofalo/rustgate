@@ -124,7 +124,11 @@ CSR gets a classical certificate from `--ca-key`, if set. A CSR whose CA is
 not configured is refused, never issued by the other CA, and ML-DSA-44 and
 ML-DSA-65 CSRs are refused. With `--revocation-db`, each CA signs its own CRL
 over the same revocation list: `/api/crl` serves both, classical first, and
-`--crl` loads the file as is. Signing uses aws-lc-rs, inside the AWS-LC FIPS
+`--crl` loads the file as is. The two CA certificates must have different
+subject names, since verifiers pick a CRL by issuer name; rustgate refuses to
+start otherwise. Under `pq-only` and `cnsa2`, the legacy
+`/Marti/api/tls/signClient` endpoint is refused, because its PKCS#12 response
+is MACed with SHA-1; clients use `/Marti/api/tls/signClient/v2`. Signing uses aws-lc-rs, inside the AWS-LC FIPS
 module on `fips` builds. The key is PKCS#8 PEM in any of its encodings, so
 OpenSSL 3.5 keys work as they are:
 

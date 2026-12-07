@@ -38,6 +38,21 @@ use crate::error::EnrollmentError;
 /// Standard TAK ecosystem password for PKCS#12 bundles.
 const TAK_P12_PASSWORD: &str = "atakatak";
 
+/// The post-quantum-only crypto profile in force, if any, which rules out
+/// PKCS#12 responses.
+///
+/// The bundle's MAC is HMAC-SHA1 with a SHA-1 key derivation, which
+/// `pq-only` and `cnsa2` do not allow. With a published password over public
+/// certificates it protects nothing, but a strict profile refuses classical
+/// cryptography outside TLS outright; clients use a JSON or XML response
+/// instead.
+#[must_use]
+pub fn refused_by_crypto_profile() -> Option<rustgate_tls::policy::CryptoProfile> {
+    rustgate_tls::policy::active()
+        .map(rustgate_tls::policy::CryptoPolicy::profile)
+        .filter(|profile| profile.is_post_quantum_only())
+}
+
 /// Build a PKCS#12 bundle containing the signed client cert and CA cert.
 ///
 /// Certificate bags are stored unencrypted (see module-level security

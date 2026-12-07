@@ -353,7 +353,7 @@ fn handle_tls_config(state: &MartiCompatState) -> Response<Full<Bytes>> {
             signer
                 .ca_certs_der()
                 .first()
-                .map(|der| rustgate_core::b64::encode(der))
+                .map(rustgate_core::b64::encode)
                 .unwrap_or_default(),
             signer.organization().to_string(),
         ),
@@ -433,6 +433,12 @@ fn handle_sign_client(
     let Some(ref credentials) = state.credentials else {
         return unavailable("CSR signing not configured");
     };
+    if pkcs12::refused_by_crypto_profile().is_some() {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "PKCS#12 responses are not available under a post-quantum-only crypto profile",
+        );
+    }
 
     let Some(username) = credentials.validate(authorization) else {
         let mut resp = json_error(StatusCode::UNAUTHORIZED, "unauthorized");

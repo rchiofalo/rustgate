@@ -589,7 +589,9 @@ pub(crate) struct EnrollmentArgs {
     #[arg(long, env = "RUSTGATE_ENROLLMENT_BIND", value_parser = parse_socket_addr)]
     pub(crate) enrollment_bind: Option<String>,
 
-    /// Path to the CA private key PEM file (used to sign client CSRs).
+    /// Path to the classical CA private key PEM file, used to sign client
+    /// CSRs whose key is not ML-DSA (see `--mldsa-ca-key`). Refused under
+    /// the `pq-only` and `cnsa2` crypto profiles.
     #[arg(long, env = "RUSTGATE_CA_KEY")]
     pub(crate) ca_key: Option<String>,
 

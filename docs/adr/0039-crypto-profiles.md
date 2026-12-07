@@ -61,7 +61,8 @@ operator's choices (`--kx-groups`, `--tls-min-version`, `--cipher-suites`,
 4. **Nothing uncovered under a strict profile.** Under `pq-only` and
    `cnsa2`, components that do cryptography outside the provider with
    classical algorithms refuse to start: a classical enrollment CA
-   (`--ca-key`; enrollment runs with `--mldsa-ca-key` alone, #1833),
+   (`--ca-key`; enrollment runs with `--mldsa-ca-key` alone, and its legacy
+   PKCS#12 endpoint, MACed with SHA-1, answers 403, #1833),
    `--package-signature-ca` (#1835), and OCSP (stapling and client
    verification). So do outbound destinations configured without TLS
    (NATS, federation HA NATS, OTEL, Consul, etcd; HTTP egress and
