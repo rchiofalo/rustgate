@@ -170,7 +170,12 @@ verified it at upload. Metadata no upload could have written, such as a
 recorded signer with its signature deleted, is refused in every mode. With
 `--package-strict-signatures`, a package with no signature is not served or
 listed either, including one uploaded before strict mode was turned on, so
-only packages a configured CA signed are. To
+only packages a configured CA signed are served. Search does not read
+packages, so it can still list one whose signature does not verify; the
+download is refused. Package names and uploaders are not signed, and anyone
+able to write to the package directory can still put back a package a
+configured CA signed earlier, or, without strict mode, add unsigned ones:
+protect the directory itself. To
 rotate the CA, for example to an ML-DSA CA before moving to `pq-only`:
 
 1. Point `--package-signature-ca` at the new CA and

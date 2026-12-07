@@ -13,10 +13,10 @@
 //! or pure ML-DSA-44, ML-DSA-65 or ML-DSA-87 (FIPS 204, empty context).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use aws_lc_rs::signature::{ParsedPublicKey, VerificationAlgorithm};
 use rustgate_core::b64;
+use rustgate_core::sanitize::sanitize_for_log;
 use sha2::{Digest, Sha256};
 use tokio::fs;
 
@@ -273,8 +273,8 @@ impl DataPackageStore {
     /// A package is served only if it still matches the SHA-256 it is stored
     /// under and, when it carries a signature and a signing CA is configured,
     /// that signature verifies against the CA that verified it at upload. In
-    /// strict mode it must carry one. Every refusal is logged and audited
-    /// (`package.download_refused`).
+    /// strict mode it must carry one. A package refused for any of these
+    /// reasons is logged and audited (`package.download_refused`).
     pub async fn download(&self, hash: &str) -> Result<(PackageMeta, Vec<u8>), EnrollmentError> {
         if !is_valid_hex_hash(hash) {
             return Err(EnrollmentError::Config("invalid hash format".to_string()));
@@ -320,6 +320,9 @@ impl DataPackageStore {
             (None, Some(_)) => Some(Refusal::SignatureRemoved),
             (None, None) => self.strict_signatures.then_some(Refusal::Unsigned),
             (Some(_), _) if !has_ca => self.strict_signatures.then_some(Refusal::NoSigningCa),
+            (Some(signature), _) if b64::decode(signature).is_err() => {
+                Some(Refusal::SignatureMalformed)
+            }
             (Some(_), Some(fingerprint)) => (!self
                 .signing_ca
                 .iter()
@@ -363,8 +366,9 @@ impl DataPackageStore {
     ///
     /// Results leave out `signed_by`, which is kept for download checks, and
     /// leave out packages whose metadata alone rules out serving them (see
-    /// [`Self::download`]). A package whose content changed is still listed
-    /// and refused on download: checking content means reading every package.
+    /// [`Self::download`]). Search does not read packages, so one whose
+    /// content changed, or whose signature does not verify, is still listed
+    /// and is refused on download.
     pub async fn search(&self, keyword: &str) -> Result<Vec<PackageMeta>, EnrollmentError> {
         let keyword_lower = keyword.to_lowercase();
         let mut results = Vec::new();
@@ -384,7 +388,11 @@ impl DataPackageStore {
                 continue;
             };
 
+            if !is_valid_hex_hash(hash) {
+                continue;
+            }
             if let Ok(meta) = self.read_meta(hash).await
+                && meta.hash.eq_ignore_ascii_case(hash)
                 && self.metadata_refusal(&meta).is_none()
                 && (meta.name.to_lowercase().contains(&keyword_lower)
                     || meta
@@ -459,7 +467,7 @@ impl Refusal {
         match self {
             Self::SignerNotConfigured => tracing::warn!(
                 hash = %hash,
-                signed_by = %signed_by,
+                signed_by = %sanitize_for_log(signed_by),
                 "package refused: the CA recorded as its signer is not configured. Keep that CA \
                  as a previous CA, or upload the package again signed by the current one; if no \
                  such CA was removed, the package metadata was altered"
@@ -480,14 +488,19 @@ impl Refusal {
                  so it was either altered (possible tampering) or signed by a CA that is no \
                  longer configured"
             ),
-            Self::ContentMismatch
-            | Self::SignatureMalformed
-            | Self::SignatureMismatch
-            | Self::SignatureRemoved => tracing::error!(
+            Self::SignatureMalformed => tracing::error!(
                 hash = %hash,
-                reason = self.reason(),
-                "package refused: its file or metadata was altered — possible tampering"
+                "package refused: its stored signature is not base64. Its metadata was altered \
+                 (possible tampering), or it was uploaded with a malformed signature while no \
+                 package signature CA was configured"
             ),
+            Self::ContentMismatch | Self::SignatureMismatch | Self::SignatureRemoved => {
+                tracing::error!(
+                    hash = %hash,
+                    reason = self.reason(),
+                    "package refused: its file or metadata was altered — possible tampering"
+                );
+            }
         }
         rustgate_core::audit::package_download_refused(hash, signed_by, self.reason());
         EnrollmentError::Config(
@@ -551,23 +564,43 @@ fn check_content(
 
 /// Write `bytes` to `path` through a temporary file and a rename, so a
 /// concurrent reader sees the old file or the new one, never a partial one.
+/// The write runs as a blocking task, which finishes, and renames or removes
+/// its temporary file, even if the caller is cancelled.
 async fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), EnrollmentError> {
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let (path, bytes) = (path.to_path_buf(), bytes.to_vec());
+    tokio::task::spawn_blocking(move || write_atomically_blocking(&path, &bytes))
+        .await
+        .map_err(|e| EnrollmentError::Config(format!("package write failed: {e}")))?
+        .map_err(Into::into)
+}
+
+fn write_atomically_blocking(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    // A random name, created exclusively so an existing file or link there
+    // is never written through: a process ID is not unique across
+    // containers that share a package directory.
+    let mut nonce = [0u8; 8];
+    aws_lc_rs::rand::fill(&mut nonce)
+        .map_err(|_| std::io::Error::other("no randomness for a temporary file name"))?;
     let extension = path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default();
-    let tmp = path.with_extension(format!(
-        "{extension}.{}-{}.tmp",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::write(&tmp, bytes).await?;
-    if let Err(e) = fs::rename(&tmp, path).await {
-        let _ = fs::remove_file(&tmp).await;
-        return Err(e.into());
+    let tmp = path.with_extension(format!("{extension}.{}.tmp", hex::encode(nonce)));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    // On disk before the rename: after a crash, a renamed but unwritten
+    // package would be refused as changed.
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = written.and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    Ok(())
+    result
 }
 
 fn hex_sha256(data: &[u8]) -> String {
@@ -1541,9 +1574,10 @@ mod tests {
         assert_eq!(lenient.search("strict").await.expect("search").len(), 1);
     }
 
-    /// Metadata that cannot have come from an upload is refused, and left
-    /// out of search, in every mode: a signer with no signature (the
-    /// signature was deleted) or a signature that is not base64.
+    /// Metadata a download can tell was altered is refused, and left out of
+    /// search, without strict mode: a signer with no signature (the
+    /// signature was deleted) or, with a CA configured, a signature that is
+    /// not base64.
     #[tokio::test]
     async fn altered_metadata_is_refused_in_every_mode() {
         let (ca, key) = rotation_ca(&rcgen::PKCS_ECDSA_P384_SHA384);
@@ -1582,6 +1616,33 @@ mod tests {
             .await
             .expect_err("signature not base64");
         assert!(err.to_string().contains("not valid base64"), "{err}");
+        assert!(lenient.search("meta").await.expect("search").is_empty());
+    }
+
+    /// Search lists a metadata file only under the hash it names, since a
+    /// download looks a package up by that hash.
+    #[tokio::test]
+    async fn search_lists_metadata_only_under_its_own_hash() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = DataPackageStore::new(dir.path().to_path_buf())
+            .await
+            .expect("store");
+        let meta = store
+            .upload(b"PK\x03\x04listed once", "once.zip", "uid-1")
+            .await
+            .expect("upload");
+        let copy = std::fs::read(store.meta_path(&meta.hash)).expect("read meta");
+        std::fs::write(store.meta_path(&"0".repeat(64)), &copy).expect("copy under a hash");
+        let mut named: PackageMeta = serde_json::from_slice(&copy).expect("meta json");
+        named.hash = "copy".to_string();
+        std::fs::write(
+            dir.path().join("copy.meta.json"),
+            serde_json::to_vec(&named).expect("meta json"),
+        )
+        .expect("copy under a name");
+        let found = store.search("once").await.expect("search");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].hash, meta.hash);
     }
 
     /// Strict mode with no signing CA accepts and serves nothing signed,
@@ -1666,6 +1727,33 @@ mod tests {
                 .iter()
                 .all(|n| n.ends_with(".zip") || n.ends_with(".meta.json"))
         );
+    }
+
+    /// An upload replaces a link planted at a package's path instead of
+    /// writing through it to the file it points at.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn uploads_do_not_write_through_a_planted_link() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let outside = tempfile::tempdir().expect("tempdir");
+        let target = outside.path().join("target");
+        std::fs::write(&target, b"untouched").expect("target");
+        let store = DataPackageStore::new(dir.path().to_path_buf())
+            .await
+            .expect("store");
+        let data = b"PK\x03\x04linked";
+        let path = store.package_path(&hex_sha256(data));
+        std::os::unix::fs::symlink(&target, &path).expect("plant link");
+
+        let _ = store.upload(data, "l.zip", "uid-1").await.expect("upload");
+        assert_eq!(std::fs::read(&target).expect("target"), b"untouched");
+        assert!(
+            !std::fs::symlink_metadata(&path)
+                .expect("package")
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(&path).expect("package"), data);
     }
 
     /// A changed package is refused in every mode, signed or not, because
