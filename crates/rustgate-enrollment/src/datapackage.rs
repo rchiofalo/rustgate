@@ -1089,18 +1089,11 @@ mod tests {
             .expect_err("an Ed25519 CA key is not supported");
         assert!(err.to_string().contains("1.3.101.112"), "{err}");
         // RSA-PSS verification needs at least 2048 bits, checked at load.
-        let err = SigningCa::from_certificate(&fixture_cert(include_bytes!(
-            "../tests/fixtures/package-ca-rsa-1024.pem"
-        )))
+        let err = SigningCa::from_certificate(include_bytes!(
+            "../tests/fixtures/package-ca-rsa-1024.der"
+        ))
         .expect_err("a 1024-bit RSA CA key");
         assert!(err.to_string().contains("1024 bits"), "{err}");
-    }
-
-    fn fixture_cert(pem: &[u8]) -> Vec<u8> {
-        use rustls_pki_types::pem::PemObject as _;
-        rustls_pki_types::CertificateDer::from_pem_slice(pem)
-            .expect("fixture certificate")
-            .to_vec()
     }
 
     /// An RSA signing CA verifies RSA-PSS (SHA-256) signatures, whether its
@@ -1148,10 +1141,9 @@ mod tests {
                 .is_err()
         );
 
-        let pss_ca = SigningCa::from_certificate(&fixture_cert(include_bytes!(
-            "../tests/fixtures/package-ca-rsa-pss.pem"
-        )))
-        .expect("RSASSA-PSS CA key");
+        let pss_ca =
+            SigningCa::from_certificate(include_bytes!("../tests/fixtures/package-ca-rsa-pss.der"))
+                .expect("RSASSA-PSS CA key");
         let pss_sig = include_bytes!("../tests/fixtures/package-rsa-pss.sig");
         assert!(pss_ca.verify(b"PK package", pss_sig).is_ok());
         assert!(pss_ca.verify(b"PK tampered", pss_sig).is_err());
