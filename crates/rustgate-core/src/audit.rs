@@ -542,14 +542,18 @@ pub fn enrollment_sign_failed(username: &str, client_uid: &str, error: &str) {
     );
 }
 
-/// Record a data package the enrollment server refused to serve because
-/// its stored signature did not verify on download.
+/// Record a data package the enrollment server refused to serve.
 ///
-/// `reason` is `signature_mismatch` (the CA recorded as its signer is
-/// configured but the signature does not match: the package changed),
-/// `signer_not_configured` (the recorded signer is not a configured CA: the
-/// CA was removed, or the metadata changed) or `signer_unknown` (no signer
-/// was recorded and no configured CA verifies it).
+/// `reason` is one of:
+/// - `content_mismatch`: the package no longer matches the SHA-256 it is
+///   stored under.
+/// - `signature_mismatch`: the CA recorded as its signer is configured but
+///   the signature does not match.
+/// - `signer_not_configured`: the recorded signer is not a configured CA
+///   (the CA was removed, or the metadata changed).
+/// - `signer_unknown`: no signer was recorded and no configured CA
+///   verifies it.
+/// - `unsigned`: strict signature mode, and the package has no signature.
 ///
 /// Sanitization: `hash` and `signed_by` are sanitized at the audit boundary.
 pub fn package_download_refused(hash: &str, signed_by: &str, reason: &str) {

@@ -262,6 +262,10 @@ impl DataPackageStore {
     /// the signature is re-verified against the on-disk data to detect
     /// post-upload tampering. Verification failure returns an error and the
     /// package is not served.
+    ///
+    /// A package whose content no longer matches its hash is never served.
+    /// In strict mode a package whose metadata has no signature is not served
+    /// either, so only packages a configured CA signed are.
     pub async fn download(&self, hash: &str) -> Result<(PackageMeta, Vec<u8>), EnrollmentError> {
         if !is_valid_hex_hash(hash) {
             return Err(EnrollmentError::Config("invalid hash format".to_string()));
@@ -270,11 +274,39 @@ impl DataPackageStore {
         let meta = self.read_meta(hash).await?;
         let data = fs::read(self.package_path(hash)).await?;
 
+        // Packages are stored under the SHA-256 of their content, so a
+        // changed file no longer matches its name, signed or not.
+        if !hex_sha256(&data).eq_ignore_ascii_case(hash) {
+            tracing::error!(hash = %hash, "package content does not match its hash — possible tampering");
+            rustgate_core::audit::package_download_refused(
+                hash,
+                meta.signed_by.as_deref().unwrap_or_default(),
+                "content_mismatch",
+            );
+            return Err(EnrollmentError::Config(
+                "package content does not match its hash".to_string(),
+            ));
+        }
+
         // Re-verify the signature against the CA that verified it at upload,
         // so a package changed on disk is not served.
-        if let Some(sig_b64) = &meta.signature {
-            self.verify_stored_signature(hash, &meta, sig_b64, &data)
-                .await?;
+        match &meta.signature {
+            Some(sig_b64) => {
+                self.verify_stored_signature(hash, &meta, sig_b64, &data)
+                    .await?;
+            }
+            None if self.strict_signatures => {
+                tracing::warn!(
+                    hash = %hash,
+                    "package refused: it has no signature and strict signature mode serves \
+                     signed packages only; upload it again with a signature"
+                );
+                rustgate_core::audit::package_download_refused(hash, "", "unsigned");
+                return Err(EnrollmentError::Config(
+                    "package has no signature (strict mode enabled)".to_string(),
+                ));
+            }
+            None => {}
         }
 
         Ok((meta, data))
@@ -381,7 +413,9 @@ impl DataPackageStore {
 
     /// Search packages by keyword (matches against name and creator_uid).
     ///
-    /// Results leave out `signed_by`, which is kept for download checks.
+    /// Results leave out `signed_by`, which is kept for download checks. In
+    /// strict mode they also leave out packages with no signature, which
+    /// [`Self::download`] does not serve.
     pub async fn search(&self, keyword: &str) -> Result<Vec<PackageMeta>, EnrollmentError> {
         let keyword_lower = keyword.to_lowercase();
         let mut results = Vec::new();
@@ -402,6 +436,7 @@ impl DataPackageStore {
             };
 
             if let Ok(meta) = self.read_meta(hash).await
+                && (meta.signature.is_some() || !self.strict_signatures)
                 && (meta.name.to_lowercase().contains(&keyword_lower)
                     || meta
                         .creator_uid
@@ -1344,6 +1379,14 @@ mod tests {
                 .await
                 .is_err()
         );
+        let mut swapped = meta.clone();
+        swapped.signature = Some(sign_with(&old_key, b"other data"));
+        std::fs::write(
+            store.meta_path(&meta.hash),
+            serde_json::to_vec(&swapped).expect("meta json"),
+        )
+        .expect("swap signature");
+        assert!(store.download(&meta.hash).await.is_err());
         std::fs::write(store.package_path(&meta.hash), b"PK\x03\x04altered").expect("tamper");
         assert!(store.download(&meta.hash).await.is_err());
 
@@ -1352,9 +1395,67 @@ mod tests {
             .lines()
             .filter(|line| line.contains("package.download_refused"))
             .collect();
-        assert_eq!(refusals.len(), 2, "{output}");
+        assert_eq!(refusals.len(), 3, "{output}");
         assert!(refusals[0].contains("signer_not_configured"));
         assert!(refusals[1].contains("signature_mismatch"));
+        assert!(refusals[2].contains("content_mismatch"));
+    }
+
+    /// In strict mode, a package whose metadata lost its signature is neither
+    /// served nor listed (#1848). Without strict mode, unsigned packages are
+    /// served by design.
+    #[tokio::test]
+    async fn strict_mode_serves_signed_packages_only() {
+        let (ca, key) = rotation_ca(&rcgen::PKCS_ECDSA_P384_SHA384);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let strict = store_with(dir.path(), &ca, &[]).await;
+        let data = b"PK\x03\x04strict package";
+        let mut meta = strict
+            .upload_with_signature(data, "strict.zip", "uid-1", Some(&sign_with(&key, data)))
+            .await
+            .expect("upload");
+        meta.signature = None;
+        meta.signed_by = None;
+        std::fs::write(
+            strict.meta_path(&meta.hash),
+            serde_json::to_vec(&meta).expect("meta json"),
+        )
+        .expect("strip signature");
+
+        let err = strict
+            .download(&meta.hash)
+            .await
+            .expect_err("unsigned in strict mode");
+        assert!(err.to_string().contains("no signature"), "{err}");
+        assert!(strict.search("strict").await.expect("search").is_empty());
+
+        let lenient = DataPackageStore::new(dir.path().to_path_buf())
+            .await
+            .expect("store")
+            .with_signing_ca(&ca)
+            .expect("signing CA");
+        assert!(lenient.download(&meta.hash).await.is_ok());
+        assert_eq!(lenient.search("strict").await.expect("search").len(), 1);
+    }
+
+    /// A changed package is refused in every mode, signed or not, because
+    /// it no longer matches the hash it is stored under.
+    #[tokio::test]
+    async fn changed_content_is_refused_in_every_mode() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = DataPackageStore::new(dir.path().to_path_buf())
+            .await
+            .expect("store");
+        let meta = store
+            .upload(b"PK\x03\x04unsigned package", "u.zip", "uid-1")
+            .await
+            .expect("unsigned upload");
+        std::fs::write(store.package_path(&meta.hash), b"PK\x03\x04altered").expect("tamper");
+        let err = store
+            .download(&meta.hash)
+            .await
+            .expect_err("changed content");
+        assert!(err.to_string().contains("does not match its hash"), "{err}");
     }
 
     /// Search results leave out the recorded signer.
@@ -1384,11 +1485,18 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let data = b"PK\x03\x04package";
         let store = store_with(dir.path(), &old_ca, &[]).await;
-        let meta = store
+        let mut meta = store
             .upload_with_signature(data, "p.zip", "uid-1", Some(&sign_with(&old_key, data)))
             .await
             .expect("upload");
-        std::fs::write(store.package_path(&meta.hash), b"PK\x03\x04altered").expect("tamper");
+        // A signature by the same CA over other data, so only the signature
+        // check can catch it.
+        meta.signature = Some(sign_with(&old_key, b"other data"));
+        std::fs::write(
+            store.meta_path(&meta.hash),
+            serde_json::to_vec(&meta).expect("meta json"),
+        )
+        .expect("tamper");
 
         let err = store_with(dir.path(), &new_ca, &[&old_ca])
             .await
@@ -1630,7 +1738,7 @@ mod tests {
             .await
             .expect("write tampered file");
 
-        // Download should now fail due to signature mismatch
+        // Download should now fail: the content no longer matches its hash
         let result = store.download(&meta.hash).await;
         assert!(result.is_err(), "download of tampered package should fail");
     }
