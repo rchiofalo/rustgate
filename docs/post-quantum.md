@@ -166,9 +166,11 @@ curl --cacert ca.pem -u user:pass \
 A package is checked again on every download. Its content must still match
 the SHA-256 it is stored under, so a package changed on disk is never
 served, signed or not, and its signature must verify against the CA that
-verified it at upload. With `--package-strict-signatures`, a package with no
-signature is not served or listed either, including one uploaded before
-strict mode was turned on, so only packages a configured CA signed are. To
+verified it at upload. Metadata no upload could have written, such as a
+recorded signer with its signature deleted, is refused in every mode. With
+`--package-strict-signatures`, a package with no signature is not served or
+listed either, including one uploaded before strict mode was turned on, so
+only packages a configured CA signed are. To
 rotate the CA, for example to an ML-DSA CA before moving to `pq-only`:
 
 1. Point `--package-signature-ca` at the new CA and

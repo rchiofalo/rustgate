@@ -547,13 +547,17 @@ pub fn enrollment_sign_failed(username: &str, client_uid: &str, error: &str) {
 /// `reason` is one of:
 /// - `content_mismatch`: the package no longer matches the SHA-256 it is
 ///   stored under.
+/// - `signature_malformed`: the stored signature is not valid base64.
 /// - `signature_mismatch`: the CA recorded as its signer is configured but
 ///   the signature does not match.
+/// - `signature_removed`: the metadata records a signer but no signature.
 /// - `signer_not_configured`: the recorded signer is not a configured CA
 ///   (the CA was removed, or the metadata changed).
 /// - `signer_unknown`: no signer was recorded and no configured CA
 ///   verifies it.
 /// - `unsigned`: strict signature mode, and the package has no signature.
+/// - `no_signing_ca`: strict signature mode, and no package signature CA is
+///   configured.
 ///
 /// Sanitization: `hash` and `signed_by` are sanitized at the audit boundary.
 pub fn package_download_refused(hash: &str, signed_by: &str, reason: &str) {
