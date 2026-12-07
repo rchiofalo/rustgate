@@ -59,6 +59,16 @@ pub(crate) async fn handle_sign_client_v1(
             Bytes::from("rate limit exceeded"),
         );
     }
+    if crate::pkcs12::refused_by_crypto_profile().is_some() {
+        return build_response(
+            StatusCode::FORBIDDEN,
+            "text/plain",
+            Bytes::from(
+                "PKCS#12 responses are not available under a post-quantum-only crypto profile; \
+                 use /Marti/api/tls/signClient/v2",
+            ),
+        );
+    }
 
     // Validate Basic Auth
     let auth_header = req
@@ -120,8 +130,8 @@ pub(crate) async fn handle_sign_client_v1(
         }
     };
 
-    let signed_der = match signer.sign_csr(csr_text, username) {
-        Ok(der) => der,
+    let issued = match signer.sign_csr(csr_text, username) {
+        Ok(issued) => issued,
         Err(e) => {
             rustgate_core::audit::enrollment_sign_failed(username, &client_uid, &e.to_string());
             tracing::warn!(
@@ -138,7 +148,7 @@ pub(crate) async fn handle_sign_client_v1(
         }
     };
 
-    let p12 = match crate::pkcs12::build_p12_bundle(&signed_der, signer.ca_cert_der()) {
+    let p12 = match crate::pkcs12::build_p12_bundle(&issued.cert_der, issued.ca_cert_der) {
         Ok(bundle) => bundle,
         Err(e) => {
             tracing::warn!(
@@ -271,8 +281,8 @@ pub(crate) async fn handle_sign_client_v2(
 
     // Sign the CSR — CN is set to the authenticated username,
     // not whatever the CSR claims, to prevent impersonation.
-    let signed_der = match signer.sign_csr(csr_text, username) {
-        Ok(der) => der,
+    let issued = match signer.sign_csr(csr_text, username) {
+        Ok(issued) => issued,
         Err(e) => {
             rustgate_core::audit::enrollment_sign_failed(username, &client_uid, &e.to_string());
             tracing::warn!(
@@ -292,12 +302,12 @@ pub(crate) async fn handle_sign_client_v2(
     let (content_type, body) = if wants_xml {
         (
             "application/xml",
-            response::xml_response(&signed_der, signer.ca_cert_der()),
+            response::xml_response(&issued.cert_der, issued.ca_cert_der),
         )
     } else {
         (
             "application/json",
-            response::json_response(&signed_der, signer.ca_cert_der()),
+            response::json_response(&issued.cert_der, issued.ca_cert_der),
         )
     };
 

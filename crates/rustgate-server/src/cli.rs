@@ -589,9 +589,19 @@ pub(crate) struct EnrollmentArgs {
     #[arg(long, env = "RUSTGATE_ENROLLMENT_BIND", value_parser = parse_socket_addr)]
     pub(crate) enrollment_bind: Option<String>,
 
-    /// Path to the CA private key PEM file (used to sign client CSRs).
+    /// Path to the classical CA private key PEM file, used to sign client
+    /// CSRs whose key is not ML-DSA (see `--mldsa-ca-key`). Refused under
+    /// the `pq-only` and `cnsa2` crypto profiles.
     #[arg(long, env = "RUSTGATE_CA_KEY")]
     pub(crate) ca_key: Option<String>,
+
+    /// Path to an ML-DSA-87 CA private key (PKCS#8 PEM) for issuing
+    /// post-quantum client certificates; its certificate must be in `--ca`.
+    /// A CSR with an ML-DSA-87 key gets an ML-DSA-87 certificate from this
+    /// CA, any other CSR a classical one from `--ca-key`. Set either or
+    /// both; `pq-only` and `cnsa2` allow only this one.
+    #[arg(long, env = "RUSTGATE_MLDSA_CA_KEY")]
+    pub(crate) mldsa_ca_key: Option<String>,
 
     /// Username for enrollment HTTP Basic Auth.
     #[arg(long, env = "RUSTGATE_ENROLLMENT_USER")]
@@ -2872,6 +2882,7 @@ define_config_file! {
     packages_integrity_key_file in integrations: Option<std::path::PathBuf>,
     enrollment_bind in enrollment: Option<String>,
     ca_key in enrollment: Option<String>,
+    mldsa_ca_key in enrollment: Option<String>,
     enrollment_user in enrollment: Option<String>,
     enrollment_password in enrollment: Option<String>,
     ca_organization in enrollment: String,
@@ -3129,9 +3140,9 @@ impl Cli {
             // with classical algorithms only.
             for (enabled, what) in [
                 (
-                    self.enrollment.enrollment_bind.is_some(),
-                    "--enrollment-bind (the enrollment server issues classical certificates; \
-                     ML-DSA issuance is #1833)",
+                    self.enrollment.enrollment_bind.is_some() && self.enrollment.ca_key.is_some(),
+                    "--ca-key (the enrollment server would issue classical certificates; issue \
+                     ML-DSA-87 certificates with --mldsa-ca-key alone)",
                 ),
                 (
                     self.enrollment.package_signature_ca.is_some(),
@@ -3759,6 +3770,7 @@ mod tests {
             "RUSTGATE_NATS_CHECKPOINT_PATH",
             "RUSTGATE_ENROLLMENT_BIND",
             "RUSTGATE_CA_KEY",
+            "RUSTGATE_MLDSA_CA_KEY",
             "RUSTGATE_ENROLLMENT_USER",
             "RUSTGATE_ENROLLMENT_PASSWORD",
             "RUSTGATE_CA_ORG",
@@ -4232,6 +4244,35 @@ mod tests {
         let mut open = consul;
         open[1] = "pq-preferred";
         assert!(profile_cli(&open).crypto_policy().is_ok());
+    }
+
+    /// Strict profiles allow the enrollment server with an ML-DSA CA only: a
+    /// classical CA key would issue certificates the profile refuses.
+    #[test]
+    fn strict_profiles_allow_only_ml_dsa_enrollment() {
+        for profile in ["pq-only", "cnsa2"] {
+            let mldsa = [
+                "--crypto-profile",
+                profile,
+                "--enrollment-bind",
+                "127.0.0.1:8446",
+                "--mldsa-ca-key",
+                "mldsa-ca.key",
+            ];
+            assert!(profile_cli(&mldsa).crypto_policy().is_ok(), "{profile}");
+            let both = [mldsa.as_slice(), &["--ca-key", "ca.key"]].concat();
+            let err = profile_cli(&both).crypto_policy().expect_err(profile);
+            assert!(
+                err.to_string()
+                    .contains("--ca-key (the enrollment server would issue classical"),
+                "{err}"
+            );
+        }
+        assert!(
+            profile_cli(&["--enrollment-bind", "127.0.0.1:8446", "--ca-key", "ca.key"])
+                .crypto_policy()
+                .is_ok()
+        );
     }
 
     #[cfg(feature = "nats")]

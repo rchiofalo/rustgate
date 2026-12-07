@@ -3,10 +3,11 @@
 
 //! `crl-info` — inspect a PEM-encoded X.509 CRL.
 //!
-//! Parses the first CRL in the given PEM file and writes a stable
-//! summary (issuer, `thisUpdate` / `nextUpdate`, freshness, revoked
+//! Parses every CRL in the given PEM file and writes a stable summary
+//! of each (issuer, `thisUpdate` / `nextUpdate`, freshness, revoked
 //! entry count, and each entry's serial + revocation date + reason)
-//! to stdout.
+//! to stdout. A file can hold one CRL per CA, as the enrollment
+//! server's `/api/crl` does with both a classical and an ML-DSA CA.
 //!
 //! Addresses Finding F-183 (issue #900).
 
@@ -61,24 +62,36 @@ pub(crate) struct CrlReport {
 /// |------|---------|
 /// | `0`  | CRL parsed cleanly and `nextUpdate` is in the future (or absent) |
 /// | `1`  | The PEM is missing/malformed, or it does not contain an X.509 CRL block — surfaced via `Err` |
-/// | `2`  | `nextUpdate` is in the past (CRL stale; operator must refresh) |
+/// | `2`  | `nextUpdate` is in the past for any CRL in the file (stale; operator must refresh) |
 ///
 /// Exit code `1` is mapped through `?` so the caller in `main.rs` can
 /// translate the `anyhow::Error` to a non-zero status. The stale path
 /// is signalled in-band (Ok(2)) because the CRL itself parses cleanly
 /// and the operator still wants to see the report fields.
+///
+/// With `--json`, each CRL prints as its own report object, in file order,
+/// so a file holding one CRL prints exactly one object.
 pub(crate) fn run(path: &Path, json: bool) -> Result<i32> {
-    let report = build_report(path)?;
+    let reports = build_reports(path)?;
     if json {
-        let out = serde_json::to_string_pretty(&report)
-            .map_err(|e| anyhow!("serialize CRL report: {e}"))?;
-        println!("{out}");
+        for report in &reports {
+            let out = serde_json::to_string_pretty(report)
+                .map_err(|e| anyhow!("serialize CRL report: {e}"))?;
+            println!("{out}");
+        }
     } else {
-        print!("{}", render_human(&report));
+        let rendered: Vec<String> = reports.iter().map(render_human).collect();
+        print!("{}", rendered.join("\n"));
     }
-    Ok(if report.stale { 2 } else { 0 })
+    Ok(if reports.iter().any(|r| r.stale) {
+        2
+    } else {
+        0
+    })
 }
 
+/// A report for the first CRL in the PEM file at `path`; any later blocks
+/// are not read.
 pub(crate) fn build_report(path: &Path) -> Result<CrlReport> {
     let bytes = std::fs::read(path).with_context(|| format!("read CRL file {}", path.display()))?;
     let crl_der: CertificateRevocationListDer<'static> =
@@ -88,6 +101,22 @@ pub(crate) fn build_report(path: &Path) -> Result<CrlReport> {
             .map_err(|e| anyhow!("invalid PEM in {}: {e}", path.display()))?;
 
     build_report_from_der(path.to_path_buf(), crl_der.as_ref())
+}
+
+/// A report for each CRL in the PEM file at `path`, in file order.
+pub(crate) fn build_reports(path: &Path) -> Result<Vec<CrlReport>> {
+    let bytes = std::fs::read(path).with_context(|| format!("read CRL file {}", path.display()))?;
+    let reports = CertificateRevocationListDer::pem_slice_iter(&bytes)
+        .map(|crl| {
+            let crl: CertificateRevocationListDer<'static> =
+                crl.map_err(|e| anyhow!("invalid PEM in {}: {e}", path.display()))?;
+            build_report_from_der(path.to_path_buf(), crl.as_ref())
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if reports.is_empty() {
+        return Err(anyhow!("no X509 CRL block found in {}", path.display()));
+    }
+    Ok(reports)
 }
 
 pub(crate) fn build_report_from_der(path: PathBuf, der: &[u8]) -> Result<CrlReport> {
@@ -198,6 +227,45 @@ mod tests {
     use tempfile::NamedTempFile;
 
     use super::*;
+
+    /// A file with one CRL per CA, as the enrollment server serves with
+    /// both a classical and an ML-DSA CA, reports each CRL.
+    #[test]
+    fn every_crl_in_the_file_is_reported() {
+        let classical = TestCa::new("classical-ca");
+        let other = TestCa::new("second-ca");
+        let victim = other.issue_client_cert("victim", &[]);
+        let pem = format!(
+            "{}{}",
+            classical.generate_crl(&[]),
+            other.generate_crl(&[&victim.cert_pem])
+        );
+        let file = write_pem(&pem);
+
+        let reports = build_reports(file.path()).expect("build_reports ok");
+        let summary: Vec<_> = reports
+            .iter()
+            .map(|r| (r.issuer_cn.as_deref(), r.revoked_count))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![(Some("classical-ca"), 0), (Some("second-ca"), 1)]
+        );
+    }
+
+    /// `dump-state` reads only the first CRL, so a broken later block does
+    /// not hide it.
+    #[test]
+    fn first_crl_is_reported_whatever_follows() {
+        let ca = TestCa::new("first-ca");
+        let file = write_pem(&format!(
+            "{}-----BEGIN X509 CRL-----\nnot base64!\n-----END X509 CRL-----\n",
+            ca.generate_crl(&[])
+        ));
+        let r = build_report(file.path()).expect("the first CRL is readable");
+        assert_eq!(r.issuer_cn.as_deref(), Some("first-ca"));
+        assert!(build_reports(file.path()).is_err());
+    }
 
     fn write_pem(pem: &str) -> NamedTempFile {
         use std::io::Write;

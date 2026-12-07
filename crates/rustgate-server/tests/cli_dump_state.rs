@@ -355,6 +355,38 @@ fn crl_info_handles_malformed_pem_gracefully() {
     );
 }
 
+/// A file with one CRL per CA prints one JSON object per CRL, in file
+/// order; a single-CRL file still prints exactly one object.
+#[test]
+fn crl_info_json_prints_one_object_per_crl() {
+    let classical = TestCa::new("classical-ca");
+    let second = TestCa::new("second-ca");
+    let crl = write_pem(&format!(
+        "{}{}",
+        classical.generate_crl(&[]),
+        second.generate_crl(&[])
+    ));
+
+    let out = run(&["crl-info", "--json", crl.path().to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0));
+    let issuers: Vec<_> = serde_json::Deserializer::from_slice(&out.stdout)
+        .into_iter::<Value>()
+        .map(|v| {
+            v.expect("each CRL report must parse as JSON")
+                .get("issuer_cn")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .collect();
+    assert_eq!(
+        issuers,
+        vec![
+            Some("classical-ca".to_string()),
+            Some("second-ca".to_string())
+        ]
+    );
+}
+
 #[test]
 fn crl_info_json_format_is_valid_json() {
     // The JSON form is the contract for downstream tooling. Parse the

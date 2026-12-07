@@ -492,6 +492,7 @@ All flags support environment variables (CLI takes precedence):
 | `--ws-max-violations` | `RUSTGATE_WS_MAX_VIOLATIONS` | `10` |
 | `--enrollment-bind` | `RUSTGATE_ENROLLMENT_BIND` | — |
 | `--ca-key` | `RUSTGATE_CA_KEY` | — |
+| `--mldsa-ca-key` | `RUSTGATE_MLDSA_CA_KEY` | — |
 | `--enrollment-user` | `RUSTGATE_ENROLLMENT_USER` | — |
 | `--enrollment-password` | `RUSTGATE_ENROLLMENT_PASSWORD` | — |
 | `--ca-organization` | `RUSTGATE_CA_ORG` | `rustgate` |

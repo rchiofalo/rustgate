@@ -478,31 +478,7 @@ impl CryptoPolicy {
             } else {
                 format!("{what} (chain certificate {index})")
             };
-            let Ok((_, cert)) = x509_parser::parse_x509_certificate(der) else {
-                return Err(format!(
-                    "{label} cannot be parsed, so crypto profile `{}` cannot check it",
-                    self.profile
-                ));
-            };
-            match SignatureFamily::of_parsed_key(&cert) {
-                Some(family) if self.signature_families.contains(&family) => {}
-                Some(family) => {
-                    return Err(format!(
-                        "{label} has a {} key, which crypto profile `{}` does not allow \
-                         (allowed: {})",
-                        family.as_str(),
-                        self.profile,
-                        self.signature_family_names()
-                    ));
-                }
-                None => {
-                    return Err(format!(
-                        "{label} has a key type rustgate cannot classify, so crypto profile \
-                         `{}` cannot check it",
-                        self.profile
-                    ));
-                }
-            }
+            let cert = self.parse_and_check_key(&label, der)?;
             let oid = cert.signature_algorithm.algorithm.to_id_string();
             let (signature, signers) = SignatureFamily::of_signature_algorithm(&oid);
             if !signers.iter().any(|f| self.signature_families.contains(f)) {
@@ -515,6 +491,54 @@ impl CryptoPolicy {
             }
         }
         Ok(())
+    }
+
+    /// Check a CA this process issues certificates from: its key must be of an
+    /// allowed family, or the certificates it signs carry signatures the
+    /// profile refuses. Unlike [`Self::check_own_chain`], the CA's own
+    /// signature is not checked: the CA is a trust anchor, so a handshake
+    /// never verifies it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a description of the problem.
+    pub fn check_issuer_key(
+        &self,
+        what: &str,
+        ca: &CertificateDer<'_>,
+    ) -> std::result::Result<(), String> {
+        if self.allows_every_signature_family() {
+            return Ok(());
+        }
+        self.parse_and_check_key(what, ca).map(drop)
+    }
+
+    /// Parse `der` and require its key to be of an allowed family.
+    fn parse_and_check_key<'a>(
+        &self,
+        label: &str,
+        der: &'a CertificateDer<'_>,
+    ) -> std::result::Result<X509Certificate<'a>, String> {
+        let Ok((_, cert)) = x509_parser::parse_x509_certificate(der) else {
+            return Err(format!(
+                "{label} cannot be parsed, so crypto profile `{}` cannot check it",
+                self.profile
+            ));
+        };
+        match SignatureFamily::of_parsed_key(&cert) {
+            Some(family) if self.signature_families.contains(&family) => Ok(cert),
+            Some(family) => Err(format!(
+                "{label} has a {} key, which crypto profile `{}` does not allow (allowed: {})",
+                family.as_str(),
+                self.profile,
+                self.signature_family_names()
+            )),
+            None => Err(format!(
+                "{label} has a key type rustgate cannot classify, so crypto profile `{}` \
+                 cannot check it",
+                self.profile
+            )),
+        }
     }
 
     /// Check that a trust store can verify anything under the policy: at
@@ -1281,6 +1305,25 @@ mod tests {
             .check_trust_anchors("--ca", &[ecdsa_ca.der().clone()])
             .expect_err("a classical-only trust store can verify nothing under pq-only");
         assert!(err.contains("no peer could be verified"), "{err}");
+
+        // An issuing CA needs an allowed key, but its own signature is never
+        // verified: an ML-DSA CA signed by a classical root still issues
+        // certificates pq-only accepts.
+        let cross_signed = {
+            let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87).unwrap();
+            let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+            params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+            params.signed_by(&key, &ecdsa_ca).unwrap()
+        };
+        assert!(
+            pq_only
+                .check_issuer_key("enrollment CA", cross_signed.der())
+                .is_ok()
+        );
+        let err = pq_only
+            .check_issuer_key("enrollment CA", ecdsa_ca.der())
+            .expect_err("a classical issuing CA under pq-only");
+        assert!(err.contains("has a ecdsa-p384 key"), "{err}");
     }
 
     /// Reported versions follow what can be negotiated, not just the minimum:

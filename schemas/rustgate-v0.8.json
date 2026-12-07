@@ -1051,6 +1051,13 @@
       ],
       "default": null
     },
+    "mldsa-ca-key": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "mldsa-client-certs": {
       "type": [
         "boolean",

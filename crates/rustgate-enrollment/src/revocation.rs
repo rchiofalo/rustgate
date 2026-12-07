@@ -4,8 +4,10 @@
 //! Certificate revocation and CRL generation.
 //!
 //! Maintains a persistent list of revoked certificate serial numbers and
-//! generates X.509 CRLs signed by the enrollment CA. The revocation store
-//! is backed by a JSON file on disk for durability across restarts.
+//! generates X.509 CRLs signed by the enrollment CA. With both a classical
+//! and an ML-DSA enrollment CA, each signs its own CRL over the same list.
+//! The revocation store is backed by a JSON file on disk for durability
+//! across restarts.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -124,14 +126,11 @@ pub struct RevocationStore {
     db_path: PathBuf,
     /// In-memory copy of revoked entries, keyed by hex serial.
     entries: RwLock<HashMap<String, RevokedEntry>>,
-    /// Classical (rcgen) CA issuer for CRL signing.
-    ///
-    /// `None` when the store is backed by a pure ML-DSA CA (see
-    /// [`Self::mldsa_ca`]); exactly one of the two signing backends is
-    /// populated.
+    /// Classical (rcgen) CA issuer for CRL signing. At least one of this and
+    /// [`Self::mldsa_ca`] is populated; with both, each signs a CRL.
     issuer: Option<ClassicalCrlSigner>,
-    /// Pure ML-DSA-87 CA for CRL signing (RFC 9881, #502). When present, CRLs
-    /// are signed through [`MlDsaCa::issue_crl`] instead of [`Self::issuer`].
+    /// Pure ML-DSA-87 CA for CRL signing (RFC 9881, #502), through
+    /// [`MlDsaCa::issue_crl`].
     mldsa_ca: Option<MlDsaCa>,
     /// CRL validity period in days.
     crl_validity_days: u32,
@@ -269,6 +268,20 @@ impl RevocationStore {
         Ok(store)
     }
 
+    /// Also sign a CRL with a pure ML-DSA-87 CA, for a classical store whose
+    /// enrollment server issues ML-DSA certificates too.
+    ///
+    /// Each CA's certificates can only be revoked by a CRL that CA signs, so
+    /// [`Self::crl_pem`] then serves two CRLs over the same revocation list.
+    /// Drops the CRL built at construction, so the first one served covers
+    /// both CAs.
+    #[must_use]
+    pub fn with_mldsa_ca(mut self, mldsa_ca: MlDsaCa) -> Self {
+        self.mldsa_ca = Some(mldsa_ca);
+        *self.cached_crl.get_mut() = None;
+        self
+    }
+
     /// Set the CRL validity period in days.
     ///
     /// Drops the CRL built at construction, which used the default validity,
@@ -368,7 +381,9 @@ impl RevocationStore {
     ///
     /// Returns the cached CRL while it is less than half way through its
     /// validity, and issues a new one otherwise, so a CRL fetched from here
-    /// never expires before the next fetch would replace it.
+    /// never expires before the next fetch would replace it. With both a
+    /// classical and an ML-DSA CA, the PEM holds two CRLs, classical first,
+    /// that share a `crlNumber`.
     pub async fn crl_pem(&self) -> Result<String, EnrollmentError> {
         let now = OffsetDateTime::now_utc();
         if let Some(crl) = self.cached_crl.read().await.as_ref()
@@ -434,9 +449,12 @@ impl RevocationStore {
     }
 
     /// Regenerate the CRL from the current revocation list and update the cache.
+    ///
+    /// Builds under the cache lock, so a CRL built from an older snapshot of
+    /// the list never replaces a newer one when revocations race (#1842).
     async fn regenerate_crl(&self) -> Result<(), EnrollmentError> {
-        let crl = self.build_cached_crl().await?;
-        *self.cached_crl.write().await = Some(crl);
+        let mut cache = self.cached_crl.write().await;
+        *cache = Some(self.build_cached_crl().await?);
         Ok(())
     }
 
@@ -462,14 +480,29 @@ impl RevocationStore {
             .fetch_add(1, Ordering::Relaxed)
             .wrapping_add(1);
 
-        // Route to the ML-DSA backend when configured (#502); otherwise the
-        // classical rcgen path.
-        if let Some(mldsa_ca) = &self.mldsa_ca {
-            return self.generate_crl_mldsa(mldsa_ca, serial).await;
-        }
-
+        // One snapshot for both CRLs, so a concurrent revocation cannot land
+        // in one and not the other under the same `crlNumber`.
         let entries = self.entries.read().await;
+        let mut pem = String::new();
+        if let Some(signer) = &self.issuer {
+            pem.push_str(&self.generate_crl_classical(signer, serial, &entries)?);
+            if !pem.ends_with('\n') {
+                pem.push('\n');
+            }
+        }
+        if let Some(mldsa_ca) = &self.mldsa_ca {
+            pem.push_str(&self.generate_crl_mldsa(mldsa_ca, serial, &entries)?);
+        }
+        Ok(pem)
+    }
 
+    /// Generate a CRL PEM signed by the classical CA.
+    fn generate_crl_classical(
+        &self,
+        signer: &ClassicalCrlSigner,
+        serial: u64,
+        entries: &HashMap<String, RevokedEntry>,
+    ) -> Result<String, EnrollmentError> {
         let mut revoked_certs = Vec::new();
         for entry in entries.values() {
             let serial_bytes = hex_to_bytes(&entry.serial).map_err(|e| {
@@ -485,17 +518,10 @@ impl RevocationStore {
                 invalidity_date: None,
             });
         }
-        drop(entries);
 
         let revoked_certs_count = revoked_certs.len();
         let now = OffsetDateTime::now_utc();
         let next_update = now + time::Duration::days(i64::from(self.crl_validity_days));
-
-        let signer = self.issuer.as_ref().ok_or_else(|| {
-            EnrollmentError::Config(
-                "revocation store has no classical CA issuer configured".to_string(),
-            )
-        })?;
 
         let crl_params = CertificateRevocationListParams {
             this_update: now,
@@ -524,13 +550,12 @@ impl RevocationStore {
     }
 
     /// Generate an ML-DSA-87-signed CRL PEM (RFC 9881, #502).
-    async fn generate_crl_mldsa(
+    fn generate_crl_mldsa(
         &self,
         mldsa_ca: &MlDsaCa,
         serial: u64,
+        entries: &HashMap<String, RevokedEntry>,
     ) -> Result<String, EnrollmentError> {
-        let entries = self.entries.read().await;
-
         let mut revoked = Vec::with_capacity(entries.len());
         for entry in entries.values() {
             let serial_bytes = hex_to_bytes(&entry.serial).map_err(|e| {
@@ -543,7 +568,6 @@ impl RevocationStore {
             });
         }
         let revoked_count = revoked.len();
-        drop(entries);
 
         let now = std::time::SystemTime::now();
         let next_update =
@@ -721,7 +745,7 @@ mod tests {
         let csr = params.serialize_request(&key).unwrap();
         let csr_pem = csr.pem().unwrap();
 
-        let cert_der = signer.sign_csr(&csr_pem, "test-client").unwrap();
+        let cert_der = signer.sign_csr(&csr_pem, "test-client").unwrap().cert_der;
         let (_, cert) = x509_parser::parse_x509_certificate(&cert_der).unwrap();
         format!("{:x}", cert.serial)
     }
@@ -1062,6 +1086,54 @@ mod tests {
             "CRL must be ML-DSA-87-signed"
         );
         assert_eq!(crl.iter_revoked_certificates().count(), 1);
+    }
+
+    /// With both a classical and an ML-DSA CA, the store serves one CRL from
+    /// each over the same revocation list (#1833): a CA's certificates can
+    /// only be revoked by a CRL that CA signs.
+    #[tokio::test]
+    async fn store_with_both_cas_serves_a_crl_from_each() {
+        use rustls_pki_types::CertificateRevocationListDer;
+        use rustls_pki_types::pem::PemObject as _;
+
+        let (cert_pem, key_pem) = test_ca();
+        let classical_cert = rustgate_core::pem::parse_certs(cert_pem.as_bytes())
+            .unwrap()
+            .remove(0);
+        let mldsa = rustgate_test_utils::mldsa::generate_mldsa_ca("Dual ML-DSA CA");
+        let mldsa_cert = mldsa.cert_der.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let store = RevocationStore::new(dir.path().join("revocations.json"), &cert_pem, &key_pem)
+            .await
+            .unwrap()
+            .with_mldsa_ca(MlDsaCa::from_der(mldsa.cert_der, mldsa.key_pkcs8_der).unwrap());
+        let _ = store
+            .revoke("aabbcc", "key_compromise", "admin")
+            .await
+            .unwrap();
+
+        let pem = store.crl_pem().await.unwrap();
+        let crls: Vec<_> = CertificateRevocationListDer::pem_slice_iter(pem.as_bytes())
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(crls.len(), 2, "one CRL from each CA");
+        let mut numbers = Vec::new();
+        for (crl, ca, ml_dsa) in [
+            (&crls[0], classical_cert.as_ref(), false),
+            (&crls[1], mldsa_cert.as_slice(), true),
+        ] {
+            let (_, crl) = x509_parser::parse_x509_crl(crl).unwrap();
+            let (_, ca) = x509_parser::parse_x509_certificate(ca).unwrap();
+            assert_eq!(crl.issuer().as_raw(), ca.subject().as_raw());
+            assert_eq!(
+                crl.signature_algorithm.algorithm.to_id_string() == "2.16.840.1.101.3.4.3.19",
+                ml_dsa
+            );
+            assert_eq!(crl.iter_revoked_certificates().count(), 1);
+            numbers.push(crl.crl_number().cloned());
+        }
+        assert!(numbers[0].is_some());
+        assert_eq!(numbers[0], numbers[1]);
     }
 
     /// A hand-crafted file with `last_crl_number = 0` (or a corrupted

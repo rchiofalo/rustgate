@@ -297,6 +297,7 @@ fn check_strict_referenced_paths(cli: &Cli, errors: &mut Vec<String>, warnings: 
     maybe_check(&cli.authz.authz_policy_file, "authz policy", false);
     maybe_check(&cli.metrics.metrics_token_file, "metrics token", true);
     maybe_check(&cli.enrollment.ca_key, "CA private key", true);
+    maybe_check(&cli.enrollment.mldsa_ca_key, "ML-DSA CA private key", true);
     maybe_check(&cli.archive_key_file_str(), "archive key", true);
 
     // Files where existence is interesting but missing permissions are

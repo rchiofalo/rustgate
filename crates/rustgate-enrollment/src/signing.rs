@@ -6,15 +6,22 @@
 //! Loads a CA certificate and private key from PEM, parses incoming PKCS#10
 //! certificate signing requests, and issues signed client certificates.
 //!
+//! A signer holds a classical CA, a pure ML-DSA-87 CA ([`MlDsaCa`]), or both.
+//! Each request goes to the CA for its key: an ML-DSA CSR to the ML-DSA CA,
+//! any other CSR to the classical CA. A request no configured CA can serve is
+//! refused, never issued by the other CA.
+//!
 //! Supports PKCS#8 (`-----BEGIN PRIVATE KEY-----`), PKCS#1
 //! (`-----BEGIN RSA PRIVATE KEY-----`), and SEC1
-//! (`-----BEGIN EC PRIVATE KEY-----`) CA key formats.
+//! (`-----BEGIN EC PRIVATE KEY-----`) classical CA key formats.
 
 use rcgen::{
     CertificateSigningRequestParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
     KeyUsagePurpose, PublicKeyData,
 };
-use rustls_pki_types::{CertificateDer, PrivateKeyDer};
+use rustls_pki_types::{CertificateDer, CertificateSigningRequestDer, PrivateKeyDer};
+use x509_parser::certification_request::X509CertificationRequest;
+use x509_parser::prelude::FromDer as _;
 use zeroize::Zeroizing;
 
 use crate::ca_algorithm::CaAlgorithm;
@@ -22,8 +29,18 @@ use crate::error::EnrollmentError;
 use crate::keypair::ZeroizingKeyPair;
 use crate::mldsa::MlDsaCa;
 
-/// Signs PKCS#10 certificate signing requests with the server CA.
+/// Signs PKCS#10 certificate signing requests with the enrollment CAs.
 pub struct CsrSigner {
+    /// Classical CA, for CSRs with a classical key.
+    classical: Option<ClassicalCa>,
+    /// Pure ML-DSA-87 CA (RFC 9881), for CSRs with an ML-DSA-87 key.
+    mldsa_ca: Option<MlDsaCa>,
+    /// Organization name for /tls/config responses.
+    organization: String,
+}
+
+/// A classical issuing CA.
+struct ClassicalCa {
     /// CA issuer handle combining certificate params and signing key.
     ///
     /// The key is wrapped in [`ZeroizingKeyPair`] so rcgen's serialized-DER
@@ -34,18 +51,25 @@ pub struct CsrSigner {
     /// Kept separate because `Issuer` is reconstructed from the DER and
     /// clients need the exact original CA cert bytes.
     ca_cert_der: Vec<u8>,
-    /// Organization name for /tls/config responses.
-    organization: String,
-    /// Optional pure ML-DSA-87 issuing CA (RFC 9881, #502). When present,
-    /// [`Self::sign_csr_with_algorithm`] routes an `ml-dsa-87` selection to
-    /// [`MlDsaCa`] instead of failing closed.
-    mldsa_ca: Option<MlDsaCa>,
+}
+
+/// A certificate issued by [`CsrSigner`], with the certificate of the CA
+/// that issued it.
+#[derive(Debug, Clone)]
+pub struct IssuedCertificate<'a> {
+    /// The issued certificate, DER.
+    pub cert_der: Vec<u8>,
+    /// The issuing CA's certificate, DER. Enrollment responses carry this
+    /// one, so the client receives the CA its certificate chains to.
+    pub ca_cert_der: &'a [u8],
 }
 
 impl std::fmt::Debug for CsrSigner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CsrSigner")
             .field("organization", &self.organization)
+            .field("classical_ca", &self.classical.is_some())
+            .field("mldsa_ca", &self.mldsa_ca.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -81,18 +105,31 @@ impl CsrSigner {
         .map_err(|e| EnrollmentError::Config(format!("failed to build CA issuer: {e}")))?;
 
         Ok(Self {
-            issuer,
-            ca_cert_der,
-            organization: organization.to_string(),
+            classical: Some(ClassicalCa {
+                issuer,
+                ca_cert_der,
+            }),
             mldsa_ca: None,
+            organization: organization.to_string(),
         })
+    }
+
+    /// Create a signer that issues only pure ML-DSA-87 certificates.
+    ///
+    /// CSRs with a classical key are refused.
+    #[must_use]
+    pub fn from_mldsa_ca(ca: MlDsaCa, organization: &str) -> Self {
+        Self {
+            classical: None,
+            mldsa_ca: Some(ca),
+            organization: organization.to_string(),
+        }
     }
 
     /// Attach a pure ML-DSA-87 issuing CA (RFC 9881, #502).
     ///
-    /// With a CA attached, [`Self::sign_csr_with_algorithm`] issues real
-    /// ML-DSA-87 leaf certificates for an `ml-dsa-87` selection; without one
-    /// the selection continues to fail closed via
+    /// With a CA attached, CSRs with an ML-DSA-87 key are issued ML-DSA-87
+    /// certificates; without one they are refused via
     /// [`issue_mldsa_unavailable`].
     #[must_use]
     pub fn with_mldsa_ca(mut self, ca: MlDsaCa) -> Self {
@@ -100,12 +137,21 @@ impl CsrSigner {
         self
     }
 
-    /// Sign a PKCS#10 CSR and return the signed client certificate as DER bytes.
+    /// Sign a PKCS#10 CSR and return the signed client certificate with the
+    /// certificate of the CA that issued it.
     ///
     /// Accepts PEM-encoded CSR (with or without PEM headers — raw base64 is
     /// wrapped with headers automatically). The `username` from successful
     /// Basic Auth is enforced as the certificate CN to prevent subject
     /// injection — the CSR only contributes the public key.
+    ///
+    /// A CSR with an ML-DSA key goes to the ML-DSA CA (see
+    /// [`MlDsaCa::issue_leaf`] for that certificate's profile); any other CSR
+    /// goes to the classical CA. If the CA for the CSR's key is not
+    /// configured, or the active crypto profile would not accept the
+    /// certificate from a client, the request is refused.
+    ///
+    /// # Classical certificates
     ///
     /// The signed certificate has:
     /// - CN = authenticated username (overrides CSR subject)
@@ -117,10 +163,11 @@ impl CsrSigner {
     /// # Security: CSR signature verification
     ///
     /// The CSR's self-signature is verified during parsing by
-    /// [`CertificateSigningRequestParams::from_pem()`], which internally calls
-    /// `x509_parser::certification_request::X509CertificationRequest::verify_signature()`.
+    /// [`CertificateSigningRequestParams::from_der()`], which internally calls
+    /// `x509_parser::certification_request::X509CertificationRequest::verify_signature()`
+    /// (ML-DSA CSRs: [`MlDsaCa::verify_csr_pop`]).
     /// If the requester's public key does not match the signature over the CSR
-    /// content, `from_pem()` returns an error and the request is rejected.
+    /// content, the request is rejected.
     /// This proves the requester possesses the private key corresponding to the
     /// public key embedded in the CSR, preventing forged-subject attacks.
     ///
@@ -132,14 +179,46 @@ impl CsrSigner {
     /// This ensures that any new fields added to `CertificateParams` in future
     /// rcgen versions default to safe values instead of inheriting attacker-
     /// controlled data from the CSR.
-    pub fn sign_csr(&self, csr_pem: &str, username: &str) -> Result<Vec<u8>, EnrollmentError> {
-        let normalized = ensure_pem_headers(csr_pem);
+    pub fn sign_csr(
+        &self,
+        csr_pem: &str,
+        username: &str,
+    ) -> Result<IssuedCertificate<'_>, EnrollmentError> {
+        let csr_der = csr_pem_to_der(csr_pem)?;
+        let issued = match csr_ml_dsa_algorithm(&csr_der)? {
+            Some(algorithm) => self.sign_ml_dsa(&csr_der, username, algorithm),
+            None => self.sign_classical(&csr_der, username),
+        }?;
+        check_crypto_profile(&issued)?;
+        Ok(issued)
+    }
 
-        let csr = CertificateSigningRequestParams::from_pem(&normalized)
-            .map_err(|e| EnrollmentError::Csr(format!("failed to parse CSR: {e}")))?;
+    /// Issue a classical certificate for a CSR with a classical key.
+    fn sign_classical(
+        &self,
+        csr_der: &[u8],
+        username: &str,
+    ) -> Result<IssuedCertificate<'_>, EnrollmentError> {
+        let Some(ca) = &self.classical else {
+            return Err(EnrollmentError::Csr(
+                "this enrollment server issues ML-DSA-87 certificates only; the CSR has a \
+                 classical key"
+                    .to_string(),
+            ));
+        };
+
+        // Parsing verifies the CSR's self-signature (proof of possession).
+        let _ =
+            CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr_der))
+                .map_err(|e| EnrollmentError::Csr(format!("failed to parse CSR: {e}")))?;
+        // rcgen takes the key's algorithm from the CSR's signature algorithm,
+        // so a P-384 key in a CSR signed with SHA-256 (OpenSSL's default for
+        // EC keys) would be issued as a P-256 key no one can load (#1839).
+        // Take the algorithm from the key itself.
+        let public_key = csr_public_key(csr_der)?;
 
         // Validate public key uses a strong algorithm (defense-in-depth).
-        validate_public_key_strength(&csr.public_key)?;
+        validate_public_key_strength(&public_key)?;
 
         // Build certificate params from scratch (allowlist approach).
         // Only the public key is extracted from the CSR — all other fields
@@ -149,6 +228,9 @@ impl CsrSigner {
         dn.push(rcgen::DnType::OrganizationName, &self.organization);
 
         let mut params = rcgen::CertificateParams::default();
+        // rcgen would derive the serial from the key, so re-enrolling a key
+        // would reuse a serial, revoked or not (#1841).
+        params.serial_number = Some(crate::mldsa::random_serial()?);
         params.distinguished_name = dn;
         params.not_before = time::OffsetDateTime::now_utc() - time::Duration::minutes(5);
         params.not_after = time::OffsetDateTime::now_utc() + time::Duration::days(365);
@@ -160,54 +242,74 @@ impl CsrSigner {
         params.custom_extensions = Vec::new();
 
         let signed = params
-            .signed_by(&csr.public_key, &self.issuer)
+            .signed_by(&public_key, &ca.issuer)
             .map_err(|e| EnrollmentError::Signing(format!("failed to sign certificate: {e}")))?;
 
-        Ok(signed.der().to_vec())
+        Ok(IssuedCertificate {
+            cert_der: signed.der().to_vec(),
+            ca_cert_der: &ca.ca_cert_der,
+        })
+    }
+
+    /// Issue a pure ML-DSA-87 certificate for a CSR with an ML-DSA-87 key.
+    ///
+    /// Only pure ML-DSA-87 issuance is implemented (RFC 9881). The -44/-65
+    /// parameter sets and the Composite ML-DSA hybrid path (ADR 0019) fail
+    /// closed, as does any ML-DSA request without an ML-DSA CA.
+    fn sign_ml_dsa(
+        &self,
+        csr_der: &[u8],
+        username: &str,
+        algorithm: CaAlgorithm,
+    ) -> Result<IssuedCertificate<'_>, EnrollmentError> {
+        let Some(ca) = &self.mldsa_ca else {
+            return Err(issue_mldsa_unavailable(algorithm));
+        };
+        if algorithm != CaAlgorithm::MlDsa87 {
+            return Err(issue_mldsa_unavailable(algorithm));
+        }
+        let subject_pubkey = MlDsaCa::verify_csr_pop(csr_der)?;
+        Ok(IssuedCertificate {
+            cert_der: ca.issue_leaf(&subject_pubkey, username, &self.organization)?,
+            ca_cert_der: ca.ca_cert_der(),
+        })
     }
 
     /// Sign a CSR under an explicitly selected CA [`CaAlgorithm`].
     ///
-    /// This is the algorithm-aware entry point that the future `--cnsa2`
-    /// wiring (#504) calls.
-    ///
-    /// - Classical selections delegate to [`sign_csr`](CsrSigner::sign_csr)
-    ///   unchanged.
+    /// - Classical selections issue from the classical CA, whose own key
+    ///   algorithm determines the signature; this does not re-key the CA per
+    ///   requested classical algorithm (tracked alongside #504).
     /// - `ml-dsa-87` issues a pure ML-DSA-87 certificate (RFC 9881) **iff** an
-    ///   [`MlDsaCa`] was attached via [`Self::with_mldsa_ca`]; otherwise it
-    ///   fails closed via [`issue_mldsa_unavailable`]. This works in `fips`
-    ///   builds too: aws-lc-rs signs ML-DSA inside the FIPS module.
+    ///   [`MlDsaCa`] is configured and the CSR carries an ML-DSA-87 key;
+    ///   otherwise it fails closed via [`issue_mldsa_unavailable`]. This works
+    ///   in `fips` builds too: aws-lc-rs signs ML-DSA inside the FIPS module.
     /// - `ml-dsa-44` / `ml-dsa-65` always fail closed.
     pub fn sign_csr_with_algorithm(
         &self,
         csr_pem: &str,
         username: &str,
         algorithm: CaAlgorithm,
-    ) -> Result<Vec<u8>, EnrollmentError> {
-        if algorithm.is_post_quantum() {
-            // Only pure ML-DSA-87 issuance is implemented (RFC 9881). The
-            // -44/-65 parameter sets and the Composite ML-DSA hybrid path
-            // (ADR 0019) fall through to fail closed.
-            if let Some(ca) = &self.mldsa_ca
-                && algorithm == CaAlgorithm::MlDsa87
-            {
-                let csr_der = csr_pem_to_der(csr_pem)?;
-                let subject_pubkey = MlDsaCa::verify_csr_pop(&csr_der)?;
-                return ca.issue_leaf(&subject_pubkey, username, &self.organization);
-            }
-            return Err(issue_mldsa_unavailable(algorithm));
-        }
-
-        // Classical algorithms issue via the existing, unchanged path. The
-        // CA key's own algorithm determines the signature; this scaffold does
-        // not yet re-key the CA per requested classical algorithm — that is a
-        // separate slice tracked alongside #504.
-        self.sign_csr(csr_pem, username)
+    ) -> Result<IssuedCertificate<'_>, EnrollmentError> {
+        let csr_der = csr_pem_to_der(csr_pem)?;
+        let issued = if algorithm.is_post_quantum() {
+            self.sign_ml_dsa(&csr_der, username, algorithm)
+        } else {
+            self.sign_classical(&csr_der, username)
+        }?;
+        check_crypto_profile(&issued)?;
+        Ok(issued)
     }
 
-    /// The original CA certificate DER bytes for enrollment responses.
-    pub fn ca_cert_der(&self) -> &[u8] {
-        &self.ca_cert_der
+    /// The certificates of the configured CAs, classical first, for CA
+    /// distribution endpoints.
+    #[must_use]
+    pub fn ca_certs_der(&self) -> Vec<&[u8]> {
+        self.classical
+            .iter()
+            .map(|ca| ca.ca_cert_der.as_slice())
+            .chain(self.mldsa_ca.iter().map(MlDsaCa::ca_cert_der))
+            .collect()
     }
 
     /// Organization name for /tls/config responses.
@@ -272,27 +374,125 @@ pub(crate) fn ca_cert_for_key(
         })
 }
 
+/// The ML-DSA parameter set of a CSR's public key, or `None` for any other
+/// key. This only routes the request; each path checks the CSR's proof of
+/// possession itself.
+fn csr_ml_dsa_algorithm(csr_der: &[u8]) -> Result<Option<CaAlgorithm>, EnrollmentError> {
+    let (_, csr) = X509CertificationRequest::from_der(csr_der)
+        .map_err(|e| EnrollmentError::Csr(format!("failed to parse CSR: {e}")))?;
+    Ok(
+        match csr
+            .certification_request_info
+            .subject_pki
+            .algorithm
+            .algorithm
+            .to_id_string()
+            .as_str()
+        {
+            "2.16.840.1.101.3.4.3.17" => Some(CaAlgorithm::MlDsa44),
+            "2.16.840.1.101.3.4.3.18" => Some(CaAlgorithm::MlDsa65),
+            "2.16.840.1.101.3.4.3.19" => Some(CaAlgorithm::MlDsa87),
+            _ => None,
+        },
+    )
+}
+
+/// A CSR's classical subject public key and the algorithm its
+/// SubjectPublicKeyInfo names.
+struct CsrPublicKey {
+    /// The `subjectPublicKey` BIT STRING contents.
+    raw: Vec<u8>,
+    /// Selects how rcgen encodes the key's SubjectPublicKeyInfo.
+    algorithm: &'static rcgen::SignatureAlgorithm,
+}
+
+impl PublicKeyData for CsrPublicKey {
+    fn der_bytes(&self) -> &[u8] {
+        &self.raw
+    }
+
+    fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
+        self.algorithm
+    }
+}
+
+/// The classical public key in a CSR.
+///
+/// The algorithm comes from the key's own SubjectPublicKeyInfo, by OID and,
+/// for EC keys, curve; any key algorithm not listed is refused.
+fn csr_public_key(csr_der: &[u8]) -> Result<CsrPublicKey, EnrollmentError> {
+    let (_, csr) = X509CertificationRequest::from_der(csr_der)
+        .map_err(|e| EnrollmentError::Csr(format!("failed to parse CSR: {e}")))?;
+    let spki = &csr.certification_request_info.subject_pki;
+    let key_oid = spki.algorithm.algorithm.to_id_string();
+    let curve = spki
+        .algorithm
+        .parameters
+        .as_ref()
+        .and_then(|params| params.as_oid().ok())
+        .map(|oid| oid.to_id_string());
+    let algorithm = match (key_oid.as_str(), curve.as_deref()) {
+        // rsaEncryption has one SubjectPublicKeyInfo form, whatever hash the
+        // key signs with, and the NULL parameter some encoders omit is not
+        // needed to read it.
+        ("1.2.840.113549.1.1.1", _) => &rcgen::PKCS_RSA_SHA256,
+        ("1.2.840.10045.2.1", Some("1.2.840.10045.3.1.7")) => &rcgen::PKCS_ECDSA_P256_SHA256,
+        ("1.2.840.10045.2.1", Some("1.3.132.0.34")) => &rcgen::PKCS_ECDSA_P384_SHA384,
+        ("1.3.101.112", _) => &rcgen::PKCS_ED25519,
+        _ => {
+            return Err(EnrollmentError::Csr(format!(
+                "CSR public key algorithm `{key_oid}`{} is not supported",
+                curve.map(|c| format!(" (curve `{c}`)")).unwrap_or_default()
+            )));
+        }
+    };
+    Ok(CsrPublicKey {
+        raw: spki.subject_public_key.data.to_vec(),
+        algorithm,
+    })
+}
+
+/// Refuse a certificate the active crypto profile would not accept from a
+/// client, so the enrollment server never issues one that cannot connect.
+///
+/// A handshake checks the client's key and the CA's signature on it; the CA
+/// is a trust anchor, so its own signature is never verified.
+fn check_crypto_profile(issued: &IssuedCertificate<'_>) -> Result<(), EnrollmentError> {
+    let Some(policy) = rustgate_tls::policy::active() else {
+        return Ok(());
+    };
+    policy
+        .check_own_chain(
+            "the requested certificate",
+            &[CertificateDer::from(issued.cert_der.as_slice())],
+        )
+        .map_err(EnrollmentError::Csr)
+}
+
 /// Decode a PEM-encoded (or raw base64) CSR into its DER bytes.
 ///
-/// Reuses [`ensure_pem_headers`] to tolerate the header-less base64 that some
-/// TAK clients send, then base64-decodes the body. Used only by the ML-DSA
-/// issuance path: rcgen's CSR parser cannot verify ML-DSA signatures, so that
-/// path parses the DER itself.
+/// Reads the first PEM block, whatever its label, and ignores all whitespace
+/// in its body, so indented lines, trailing spaces and CRLF line endings are
+/// accepted. Raw base64 without PEM markers, which some clients send, is
+/// wrapped by [`ensure_pem_headers`] first.
 fn csr_pem_to_der(csr_pem: &str) -> Result<Vec<u8>, EnrollmentError> {
     let normalized = ensure_pem_headers(csr_pem);
-    let body: String = normalized
-        .lines()
-        .filter(|line| !line.starts_with("-----"))
-        .collect();
-    rustgate_core::b64::decode(body.trim())
+    let body = normalized
+        .split_once("-----BEGIN ")
+        .and_then(|(_, rest)| rest.split_once("-----"))
+        .and_then(|(_, rest)| rest.split_once("-----END"))
+        .map(|(body, _)| body)
+        .ok_or_else(|| EnrollmentError::Csr("CSR is not a PEM block".to_string()))?;
+    let body: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+    rustgate_core::b64::decode(&body)
         .map_err(|e| EnrollmentError::Csr(format!("failed to base64-decode CSR: {e}")))
 }
 
 /// Ensure a CSR string has PEM headers.
 ///
-/// TAK clients may send raw base64-encoded CSR data without the
+/// Some clients send raw base64-encoded CSR data without the
 /// `-----BEGIN CERTIFICATE REQUEST-----` / `-----END ...-----` markers.
-/// rcgen requires PEM headers, so we add them if missing.
+/// [`csr_pem_to_der`] reads a PEM block, so add them if missing.
 fn ensure_pem_headers(csr: &str) -> String {
     let trimmed = csr.trim();
     if trimmed.starts_with("-----BEGIN") {
@@ -307,7 +507,7 @@ fn ensure_pem_headers(csr: &str) -> String {
 /// clear enrollment error rather than relying on the crypto provider's opaque
 /// rejection. This is defense-in-depth — ring/aws-lc also reject weak keys,
 /// but explicit validation produces better error messages and audit trails.
-fn validate_public_key_strength(public_key: &rcgen::PublicKey) -> Result<(), EnrollmentError> {
+fn validate_public_key_strength(public_key: &impl PublicKeyData) -> Result<(), EnrollmentError> {
     let algo = public_key.algorithm();
 
     // Allow RSA with SHA-256/384/512 (ring enforces >= 2048-bit modulus).
@@ -495,7 +695,10 @@ mod tests {
         let signer = CsrSigner::from_pem(&cert_pem, &key_pem, "TestOrg").expect("signer");
 
         let csr_pem = generate_csr("ignored-cn");
-        let signed_der = signer.sign_csr(&csr_pem, "test-client").expect("sign");
+        let signed_der = signer
+            .sign_csr(&csr_pem, "test-client")
+            .expect("sign")
+            .cert_der;
 
         // CN comes from the authenticated username, not the CSR
         let (_, cert) =
@@ -523,7 +726,10 @@ mod tests {
 
         // CSR claims CN=attacker, but sign_csr enforces CN=legit-user
         let csr_pem = generate_csr("attacker");
-        let signed_der = signer.sign_csr(&csr_pem, "legit-user").expect("sign");
+        let signed_der = signer
+            .sign_csr(&csr_pem, "legit-user")
+            .expect("sign")
+            .cert_der;
 
         let (_, cert) = x509_parser::parse_x509_certificate(&signed_der).expect("parse");
         assert_eq!(
@@ -548,7 +754,10 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
 
-        let signed_der = signer.sign_csr(&raw, "raw-client").expect("sign raw");
+        let signed_der = signer
+            .sign_csr(&raw, "raw-client")
+            .expect("sign raw")
+            .cert_der;
         let (_, cert) = x509_parser::parse_x509_certificate(&signed_der).expect("parse");
         assert_eq!(
             cert.subject()
@@ -575,7 +784,10 @@ mod tests {
 
         // CSR has org "TestOrg" but signer enforces its own org regardless
         let csr_pem = generate_csr("org-test");
-        let signed_der = signer.sign_csr(&csr_pem, "org-test").expect("sign");
+        let signed_der = signer
+            .sign_csr(&csr_pem, "org-test")
+            .expect("sign")
+            .cert_der;
 
         let (_, cert) = x509_parser::parse_x509_certificate(&signed_der).expect("parse");
         let org = cert
@@ -592,7 +804,7 @@ mod tests {
         let signer = CsrSigner::from_pem(&cert_pem, &key_pem, "TestOrg").expect("signer");
 
         let (_, ca) =
-            x509_parser::parse_x509_certificate(signer.ca_cert_der()).expect("parse CA DER");
+            x509_parser::parse_x509_certificate(signer.ca_certs_der()[0]).expect("parse CA DER");
         assert!(ca.is_ca());
     }
 
@@ -613,7 +825,10 @@ mod tests {
         let csr = params.serialize_request(&key).expect("csr");
         let csr_pem = csr.pem().expect("pem");
 
-        let signed_der = signer.sign_csr(&csr_pem, "san-test").expect("sign");
+        let signed_der = signer
+            .sign_csr(&csr_pem, "san-test")
+            .expect("sign")
+            .cert_der;
         let (_, cert) = x509_parser::parse_x509_certificate(&signed_der).expect("parse");
 
         // The SAN from the CSR should NOT be in the signed cert
@@ -698,7 +913,8 @@ cyOZxZiK
         let csr_pem = generate_csr("pkcs1-client");
         let signed_der = signer
             .sign_csr(&csr_pem, "pkcs1-client")
-            .expect("sign with PKCS#1 CA key");
+            .expect("sign with PKCS#1 CA key")
+            .cert_der;
 
         let (_, cert) = x509_parser::parse_x509_certificate(&signed_der).expect("parse");
         assert_eq!(
@@ -959,7 +1175,8 @@ cyOZxZiK
 
         let signed_der = signer
             .sign_csr_with_algorithm(&csr_pem, "test-client", CaAlgorithm::EcdsaP256)
-            .expect("classical selection must still issue");
+            .expect("classical selection must still issue")
+            .cert_der;
         let (_, cert) = x509_parser::parse_x509_certificate(&signed_der).expect("parse");
         assert_eq!(
             cert.subject()
@@ -1012,7 +1229,8 @@ cyOZxZiK
 
         let leaf_der = signer
             .sign_csr_with_algorithm(&csr_pem, "pq-client", CaAlgorithm::MlDsa87)
-            .expect("ml-dsa-87 issues with a CA attached");
+            .expect("ml-dsa-87 issues with a CA attached")
+            .cert_der;
         let (_, leaf) = x509_parser::parse_x509_certificate(&leaf_der).expect("parse");
         assert_eq!(
             leaf.signature_algorithm.algorithm.to_id_string(),
@@ -1032,6 +1250,235 @@ cyOZxZiK
         assert!(matches!(err, EnrollmentError::Signing(_)), "{err}");
     }
 
+    /// OpenSSL CSRs whose signature hash does not match the key's curve: a
+    /// P-384 key signed with SHA-256 (OpenSSL's default for EC keys) and a
+    /// P-256 key signed with SHA-384. The issued certificate must carry the
+    /// key's own curve (#1839).
+    #[test]
+    fn issued_key_keeps_the_csr_key_curve() {
+        const P384_SHA256: &str = "-----BEGIN CERTIFICATE REQUEST-----
+MIIBDTCBlQIBADAWMRQwEgYDVQQDDAtwMzg0LXNoYTI1NjB2MBAGByqGSM49AgEG
+BSuBBAAiA2IABB2Ec24UrsHLbLatSf99lAQFF7iw4cUGj2l/d4WvP1qs96vTTx6a
+ONuY6i56hyradbEo7cAPIjJCUR76ISbjWuGki5mHxv987C4DLlAMq9bTOI6dNxAk
+N6ezN+WBIPeMXqAAMAoGCCqGSM49BAMCA2cAMGQCMH73SD0kmhsV6S1dBMa4eVsx
+mB9WSCyhGxK2zTkIzGjaCJ27wsRjQeWUXbhV6MaltwIwWUjLKlHNy+6/BMKWsqxz
+XZdmgGtAHc4AYZqZhUh9mnOstCKtYxD/58F1G3U197hd
+-----END CERTIFICATE REQUEST-----
+";
+        const P256_SHA384: &str = "-----BEGIN CERTIFICATE REQUEST-----
+MIHPMHgCAQAwFjEUMBIGA1UEAwwLcDI1Ni1zaGEzODQwWTATBgcqhkjOPQIBBggq
+hkjOPQMBBwNCAAT9W+Z6P9ON6rT6I78e3zsZ838e/00AtG6z/2zbVOkQN6qT6WIn
+CV4iujs9kYqkEnPGVgmWCr35cqU62uDg+JynoAAwCgYIKoZIzj0EAwMDRwAwRAIg
+WY7CKKFPvsFydZk/Qe9ae/Vi7WcuP/2ehvv9B3AxiTUCICMSmjaWLH6xqpETRBmT
+iUDvhVnbC7tIOEA6VG69pV/R
+-----END CERTIFICATE REQUEST-----
+";
+        let (cert_pem, key_pem) = test_ca();
+        let signer = CsrSigner::from_pem(&cert_pem, &key_pem, "TestOrg").expect("signer");
+        for (csr_pem, curve) in [
+            (P384_SHA256, "1.3.132.0.34"),
+            (P256_SHA384, "1.2.840.10045.3.1.7"),
+        ] {
+            let csr_der = csr_pem_to_der(csr_pem).expect("CSR DER");
+            let (_, csr) = X509CertificationRequest::from_der(&csr_der).expect("parse CSR");
+            let issued = signer.sign_csr(csr_pem, "openssl-client").expect("sign");
+            let (_, cert) = x509_parser::parse_x509_certificate(&issued.cert_der).expect("parse");
+            assert_eq!(
+                cert.public_key().raw,
+                csr.certification_request_info.subject_pki.raw,
+                "the certificate must carry the CSR's SubjectPublicKeyInfo"
+            );
+            let params = cert
+                .public_key()
+                .algorithm
+                .parameters
+                .as_ref()
+                .expect("curve");
+            assert_eq!(params.as_oid().expect("curve OID").to_id_string(), curve);
+        }
+    }
+
+    /// Whitespace inside the PEM body (indentation, trailing spaces, CRLF)
+    /// does not stop a CSR from being read, on either path.
+    #[test]
+    fn csr_pem_with_stray_whitespace_is_accepted() {
+        let reformat =
+            |pem: &str| -> String { pem.lines().map(|line| format!("  {line}  \r\n")).collect() };
+        let (cert_pem, key_pem) = test_ca();
+        let (mldsa, _) = mldsa_ca("Whitespace ML-DSA CA");
+        let signer = CsrSigner::from_pem(&cert_pem, &key_pem, "TestOrg")
+            .expect("signer")
+            .with_mldsa_ca(mldsa);
+        assert!(
+            signer
+                .sign_csr(&reformat(&generate_csr("ws")), "ws-classical")
+                .is_ok()
+        );
+        let pq = signer
+            .sign_csr(&reformat(&csr_for(&rcgen::PKCS_ML_DSA_87)), "ws-pq")
+            .expect("ML-DSA CSR with stray whitespace");
+        assert_eq!(issued_by(&pq.cert_der, pq.ca_cert_der), (true, true));
+    }
+
+    /// Some encoders omit rsaEncryption's NULL parameter; the key is still
+    /// read as RSA.
+    #[test]
+    fn rsa_key_without_null_parameter_is_read_as_rsa() {
+        const RSA_ENCRYPTION: &[u8] = &[
+            0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01,
+        ];
+        const SHA256_WITH_RSA: &[u8] = &[
+            0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b, 0x05, 0x00,
+        ];
+        let rsa_key = der_wrap(
+            0x30,
+            &[
+                der_wrap(0x02, &[0x00, 0xc1, 0x23]),
+                der_wrap(0x02, &[0x01, 0x00, 0x01]),
+            ]
+            .concat(),
+        );
+        for parameters in [&[][..], &[0x05, 0x00][..]] {
+            let spki = der_wrap(
+                0x30,
+                &[
+                    der_wrap(0x30, &[RSA_ENCRYPTION, parameters].concat()),
+                    der_wrap(0x03, &[&[0x00][..], &rsa_key].concat()),
+                ]
+                .concat(),
+            );
+            let info = der_wrap(
+                0x30,
+                &[
+                    vec![0x02, 0x01, 0x00],
+                    der_wrap(0x30, &[]),
+                    spki,
+                    vec![0xa0, 0x00],
+                ]
+                .concat(),
+            );
+            let csr = der_wrap(
+                0x30,
+                &[
+                    info,
+                    der_wrap(0x30, SHA256_WITH_RSA),
+                    der_wrap(0x03, &[0x00, 0x01]),
+                ]
+                .concat(),
+            );
+            let key = csr_public_key(&csr).expect("an RSA key");
+            assert_eq!(key.algorithm(), &rcgen::PKCS_RSA_SHA256);
+            assert_eq!(key.der_bytes(), rsa_key.as_slice());
+        }
+    }
+
+    /// Re-enrolling the same key gives a new serial number (#1841).
+    #[test]
+    fn re_enrolling_a_key_gives_a_new_serial() {
+        let (cert_pem, key_pem) = test_ca();
+        let signer = CsrSigner::from_pem(&cert_pem, &key_pem, "TestOrg").expect("signer");
+        let csr = generate_csr("same-key");
+        let serial = |der: &[u8]| {
+            let (_, cert) = x509_parser::parse_x509_certificate(der).expect("parse");
+            cert.raw_serial().to_vec()
+        };
+        let first = signer.sign_csr(&csr, "device").expect("sign").cert_der;
+        let second = signer.sign_csr(&csr, "device").expect("sign").cert_der;
+        assert_ne!(serial(&first), serial(&second));
+    }
+
+    /// A CSR whose key is of `alg`.
+    fn csr_for(alg: &'static rcgen::SignatureAlgorithm) -> String {
+        let key = rcgen::KeyPair::generate_for(alg).expect("keygen");
+        rcgen::CertificateParams::default()
+            .serialize_request(&key)
+            .expect("csr")
+            .pem()
+            .expect("csr pem")
+    }
+
+    /// An ML-DSA-87 CA and its certificate DER.
+    fn mldsa_ca(cn: &str) -> (MlDsaCa, Vec<u8>) {
+        let ca = rustgate_test_utils::mldsa::generate_mldsa_ca(cn);
+        let cert_der = ca.cert_der.clone();
+        let ca = MlDsaCa::from_der(ca.cert_der, ca.key_pkcs8_der).expect("ML-DSA CA");
+        (ca, cert_der)
+    }
+
+    /// Whether `cert_der` names `ca_der`'s subject as issuer and is signed
+    /// with ML-DSA-87.
+    fn issued_by(cert_der: &[u8], ca_der: &[u8]) -> (bool, bool) {
+        let (_, cert) = x509_parser::parse_x509_certificate(cert_der).expect("parse leaf");
+        let (_, ca) = x509_parser::parse_x509_certificate(ca_der).expect("parse CA");
+        (
+            cert.issuer().as_raw() == ca.subject().as_raw(),
+            cert.signature_algorithm.algorithm.to_id_string() == "2.16.840.1.101.3.4.3.19",
+        )
+    }
+
+    /// With both CAs, each CSR is issued by the CA for its key, and the
+    /// response carries that CA's certificate.
+    #[test]
+    fn sign_csr_routes_each_key_to_its_ca() {
+        let (cert_pem, key_pem) = test_ca();
+        let (mldsa, mldsa_cert) = mldsa_ca("Routing ML-DSA CA");
+        let signer = CsrSigner::from_pem(&cert_pem, &key_pem, "TestOrg")
+            .expect("signer")
+            .with_mldsa_ca(mldsa);
+        let classical_cert = signer.ca_certs_der()[0].to_vec();
+        assert_eq!(
+            signer.ca_certs_der(),
+            vec![classical_cert.as_slice(), mldsa_cert.as_slice()]
+        );
+
+        let pq = signer
+            .sign_csr(&csr_for(&rcgen::PKCS_ML_DSA_87), "pq-client")
+            .expect("ML-DSA CSR");
+        assert_eq!(pq.ca_cert_der, mldsa_cert.as_slice());
+        assert_eq!(issued_by(&pq.cert_der, &mldsa_cert), (true, true));
+
+        let classical = signer
+            .sign_csr(&generate_csr("ignored"), "classical-client")
+            .expect("classical CSR");
+        assert_eq!(classical.ca_cert_der, classical_cert.as_slice());
+        assert_eq!(
+            issued_by(&classical.cert_der, &classical_cert),
+            (true, false)
+        );
+    }
+
+    /// A CSR whose CA is not configured is refused, never issued by the other
+    /// CA.
+    #[test]
+    fn a_csr_without_its_ca_is_refused() {
+        let (mldsa, mldsa_cert) = mldsa_ca("Only ML-DSA CA");
+        let pq_only = CsrSigner::from_mldsa_ca(mldsa, "TestOrg");
+        assert_eq!(pq_only.ca_certs_der(), vec![mldsa_cert.as_slice()]);
+        let err = pq_only
+            .sign_csr(&generate_csr("classical"), "classical")
+            .expect_err("classical CSR without a classical CA");
+        assert!(
+            matches!(&err, EnrollmentError::Csr(m) if m.contains("ML-DSA-87 certificates only")),
+            "{err}"
+        );
+        let err = pq_only
+            .sign_csr(&csr_for(&rcgen::PKCS_ML_DSA_65), "pq")
+            .expect_err("ML-DSA-65 is not issued");
+        assert!(err.to_string().contains("`ml-dsa-65`"), "{err}");
+        assert!(
+            pq_only
+                .sign_csr(&csr_for(&rcgen::PKCS_ML_DSA_87), "pq")
+                .is_ok()
+        );
+
+        let (cert_pem, key_pem) = test_ca();
+        let classical = CsrSigner::from_pem(&cert_pem, &key_pem, "TestOrg").expect("signer");
+        let err = classical
+            .sign_csr(&csr_for(&rcgen::PKCS_ML_DSA_87), "pq")
+            .expect_err("ML-DSA CSR without an ML-DSA CA");
+        assert!(err.to_string().contains("`ml-dsa-87`"), "{err}");
+    }
+
     /// The CA rotation runbook concatenates the old and new CA into `--ca`.
     /// The signer must issue under the certificate that matches its key, not
     /// the first one in the file.
@@ -1046,11 +1493,12 @@ cyOZxZiK
         let issuing_der =
             rustls_pki_types::CertificateDer::from_pem_slice(issuing.cert_pem.as_bytes())
                 .expect("issuing CA DER");
-        assert_eq!(signer.ca_cert_der(), issuing_der.as_ref());
+        assert_eq!(signer.ca_certs_der(), vec![issuing_der.as_ref()]);
 
         let leaf = signer
             .sign_csr(&generate_csr("rotation"), "rotation")
-            .expect("sign");
+            .expect("sign")
+            .cert_der;
         let (_, leaf) = x509_parser::parse_x509_certificate(&leaf).expect("parse leaf");
         let (_, ca) = x509_parser::parse_x509_certificate(&issuing_der).expect("parse CA");
         assert_eq!(leaf.issuer().as_raw(), ca.subject().as_raw());

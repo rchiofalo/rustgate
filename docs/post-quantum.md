@@ -48,12 +48,16 @@ startup and on every rotation, file-based or SPIFFE) and the client
 certificates it presents to the NATS bridge, the SIEM collector and HTTP
 egress targets. A rotation to a certificate the profile rules out is
 refused and the current certificate keeps serving. The trusted CA bundle
-(`--ca`) must contain at least one certificate with an allowed key.
+(`--ca`) must contain at least one certificate with an allowed key. The
+enrollment CAs must have allowed keys, and the enrollment server refuses a
+CSR whose certificate the profile would not accept from a client, such as a
+P-256 key under `--signature-algorithms ml-dsa-87,ecdsa-p384`.
 
 Under `pq-only` and `cnsa2`, the server also refuses to start with a
-component that would still use classical cryptography outside TLS (the
-enrollment server until #1833, `--package-signature-ca` until #1835, and
-OCSP), or with an outbound destination configured without TLS: a NATS
+component that would still use classical cryptography outside TLS (a
+classical enrollment CA, `--ca-key`: use `--mldsa-ca-key` alone;
+`--package-signature-ca` until #1835; and OCSP), or with an outbound
+destination configured without TLS: a NATS
 bridge without `--nats-tls-required` or `tls://`, `--federation-ha-nats-url`
 without `tls://`, and an `--otel-endpoint`, Consul address or etcd endpoint
 without `https://`. HTTP egress targets and the SensorThings endpoint
@@ -111,12 +115,35 @@ preferred. It is still accepted and logs that it changes nothing.
 
 ## Certificate Authentication
 
-**Issuance (#502, #1825):** `rustgate-enrollment` issues pure ML-DSA-87
-certificates and CRLs (RFC 9881) through rcgen, signed by aws-lc-rs. It is
-built in every configuration, and in `fips` builds the signing runs inside the
-AWS-LC FIPS module. The CA key is PKCS#8 in any of its encodings, so a key
-from `openssl genpkey -algorithm ML-DSA-87` loads once converted to DER
-(`openssl pkey -in ca.key -outform DER -out ca.key.der`).
+**Issuance (#502, #1825, #1833):** the enrollment server issues pure
+ML-DSA-87 client certificates and CRLs (RFC 9881) from the CA whose private
+key is in `--mldsa-ca-key`. The CA certificate must be in `--ca`, so the
+server trusts the certificates it issues. A CSR with an ML-DSA-87 key gets an
+ML-DSA-87 certificate and that CA's certificate in the response; any other
+CSR gets a classical certificate from `--ca-key`, if set. A CSR whose CA is
+not configured is refused, never issued by the other CA, and ML-DSA-44 and
+ML-DSA-65 CSRs are refused. With `--revocation-db`, each CA signs its own CRL
+over the same revocation list: `/api/crl` serves both, classical first, and
+`--crl` loads the file as is. The two CA certificates must have different
+subject names, since verifiers pick a CRL by issuer name; rustgate refuses to
+start otherwise. Under `pq-only` and `cnsa2`, the legacy
+`/Marti/api/tls/signClient` endpoint is refused, because its PKCS#12 response
+is MACed with SHA-1; clients use `/Marti/api/tls/signClient/v2`. Signing uses aws-lc-rs, inside the AWS-LC FIPS
+module on `fips` builds. The key is PKCS#8 PEM in any of its encodings, so
+OpenSSL 3.5 keys work as they are:
+
+```bash
+openssl genpkey -algorithm ML-DSA-87 -out mldsa-ca.key
+openssl req -x509 -new -key mldsa-ca.key -out mldsa-ca.pem -days 3650 \
+  -subj "/CN=rustgate ML-DSA CA"
+cat mldsa-ca.pem >> ca.pem
+rustgate --ca ca.pem --enrollment-bind 0.0.0.0:8446 \
+  --mldsa-ca-key mldsa-ca.key ...
+```
+
+Clients enroll as before, with an ML-DSA-87 key in the CSR, for example
+`openssl req -new -newkey ml-dsa-87 -noenc -keyout client.key -out client.csr -subj "/CN=client"`
+(rustgate sets the CN from the enrollment username).
 
 **Verification (#501):** on in every build. A chain is only verified with
 ML-DSA when its issuer key is ML-DSA, which means a trust anchor the operator

@@ -345,9 +345,16 @@ fn handle_tls_config(state: &MartiCompatState) -> Response<Full<Bytes>> {
     // signer. Ciphers and protocol versions come from the crypto policy
     // in force, so a `pq-only` server does not advertise TLS 1.2.
     let (accepted_ciphers, protocol_versions) = advertised_tls();
+    // The field holds one certificate. With both a classical and an ML-DSA
+    // CA configured it is the classical one, which classical-only clients
+    // can use.
     let (ca_b64, organization) = match state.signer.as_ref() {
         Some(signer) => (
-            rustgate_core::b64::encode(signer.ca_cert_der()),
+            signer
+                .ca_certs_der()
+                .first()
+                .map(rustgate_core::b64::encode)
+                .unwrap_or_default(),
             signer.organization().to_string(),
         ),
         None => (String::new(), String::new()),
@@ -426,6 +433,12 @@ fn handle_sign_client(
     let Some(ref credentials) = state.credentials else {
         return unavailable("CSR signing not configured");
     };
+    if pkcs12::refused_by_crypto_profile().is_some() {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "PKCS#12 responses are not available under a post-quantum-only crypto profile",
+        );
+    }
 
     let Some(username) = credentials.validate(authorization) else {
         let mut resp = json_error(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -441,8 +454,8 @@ fn handle_sign_client(
         Err(_) => return json_error(StatusCode::BAD_REQUEST, "CSR is not valid UTF-8"),
     };
 
-    let signed_der = match signer.sign_csr(csr_text, username) {
-        Ok(der) => der,
+    let issued = match signer.sign_csr(csr_text, username) {
+        Ok(issued) => issued,
         Err(e) => {
             tracing::debug!(error = %e, username = %username, "Marti CSR signing failed");
             rustgate_core::audit::enrollment_sign_failed(username, "marti-compat", &e.to_string());
@@ -450,7 +463,7 @@ fn handle_sign_client(
         }
     };
 
-    let p12 = match pkcs12::build_p12_bundle(&signed_der, signer.ca_cert_der()) {
+    let p12 = match pkcs12::build_p12_bundle(&issued.cert_der, issued.ca_cert_der) {
         Ok(bundle) => bundle,
         Err(e) => {
             tracing::warn!(error = %e, username = %username, "PKCS#12 bundle creation failed");
