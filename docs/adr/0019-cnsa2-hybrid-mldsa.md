@@ -215,7 +215,8 @@ supersedes:
    `fips204` dependency anywhere in the tree. ADR 0019 § Decision (5)
    already flags the `fips204` work as landing "in K3 in the next PR";
    #500 closed on the classical scaffold, so ML-DSA package signing is
-   still an open residual item.
+   still an open residual item. (Since #1835, `SigningCa::from_certificate`
+   replaces `verify_signature()` and verifies ML-DSA.)
 2. **Federation JWT is NOT "HS256".** The `Algorithm` enum in
    `rustgate-federation/src/jwt.rs` (symbol `enum Algorithm`, ~line 130)
    supports **HS256 / ES256 / EdDSA**. It is still classical-only — there
@@ -244,9 +245,11 @@ supersedes:
       via `--kx-groups` (`parse_kx_groups` in `rustgate-tls/src/config.rs`).
 - [x] `--cnsa2` CLI flag scaffold (#504) —
       `rustgate-server/src/cli.rs`, ~line 300 (`pub(crate) cnsa2: bool`).
-- [ ] ML-DSA package-signature verification (#500 residual) — extend
-      `verify_signature()` in `rustgate-enrollment/src/datapackage.rs`
-      once `fips204` is wired. **Blocked** on `fips204` adoption.
+- [x] ML-DSA package-signature verification (#500 residual, **delivered** in
+      #1835) — `SigningCa::from_certificate` in
+      `rustgate-enrollment/src/datapackage.rs` picks the algorithm from the
+      signing CA's key and verifies pure ML-DSA-44/65/87 through aws-lc-rs,
+      inside the FIPS module on `fips` builds; `fips204` was not needed.
 - [x] ML-DSA TLS certificate verification (#501, **delivered 2026-08**) — via a
       custom `WebPkiSupportedAlgorithms` on the aws-lc-rs `CryptoProvider`
       (on by default since ADR 0037; originally the `mldsa-certs` feature)

@@ -630,7 +630,10 @@ pub(crate) struct EnrollmentArgs {
     pub(crate) data_package_dir: Option<String>,
 
     /// Path to PEM-encoded CA certificate for verifying data package signatures.
-    /// When set, uploaded packages with a signature are verified against this CA.
+    /// When set, uploaded packages with a signature are verified against this
+    /// CA's key, with the algorithm its key type calls for: ECDSA P-256 or
+    /// P-384, RSA-PSS, or ML-DSA-44/65/87. The key must be one the crypto
+    /// profile allows.
     #[arg(long, env = "RUSTGATE_PACKAGE_SIGNATURE_CA")]
     pub(crate) package_signature_ca: Option<String>,
 
@@ -3145,11 +3148,6 @@ impl Cli {
                      ML-DSA-87 certificates with --mldsa-ca-key alone)",
                 ),
                 (
-                    self.enrollment.package_signature_ca.is_some(),
-                    "--package-signature-ca (data-package signatures are verified with \
-                     classical algorithms; ML-DSA verification is #1835)",
-                ),
-                (
                     self.tls.ocsp_stapling,
                     "--ocsp-stapling (OCSP responses are verified outside the crypto policy)",
                 ),
@@ -4272,6 +4270,17 @@ mod tests {
             profile_cli(&["--enrollment-bind", "127.0.0.1:8446", "--ca-key", "ca.key"])
                 .crypto_policy()
                 .is_ok()
+        );
+        // The package signature CA's key is checked when it loads (#1835).
+        assert!(
+            profile_cli(&[
+                "--crypto-profile",
+                "pq-only",
+                "--package-signature-ca",
+                "package-ca.pem"
+            ])
+            .crypto_policy()
+            .is_ok()
         );
     }
 

@@ -39,7 +39,7 @@ rather than pure ML-DSA (see ADR 0019 § Decision).
 |---|---|---|---|
 | PQ TLS key exchange (ML-KEM) | **Done (L3 hybrid)** | `X25519MLKEM768` kx-group match @ `crates/rustgate-tls/src/config.rs:550` (preferred-group doc @ ~491). L5 `MLKEM1024` pending upstream. | shipped |
 | `--cnsa2` operator switch | **Done (scaffold)** | `pub(crate) cnsa2: bool` @ `crates/rustgate-server/src/cli.rs:300` | #504 (closed) |
-| ML-DSA package-signature verification | **Missing** | `fn verify_signature` @ `crates/rustgate-enrollment/src/datapackage.rs:423` tries `ECDSA_P256_SHA256_ASN1` (line 432) then `RSA_PSS_2048_8192_SHA256` (line 441) — no ML-DSA, no `fips204` dep in tree | #500 (closed on classical scaffold — residual) |
+| ML-DSA package-signature verification | **Done** | `SigningCa::from_certificate` @ `crates/rustgate-enrollment/src/datapackage.rs` picks the algorithm from the signing CA's key: ECDSA P-256/P-384, RSA-PSS, or pure ML-DSA-44/65/87 through aws-lc-rs | #1835 (closed) |
 | ML-DSA TLS certificate verification | **Missing** | rustls `CryptoProvider` verifier path accepts no ML-DSA signatures yet (upstream-blocked) | #501 (open) |
 | ML-DSA certificate + CRL issuance | **Done (pure ML-DSA-87)** | `rustgate_enrollment::mldsa` issues leaves/CRLs under id-ml-dsa-87 (RFC 9881) through rcgen, signed by aws-lc-rs, in every build including `fips` (#1825); the enrollment server issues them with `--mldsa-ca-key` (#1833). Composite hybrid form still deferred (#503) | #502 (closed — pure) |
 | Hybrid dual-signature (Composite ML-DSA) certs | **Missing** | — | #503 (open) |

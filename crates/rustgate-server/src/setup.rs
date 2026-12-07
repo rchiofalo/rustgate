@@ -1506,6 +1506,16 @@ pub(crate) async fn start_enrollment(
                     .context("parsing package signature CA PEM")?;
                 cert.to_vec()
             };
+            // Signatures verify with the CA's key, so its key must be one the
+            // crypto profile allows.
+            if let Some(policy) = rustgate_tls::policy::active() {
+                policy
+                    .check_issuer_key(
+                        "the package signature CA (--package-signature-ca)",
+                        &rustls_pki_types::CertificateDer::from(ca_der.as_slice()),
+                    )
+                    .map_err(|e| anyhow::anyhow!(e))?;
+            }
             store = store
                 .with_signing_ca(&ca_der)
                 .context("configuring package signature CA")?;
