@@ -1493,6 +1493,13 @@ pub(crate) async fn start_enrollment(
         {
             anyhow::bail!("--package-strict-signatures requires --package-signature-ca to be set");
         }
+        if cli.enrollment.package_signature_previous_ca.is_some()
+            && cli.enrollment.package_signature_ca.is_none()
+        {
+            anyhow::bail!(
+                "--package-signature-previous-ca requires --package-signature-ca to be set"
+            );
+        }
 
         store = store.with_strict_signatures(cli.enrollment.package_strict_signatures);
 
@@ -1519,6 +1526,32 @@ pub(crate) async fn start_enrollment(
             store = store
                 .with_signing_ca(&ca_der)
                 .context("configuring package signature CA")?;
+        }
+
+        if let Some(ref path) = cli.enrollment.package_signature_previous_ca {
+            let pem_data = tokio::fs::read(path)
+                .await
+                .context("reading --package-signature-previous-ca")?;
+            let certs = rustgate_core::pem::parse_certs(&pem_data)
+                .map_err(|e| anyhow::anyhow!("parsing --package-signature-previous-ca: {e}"))?;
+            if certs.is_empty() {
+                anyhow::bail!("--package-signature-previous-ca holds no certificate");
+            }
+            for cert in certs {
+                // These keys verify signatures too, so the profile holds
+                // them to the same rule as the current CA.
+                if let Some(policy) = rustgate_tls::policy::active() {
+                    policy
+                        .check_issuer_key(
+                            "a previous package signature CA (--package-signature-previous-ca)",
+                            &cert,
+                        )
+                        .map_err(|e| anyhow::anyhow!(e))?;
+                }
+                store = store
+                    .with_previous_signing_ca(&cert)
+                    .context("configuring a previous package signature CA")?;
+            }
         }
 
         enrollment_server = enrollment_server.with_packages(store);

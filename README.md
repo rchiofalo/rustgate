@@ -499,6 +499,7 @@ All flags support environment variables (CLI takes precedence):
 | `--enrollment-rate-limit` | `RUSTGATE_ENROLLMENT_RATE_LIMIT` | `10` (per IP per minute, 0 = unlimited) |
 | `--data-package-dir` | `RUSTGATE_DATA_PACKAGE_DIR` | — |
 | `--package-signature-ca` | `RUSTGATE_PACKAGE_SIGNATURE_CA` | — |
+| `--package-signature-previous-ca` | `RUSTGATE_PACKAGE_SIGNATURE_PREVIOUS_CA` | — |
 | `--package-strict-signatures` | `RUSTGATE_PACKAGE_STRICT_SIGNATURES` | `false` |
 | `--revocation-db` | `RUSTGATE_REVOCATION_DB` | — |
 | `--crl-validity-days` | `RUSTGATE_CRL_VALIDITY_DAYS` | `7` |

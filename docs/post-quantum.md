@@ -163,11 +163,21 @@ curl --cacert ca.pem -u user:pass \
   --data-binary @package.zip https://rustgate:8446/Marti/sync/upload
 ```
 
-Packages are verified again when downloaded, against the CA configured at
-that time. After changing `--package-signature-ca`, for example to an ML-DSA
-CA before moving to `pq-only`, packages signed under the previous CA fail
-that check and are not served (#1846); upload them again, signed by the new
-CA.
+Packages are verified again when downloaded, against the CA that verified
+them at upload, so on-disk tampering is caught. To rotate the CA, for example
+to an ML-DSA CA before moving to `pq-only`:
+
+1. Point `--package-signature-ca` at the new CA and
+   `--package-signature-previous-ca` at the old one. Packages the old CA
+   signed are still served; new uploads must be signed by the new CA.
+2. Upload the old packages again, signed by the new CA.
+3. Remove `--package-signature-previous-ca`. A package still signed only by
+   the old CA is then refused, logged as signed by a CA that is no longer
+   configured rather than as tampering.
+
+A previous CA's key verifies signatures too, so the crypto profile holds it
+to the same rule: under `pq-only` and `cnsa2`, finish the rotation before
+switching profiles.
 
 **Verification (#501):** on in every build. A chain is only verified with
 ML-DSA when its issuer key is ML-DSA, which means a trust anchor the operator

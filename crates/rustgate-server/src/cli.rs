@@ -637,6 +637,14 @@ pub(crate) struct EnrollmentArgs {
     #[arg(long, env = "RUSTGATE_PACKAGE_SIGNATURE_CA")]
     pub(crate) package_signature_ca: Option<String>,
 
+    /// Path to a PEM file with one or more previous package signature CA
+    /// certificates, kept after rotating `--package-signature-ca`. Packages
+    /// they signed are still verified and served on download; new uploads
+    /// must be signed by `--package-signature-ca`. Their keys must be ones
+    /// the crypto profile allows. Requires `--package-signature-ca`.
+    #[arg(long, env = "RUSTGATE_PACKAGE_SIGNATURE_PREVIOUS_CA")]
+    pub(crate) package_signature_previous_ca: Option<String>,
+
     /// Reject unsigned data package uploads. Requires --package-signature-ca.
     #[arg(
         long,
@@ -2892,6 +2900,7 @@ define_config_file! {
     enrollment_rate_limit in enrollment: u32,
     data_package_dir in enrollment: Option<String>,
     package_signature_ca in enrollment: Option<String>,
+    package_signature_previous_ca in enrollment: Option<String>,
     package_strict_signatures in enrollment: bool,
     revocation_db in enrollment: Option<String>,
     crl_validity_days in enrollment: u32,
@@ -3774,6 +3783,7 @@ mod tests {
             "RUSTGATE_CA_ORG",
             "RUSTGATE_DATA_PACKAGE_DIR",
             "RUSTGATE_PACKAGE_SIGNATURE_CA",
+            "RUSTGATE_PACKAGE_SIGNATURE_PREVIOUS_CA",
             "RUSTGATE_PACKAGE_STRICT_SIGNATURES",
             "RUSTGATE_METRICS_BIND",
             "RUSTGATE_MAX_CONNECTIONS",
