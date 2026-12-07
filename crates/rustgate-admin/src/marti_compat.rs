@@ -342,8 +342,9 @@ fn deny_unless_authorized(
 /// JSON shape rather than reproducing TAK Server's exact XML envelope.
 fn handle_tls_config(state: &MartiCompatState) -> Response<Full<Bytes>> {
     // CA cert (DER → base64) is the only field that depends on the
-    // signer; accepted ciphers and protocol versions are static for
-    // the rustls build, so they come from a fixed list.
+    // signer. Ciphers and protocol versions come from the crypto policy
+    // in force, so a `pq-only` server does not advertise TLS 1.2.
+    let (accepted_ciphers, protocol_versions) = advertised_tls();
     let (ca_b64, organization) = match state.signer.as_ref() {
         Some(signer) => (
             rustgate_core::b64::encode(signer.ca_cert_der()),
@@ -358,18 +359,53 @@ fn handle_tls_config(state: &MartiCompatState) -> Response<Full<Bytes>> {
         "data": {
             "organization": organization,
             "caCert": ca_b64,
-            "acceptedCiphers": [
-                "TLS_AES_256_GCM_SHA384",
-                "TLS_AES_128_GCM_SHA256",
-                "TLS_CHACHA20_POLY1305_SHA256",
-                "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
-                "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-            ],
-            "protocolVersions": ["TLSv1.3", "TLSv1.2"],
+            "acceptedCiphers": accepted_ciphers,
+            "protocolVersions": protocol_versions,
         },
         "nodeId": "rustgate",
     });
     json_response(StatusCode::OK, Bytes::from(body.to_string()))
+}
+
+/// The cipher suites (IANA names) and TLS versions this process can
+/// negotiate: those of the process-default rustls provider, which the
+/// crypto policy installs at startup (#1834). A suite is listed only if its
+/// TLS version can be negotiated.
+fn advertised_tls() -> (Vec<String>, Vec<&'static str>) {
+    let fallback;
+    let provider = match rustls::crypto::CryptoProvider::get_default() {
+        Some(provider) => provider.as_ref(),
+        None => {
+            fallback = rustls::crypto::aws_lc_rs::default_provider();
+            &fallback
+        }
+    };
+    let negotiable = rustgate_tls::policy::negotiable_tls_versions(provider);
+    let usable = |suite: &rustls::SupportedCipherSuite| {
+        let version = if suite.version() == &rustls::version::TLS13 {
+            "1.3"
+        } else {
+            "1.2"
+        };
+        negotiable.contains(&version)
+    };
+    let ciphers = provider
+        .cipher_suites
+        .iter()
+        .filter(|s| usable(s))
+        .filter_map(|s| s.suite().as_str())
+        .map(|name| {
+            // rustls spells TLS 1.3 suites `TLS13_*`; the IANA name is `TLS_*`.
+            name.strip_prefix("TLS13_")
+                .map_or_else(|| name.to_string(), |rest| format!("TLS_{rest}"))
+        })
+        .collect();
+    let versions = negotiable
+        .iter()
+        .rev()
+        .map(|v| if *v == "1.3" { "TLSv1.3" } else { "TLSv1.2" })
+        .collect();
+    (ciphers, versions)
 }
 
 /// `POST /Marti/api/tls/signClient[/]`

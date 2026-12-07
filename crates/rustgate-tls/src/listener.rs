@@ -230,12 +230,10 @@ impl TlsListener {
 
             // _permit is released here by RAII when it goes out of scope.
 
-            let kx_group = tls_stream
-                .get_ref()
-                .1
-                .negotiated_key_exchange_group()
-                .map(|g| g.name());
+            let conn = tls_stream.get_ref().1;
+            let kx_group = conn.negotiated_key_exchange_group().map(|g| g.name());
             debug!(peer_addr = %peer_addr, kx_group = ?kx_group, "TLS handshake completed");
+            crate::policy::observe_handshake("tls", peer_addr, kx_group, conn.peer_certificates());
 
             let identity = match Self::extract_client_identity(&tls_stream) {
                 Ok(id) => id,

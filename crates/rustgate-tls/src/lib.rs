@@ -19,6 +19,8 @@
 //! * [`listener`] — `TlsListener` and handshake-error callbacks.
 //! * [`pem`] — PEM parsing helpers.
 //! * [`plaintext`] — `PlaintextListener` for unauthenticated bridges.
+//! * [`policy`] — crypto profiles: the `CryptoPolicy` that drives the
+//!   process-wide rustls provider (#1834).
 //!
 //! Optional modules behind feature flags:
 //!
@@ -34,6 +36,7 @@ pub mod extract;
 pub mod listener;
 pub mod pem;
 pub mod plaintext;
+pub mod policy;
 pub mod session;
 pub mod verifier;
 

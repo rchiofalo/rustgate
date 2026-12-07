@@ -163,6 +163,14 @@ impl MqttListener {
             }
         };
 
+        let conn = tls_stream.get_ref().1;
+        rustgate_tls::policy::observe_handshake(
+            "mqtt",
+            peer_addr,
+            conn.negotiated_key_exchange_group().map(|g| g.name()),
+            conn.peer_certificates(),
+        );
+
         let identity = match extract_client_identity(&tls_stream) {
             Ok(id) => Arc::new(id),
             Err(e) => {

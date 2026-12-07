@@ -454,12 +454,15 @@ impl WsListener {
                 }
             };
 
-            let kx_group = tls_stream
-                .get_ref()
-                .1
-                .negotiated_key_exchange_group()
-                .map(|g| g.name());
+            let conn = tls_stream.get_ref().1;
+            let kx_group = conn.negotiated_key_exchange_group().map(|g| g.name());
             debug!(peer_addr = %peer_addr, kx_group = ?kx_group, "TLS handshake completed");
+            rustgate_tls::policy::observe_handshake(
+                "websocket",
+                peer_addr,
+                kx_group,
+                conn.peer_certificates(),
+            );
 
             let identity = match extract_client_identity(&tls_stream) {
                 Ok(id) => id,

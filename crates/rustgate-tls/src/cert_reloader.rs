@@ -432,10 +432,20 @@ impl fmt::Debug for CertReloader {
 /// to the leaf certificate. Without this a mismatched pair loads fine and
 /// every handshake fails later. A key type that cannot report its public key
 /// is accepted, as rustls's own `CertifiedKey::from_der` does.
+///
+/// The chain must also satisfy the active crypto policy (#1834). Every load
+/// path (startup, file rotation and in-memory refresh such as SPIFFE) goes
+/// through here, so a rotation can never swap in a certificate the profile
+/// rules out; the previous certificate keeps serving instead.
 fn checked_certified_key(
     certs: Vec<CertificateDer<'static>>,
     signing_key: Arc<dyn rustls::sign::SigningKey>,
 ) -> Result<CertifiedKey> {
+    if let Some(policy) = crate::policy::active() {
+        policy
+            .check_own_chain("server certificate", &certs)
+            .map_err(|e| RustgateError::from(ConfigError::Other(e)))?;
+    }
     let certified_key = CertifiedKey::new(certs, signing_key);
     match certified_key.keys_match() {
         Ok(()) | Err(rustls::Error::InconsistentKeys(rustls::InconsistentKeys::Unknown)) => {

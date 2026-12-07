@@ -56,26 +56,30 @@ Both builds support:
   ECDHE+ChaCha20-Poly1305
 
 The server presents all supported suites in preference order. The client
-and server negotiate the strongest mutually supported suite. There is no
-configuration to restrict cipher suites — rustls's defaults are considered
-the secure baseline.
+and server negotiate the strongest mutually supported suite. The crypto
+profile decides which suites are available (`cnsa2` allows only
+`TLS13_AES_256_GCM_SHA384`), and `--cipher-suites` can narrow it further; see
+[post-quantum](post-quantum.md#crypto-profiles).
 
 ### Key Exchange Groups
 
 | Backend | Key Exchange Groups (preference order) |
 |---|---|
-| default | X25519MLKEM768, secp384r1, X25519, secp256r1 |
+| default (`pq-preferred`) | X25519MLKEM768, secp384r1, X25519, secp256r1 |
+| `--crypto-profile pq-only` | X25519MLKEM768, SECP256R1MLKEM768, MLKEM1024, MLKEM768 |
+| `--crypto-profile cnsa2` | MLKEM1024 |
 | `fips` | The FIPS-approved subset of the default list: X25519MLKEM768, secp384r1, secp256r1 |
-| `--kx-groups` | Any of X25519MLKEM768, SECP256R1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1, secp384r1, in the given order |
+| `--kx-groups` | Any of X25519MLKEM768, SECP256R1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1, secp384r1 that the profile allows, in the given order |
 
 When post-quantum support is enabled, the hybrid `X25519MLKEM768` group is
 placed first in preference order. Clients that support ML-KEM negotiate
 post-quantum key exchange; clients that don't silently fall back to X25519.
 This is the core mechanism for zero-downtime PQ migration.
 
-The `--kx-groups` flag (env `RUSTGATE_KX_GROUPS`) overrides the default
-preference order at runtime. For example, to prefer MLKEM1024 (Level 5 /
-CNSA 2.0) over the default X25519MLKEM768 (Level 3):
+The `--kx-groups` flag (env `RUSTGATE_KX_GROUPS`) overrides the profile's
+preference order at runtime, within the groups the profile allows. For
+example, to prefer MLKEM1024 (Level 5 / CNSA 2.0) over the default
+X25519MLKEM768 (Level 3):
 
 ```
 --kx-groups MLKEM1024,X25519MLKEM768,X25519,secp256r1
@@ -83,8 +87,9 @@ CNSA 2.0) over the default X25519MLKEM768 (Level 3):
 
 ### TLS Version Control
 
-The `--tls-min-version` flag (default: `1.2`) controls the minimum accepted
-TLS protocol version:
+The `--tls-min-version` flag controls the minimum TLS protocol version for
+every TLS connection rustgate accepts or makes. It defaults to the crypto
+profile's minimum (`1.2`, or `1.3` for `pq-only` and `cnsa2`):
 
 - `1.2` — accepts TLS 1.2 and 1.3 (broadest compatibility)
 - `1.3` — TLS 1.3 only (recommended for new deployments)
