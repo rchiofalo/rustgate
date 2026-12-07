@@ -542,6 +542,29 @@ pub fn enrollment_sign_failed(username: &str, client_uid: &str, error: &str) {
     );
 }
 
+/// Record a data package the enrollment server refused to serve because
+/// its stored signature did not verify on download.
+///
+/// `reason` is `signature_mismatch` (the CA recorded as its signer is
+/// configured but the signature does not match: the package changed),
+/// `signer_not_configured` (the recorded signer is not a configured CA: the
+/// CA was removed, or the metadata changed) or `signer_unknown` (no signer
+/// was recorded and no configured CA verifies it).
+///
+/// Sanitization: `hash` and `signed_by` are sanitized at the audit boundary.
+pub fn package_download_refused(hash: &str, signed_by: &str, reason: &str) {
+    let hash = s(hash);
+    let signed_by = s(signed_by);
+    audit!(
+        "package.download_refused",
+        hash = %hash,
+        signed_by = %signed_by,
+        reason = reason,
+        action = "download",
+        result = "refused"
+    );
+}
+
 /// Record an enrollment authentication failure.
 ///
 /// Sanitization: `peer` is sanitized at the audit boundary.
@@ -3958,6 +3981,18 @@ mod tests {
                 .find(|l| l.contains(expected_event_type))
                 .expect("expected event type missing from captured audit output");
             serde_json::from_str(line).expect("audit line must be valid JSON")
+        }
+
+        #[test]
+        fn package_download_refused_records_its_fields() {
+            let snapshot =
+                capture_audit(|| package_download_refused("ab\ncd", "f00d", "signer_unknown"));
+            let event = parse_event(&snapshot, "package.download_refused");
+            let fields = &event["fields"];
+            assert!(!fields["hash"].as_str().expect("hash").contains('\n'));
+            assert_eq!(fields["signed_by"], "f00d");
+            assert_eq!(fields["reason"], "signer_unknown");
+            assert_eq!(fields["result"], "refused");
         }
 
         #[test]

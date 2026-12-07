@@ -164,8 +164,9 @@ curl --cacert ca.pem -u user:pass \
 ```
 
 Packages are verified again when downloaded, against the CA that verified
-them at upload, so on-disk tampering is caught. To rotate the CA, for example
-to an ML-DSA CA before moving to `pq-only`:
+them at upload, so a package changed on disk is not served. The metadata
+recording the signature and its CA is not itself protected yet (#1848). To
+rotate the CA, for example to an ML-DSA CA before moving to `pq-only`:
 
 1. Point `--package-signature-ca` at the new CA and
    `--package-signature-previous-ca` at the old one. Packages the old CA
@@ -173,7 +174,16 @@ to an ML-DSA CA before moving to `pq-only`:
 2. Upload the old packages again, signed by the new CA.
 3. Remove `--package-signature-previous-ca`. A package still signed only by
    the old CA is then refused, logged as signed by a CA that is no longer
-   configured rather than as tampering.
+   configured rather than as tampering, and audited as
+   `package.download_refused`.
+
+Packages record their CA in metadata as the SHA-256 of its
+SubjectPublicKeyInfo, which the server also logs when it loads each CA. For
+a CA certificate, compute it with
+`openssl x509 -in ca.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256`.
+Packages stored before this was recorded get it the first time they verify
+on download; one that no configured CA verifies is refused as either
+altered or signed by a CA that is no longer configured.
 
 A previous CA's key verifies signatures too, so the crypto profile holds it
 to the same rule: under `pq-only` and `cnsa2`, finish the rotation before

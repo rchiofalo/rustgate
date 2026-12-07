@@ -166,6 +166,7 @@ through the EST (RFC 7030) / PKCS#12 enrollment endpoints.
 |---|---|---|
 | `enrollment.signed` | `username`, `client_uid`, `action`, `result` | CSR signed successfully. |
 | `enrollment.sign_failed` | `username`, `client_uid`, `error`, `action`, `result` | CSR signing failed. |
+| `package.download_refused` | `hash`, `signed_by`, `reason`, `action="download"`, `result="refused"` | A data package was not served because its stored signature did not verify. `reason`: `signature_mismatch` (the recorded signer is configured but the signature does not match, so the package changed), `signer_not_configured` (the recorded signer is not a configured package CA: it was removed, or the metadata changed), or `signer_unknown` (stored before signers were recorded, and no configured CA verifies it). |
 | `enrollment.auth_failed` | `peer`, `action`, `result` | Enrollment endpoint authentication failed. |
 | `enrollment.certificate_issued` | `username`, `client_uid`, `serial`, `action`, `result` | Certificate issued and ready for distribution. |
 | `enrollment.certificate_revoked` | `serial`, `reason`, `revoked_by`, `action`, `result` | Certificate explicitly revoked via the management API. |

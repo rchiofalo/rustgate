@@ -60,6 +60,7 @@ const SEVERITY: &[(&str, u8)] = &[
     ("federation.event_rejected", 7),
     ("hw_identity.sign_failed", 7),
     ("hw_identity.unavailable", 7),
+    ("package.download_refused", 7),
     ("session.evicted", 7),
     ("verifier.rebuild_failed", 7),
     ("authz.reload_failed", 7),

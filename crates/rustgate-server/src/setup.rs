@@ -1532,11 +1532,9 @@ pub(crate) async fn start_enrollment(
             let pem_data = tokio::fs::read(path)
                 .await
                 .context("reading --package-signature-previous-ca")?;
+            // Refuses a file with no certificate.
             let certs = rustgate_core::pem::parse_certs(&pem_data)
                 .map_err(|e| anyhow::anyhow!("parsing --package-signature-previous-ca: {e}"))?;
-            if certs.is_empty() {
-                anyhow::bail!("--package-signature-previous-ca holds no certificate");
-            }
             for cert in certs {
                 // These keys verify signatures too, so the profile holds
                 // them to the same rule as the current CA.
