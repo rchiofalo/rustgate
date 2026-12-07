@@ -600,10 +600,125 @@ fn enrollment_cas_with_one_name_are_refused() {
     );
 }
 
+/// Under `pq-only`, data-package signatures from an ML-DSA-87 signing CA
+/// are verified (#1835): a signed package is stored, a tampered one is not.
+#[cfg(feature = "enrollment")]
+#[tokio::test]
+async fn pq_only_verifies_ml_dsa_package_signatures() {
+    use rcgen::SigningKey as _;
+
+    let mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
+    let dir = tempfile::tempdir().unwrap();
+    let ca_key = write_file(dir.path(), "mldsa-ca.key", &mldsa.ca_key);
+    let signing_key = KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87).unwrap();
+    let mut params = CertificateParams::default();
+    params.distinguished_name = name("Package Signing CA");
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let signing_ca = params.self_signed(&signing_key).unwrap();
+    let signing_ca_path = write_file(dir.path(), "package-ca.pem", &signing_ca.pem());
+    let packages = dir.path().join("packages");
+    let port = free_port();
+    let enroll_port = free_port();
+    let enroll_bind = format!("127.0.0.1:{enroll_port}");
+    let (child, log) = spawn(
+        dir.path(),
+        &mldsa,
+        port,
+        &[
+            "--crypto-profile",
+            "pq-only",
+            "--enrollment-bind",
+            &enroll_bind,
+            "--mldsa-ca-key",
+            ca_key.to_str().unwrap(),
+            "--enrollment-user",
+            "pq-device",
+            "--enrollment-password",
+            "enrollment-test-password",
+            "--data-package-dir",
+            packages.to_str().unwrap(),
+            "--package-signature-ca",
+            signing_ca_path.to_str().unwrap(),
+            "--package-strict-signatures",
+        ],
+    );
+    let _server = Server(child);
+    wait_for_listener(enroll_port, &log).await;
+
+    let package = "PK signed package";
+    let signature = rustgate_core::b64::encode(signing_key.sign(package.as_bytes()).unwrap());
+    let header = format!("X-Package-Signature: {signature}\r\n");
+    let upload = |body: &'static str| {
+        https_with_header(
+            enroll_port,
+            &mldsa.ca,
+            "POST",
+            "/Marti/sync/upload",
+            &header,
+            body,
+        )
+    };
+    let (status, _) = upload(package).await;
+    assert!(status.contains("200"), "signed package refused: {status}");
+    let (status, _) = upload("PK tampered package").await;
+    assert!(
+        status.contains("400"),
+        "tampered package accepted: {status}"
+    );
+}
+
+/// A classical package signing CA is refused under `pq-only`.
+#[cfg(feature = "enrollment")]
+#[test]
+fn pq_only_refuses_a_classical_package_signing_ca() {
+    let mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
+    let classical = pki(&rcgen::PKCS_ECDSA_P384_SHA384, "unused");
+    let files = tempfile::tempdir().unwrap();
+    let ca_key = write_file(files.path(), "mldsa-ca.key", &mldsa.ca_key);
+    let package_ca = write_file(files.path(), "package-ca.pem", &classical.ca);
+    let packages = files.path().join("packages");
+    let out = refused_startup(
+        &mldsa,
+        &[
+            "--crypto-profile",
+            "pq-only",
+            "--enrollment-bind",
+            "127.0.0.1:0",
+            "--mldsa-ca-key",
+            ca_key.to_str().unwrap(),
+            "--enrollment-user",
+            "pq-device",
+            "--enrollment-password",
+            "enrollment-test-password",
+            "--data-package-dir",
+            packages.to_str().unwrap(),
+            "--package-signature-ca",
+            package_ca.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("the package signature CA (--package-signature-ca) has a ecdsa-p384 key"),
+        "expected a refusal naming the package CA; got:\n{out}"
+    );
+}
+
 /// One HTTPS request to the enrollment server, authenticated as
 /// `pq-device`; returns (status line, body).
 #[cfg(feature = "enrollment")]
 async fn https(port: u16, ca_pem: &str, method: &str, path: &str, body: &str) -> (String, String) {
+    https_with_header(port, ca_pem, method, path, "", body).await
+}
+
+/// [`https`] with an extra header line, such as `X-Package-Signature: ...`.
+#[cfg(feature = "enrollment")]
+async fn https_with_header(
+    port: u16,
+    ca_pem: &str,
+    method: &str,
+    path: &str,
+    header: &str,
+    body: &str,
+) -> (String, String) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
     let mut roots = rustls::RootCertStore::empty();
@@ -625,7 +740,7 @@ async fn https(port: u16, ca_pem: &str, method: &str, path: &str, body: &str) ->
     let auth = rustgate_core::b64::encode(b"pq-device:enrollment-test-password");
     let request = format!(
         "{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic {auth}\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+         {header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     tls.write_all(request.as_bytes()).await.unwrap();

@@ -8,11 +8,13 @@
 //! with a JSON sidecar (`{sha256}.meta.json`) containing metadata.
 //!
 //! Optional signature verification rejects tampered or unsigned packages
-//! when strict mode is enabled. Supported algorithms: ECDSA P-256 SHA-256
-//! and RSA-PSS SHA-256.
+//! when strict mode is enabled. The algorithm follows the signing CA's key:
+//! ECDSA P-256 with SHA-256, ECDSA P-384 with SHA-384, RSA-PSS with SHA-256,
+//! or pure ML-DSA-44, ML-DSA-65 or ML-DSA-87 (FIPS 204, empty context).
 
 use std::path::PathBuf;
 
+use aws_lc_rs::signature::VerificationAlgorithm;
 use rustgate_core::b64;
 use sha2::{Digest, Sha256};
 use tokio::fs;
@@ -47,21 +49,28 @@ pub struct DataPackageStore {
     base_dir: PathBuf,
     /// When true, uploads without a valid signature are rejected.
     strict_signatures: bool,
-    /// DER-encoded CA public key bytes for signature verification.
+    /// The signing CA's key and verification algorithm.
     signing_ca: Option<SigningCa>,
 }
 
-/// Cached CA public key material for package signature verification.
+/// The signing CA's public key and the one algorithm that verifies with it.
 #[derive(Clone)]
 pub(crate) struct SigningCa {
-    /// Raw Subject Public Key Info (SPKI) bytes from the CA certificate.
-    spki_bytes: Vec<u8>,
+    /// Chosen from the CA's key, so a signature is only ever checked under
+    /// the algorithm that key is for.
+    algorithm: &'static dyn VerificationAlgorithm,
+    /// The key in the form `algorithm` reads: the SubjectPublicKeyInfo for
+    /// ECDSA and RSA, the raw public key for ML-DSA.
+    public_key: Vec<u8>,
+    /// The algorithm's name, for logs and errors.
+    name: &'static str,
 }
 
 impl std::fmt::Debug for SigningCa {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SigningCa")
-            .field("spki_len", &self.spki_bytes.len())
+            .field("algorithm", &self.name)
+            .field("public_key_len", &self.public_key.len())
             .finish()
     }
 }
@@ -89,12 +98,21 @@ impl DataPackageStore {
 
     /// Set the CA certificate (DER-encoded) used to verify package signatures.
     ///
-    /// Extracts the Subject Public Key Info from the certificate for later
-    /// verification against ECDSA P-256 or RSA-PSS signatures.
+    /// The verification algorithm is chosen from the certificate's key: ECDSA
+    /// P-256 (SHA-256), ECDSA P-384 (SHA-384), RSA (RSA-PSS, SHA-256), or
+    /// ML-DSA-44, ML-DSA-65 or ML-DSA-87.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EnrollmentError::Config`] if the certificate does not parse
+    /// or its key is of any other type.
     pub fn with_signing_ca(mut self, ca_der: &[u8]) -> Result<Self, EnrollmentError> {
-        let spki_bytes = extract_spki_from_der(ca_der)?;
-        self.signing_ca = Some(SigningCa { spki_bytes });
-        tracing::info!("package signature verification CA configured");
+        let ca = SigningCa::from_certificate(ca_der)?;
+        tracing::info!(
+            algorithm = ca.name,
+            "package signature verification CA configured"
+        );
+        self.signing_ca = Some(ca);
         Ok(self)
     }
 
@@ -143,7 +161,7 @@ impl DataPackageStore {
                     EnrollmentError::Config(format!("invalid base64 signature: {e}"))
                 })?;
 
-                verify_signature(&ca.spki_bytes, data, &sig_bytes)?;
+                ca.verify(data, &sig_bytes)?;
                 tracing::debug!(name = %name, "package signature verified");
                 Some(sig_b64.to_string())
             }
@@ -216,7 +234,7 @@ impl DataPackageStore {
             let sig_bytes = b64::decode(sig_b64).map_err(|e| {
                 EnrollmentError::Config(format!("stored signature is invalid base64: {e}"))
             })?;
-            verify_signature(&ca.spki_bytes, &data, &sig_bytes).map_err(|_| {
+            ca.verify(&data, &sig_bytes).map_err(|_| {
                 tracing::error!(hash = %hash, "download-time signature verification failed — possible tampering");
                 EnrollmentError::Config(
                     "package signature verification failed at download time".to_string(),
@@ -286,162 +304,66 @@ fn is_valid_hex_hash(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Extract the Subject Public Key Info (SPKI) DER bytes from a DER-encoded
-/// X.509 certificate.
-///
-/// Uses a minimal ASN.1 parser: walks the outermost SEQUENCE, skips the
-/// TBSCertificate header fields (version, serial, algorithm, issuer,
-/// validity), and returns the subjectPublicKeyInfo SEQUENCE.
-fn extract_spki_from_der(cert_der: &[u8]) -> Result<Vec<u8>, EnrollmentError> {
-    // Parse the certificate using x509-parser (already a dev-dep, but
-    // we only need it at setup time, and it's lightweight).
-    // The signature verifier needs the SPKI bytes on their own; a minimal
-    // ASN.1 walk extracts them. (x509-parser became a regular dependency of
-    // this crate with #1825 and could replace the walk.)
-    parse_spki_from_x509_der(cert_der)
-}
+impl SigningCa {
+    /// The verification algorithm and key for a CA certificate.
+    fn from_certificate(cert_der: &[u8]) -> Result<Self, EnrollmentError> {
+        use aws_lc_rs::signature::{
+            ECDSA_P256_SHA256_ASN1, ECDSA_P384_SHA384_ASN1, ML_DSA_44, ML_DSA_65, ML_DSA_87,
+            RSA_PSS_2048_8192_SHA256,
+        };
 
-/// Minimal ASN.1 DER parser to extract SPKI from an X.509 certificate.
-///
-/// X.509 structure (simplified):
-/// ```text
-/// SEQUENCE {                       -- Certificate
-///   SEQUENCE {                     -- TBSCertificate
-///     [0] EXPLICIT version         -- optional
-///     INTEGER serial
-///     SEQUENCE algorithm
-///     SEQUENCE issuer
-///     SEQUENCE validity
-///     SEQUENCE subject
-///     SEQUENCE subjectPublicKeyInfo  <-- we want this
-///     ...
-///   }
-///   ...
-/// }
-/// ```
-fn parse_spki_from_x509_der(cert_der: &[u8]) -> Result<Vec<u8>, EnrollmentError> {
-    let err = || EnrollmentError::Config("failed to parse SPKI from certificate DER".to_string());
-
-    let mut pos = 0;
-
-    // Outer SEQUENCE (Certificate)
-    let (_, cert_end) = read_sequence_header(cert_der, &mut pos).map_err(|_| err())?;
-
-    // TBSCertificate SEQUENCE
-    let (tbs_start, tbs_end) = read_sequence_header(cert_der, &mut pos).map_err(|_| err())?;
-    let _ = (tbs_start, tbs_end, cert_end); // use tbs context
-
-    // version [0] EXPLICIT — optional, context-tagged
-    if pos < cert_der.len() && (cert_der[pos] & 0xe0) == 0xa0 {
-        // Skip the explicit tag + length + value
-        skip_tlv(cert_der, &mut pos).map_err(|_| err())?;
+        let (_, cert) = x509_parser::parse_x509_certificate(cert_der).map_err(|e| {
+            EnrollmentError::Config(format!("failed to parse package signature CA: {e}"))
+        })?;
+        let spki = cert.public_key();
+        let key_oid = spki.algorithm.algorithm.to_id_string();
+        let curve = spki
+            .algorithm
+            .parameters
+            .as_ref()
+            .and_then(|params| params.as_oid().ok())
+            .map(|oid| oid.to_id_string());
+        // RFC 9881: ML-DSA keys carry no AlgorithmIdentifier parameters.
+        let ml_dsa = spki.algorithm.parameters.is_none();
+        let (algorithm, name, raw): (&'static dyn VerificationAlgorithm, _, _) =
+            match (key_oid.as_str(), curve.as_deref()) {
+                ("1.2.840.10045.2.1", Some("1.2.840.10045.3.1.7")) => {
+                    (&ECDSA_P256_SHA256_ASN1, "ecdsa-p256-sha256", false)
+                }
+                ("1.2.840.10045.2.1", Some("1.3.132.0.34")) => {
+                    (&ECDSA_P384_SHA384_ASN1, "ecdsa-p384-sha384", false)
+                }
+                ("1.2.840.113549.1.1.1", _) => (&RSA_PSS_2048_8192_SHA256, "rsa-pss-sha256", false),
+                ("2.16.840.1.101.3.4.3.17", _) if ml_dsa => (&ML_DSA_44, "ml-dsa-44", true),
+                ("2.16.840.1.101.3.4.3.18", _) if ml_dsa => (&ML_DSA_65, "ml-dsa-65", true),
+                ("2.16.840.1.101.3.4.3.19", _) if ml_dsa => (&ML_DSA_87, "ml-dsa-87", true),
+                _ => {
+                    return Err(EnrollmentError::Config(format!(
+                        "package signature CA key algorithm `{key_oid}`{} is not supported; use \
+                         ECDSA P-256 or P-384, RSA, or ML-DSA",
+                        curve.map(|c| format!(" (curve `{c}`)")).unwrap_or_default()
+                    )));
+                }
+            };
+        Ok(Self {
+            algorithm,
+            public_key: if raw {
+                spki.subject_public_key.data.to_vec()
+            } else {
+                spki.raw.to_vec()
+            },
+            name,
+        })
     }
 
-    // serialNumber INTEGER
-    skip_tlv(cert_der, &mut pos).map_err(|_| err())?;
-
-    // signature AlgorithmIdentifier SEQUENCE
-    skip_tlv(cert_der, &mut pos).map_err(|_| err())?;
-
-    // issuer Name SEQUENCE
-    skip_tlv(cert_der, &mut pos).map_err(|_| err())?;
-
-    // validity SEQUENCE
-    skip_tlv(cert_der, &mut pos).map_err(|_| err())?;
-
-    // subject Name SEQUENCE
-    skip_tlv(cert_der, &mut pos).map_err(|_| err())?;
-
-    // subjectPublicKeyInfo SEQUENCE — capture this entire TLV
-    let spki_start = pos;
-    skip_tlv(cert_der, &mut pos).map_err(|_| err())?;
-
-    cert_der
-        .get(spki_start..pos)
-        .map(|s| s.to_vec())
-        .ok_or_else(err)
-}
-
-/// Read a SEQUENCE tag and return (content_start, content_end).
-fn read_sequence_header(data: &[u8], pos: &mut usize) -> Result<(usize, usize), ()> {
-    if *pos >= data.len() || data[*pos] != 0x30 {
-        return Err(());
-    }
-    *pos += 1;
-    let (len, content_start) = read_der_length(data, *pos)?;
-    *pos = content_start;
-    Ok((content_start, content_start + len))
-}
-
-/// Skip one complete TLV (tag + length + value).
-fn skip_tlv(data: &[u8], pos: &mut usize) -> Result<(), ()> {
-    if *pos >= data.len() {
-        return Err(());
-    }
-    *pos += 1; // tag
-    let (len, content_start) = read_der_length(data, *pos)?;
-    *pos = content_start + len;
-    if *pos > data.len() {
-        return Err(());
-    }
-    Ok(())
-}
-
-/// Read a DER length field. Returns (length_value, offset_after_length).
-///
-/// Uses checked arithmetic to prevent integer overflow on malformed input.
-fn read_der_length(data: &[u8], pos: usize) -> Result<(usize, usize), ()> {
-    if pos >= data.len() {
-        return Err(());
-    }
-    let first = data[pos];
-    if first < 0x80 {
-        return Ok((first as usize, pos + 1));
-    }
-    let num_bytes = (first & 0x7f) as usize;
-    if num_bytes == 0 || num_bytes > 4 {
-        return Err(());
-    }
-    let after_length = pos.checked_add(1 + num_bytes).ok_or(())?;
-    if after_length > data.len() {
-        return Err(());
-    }
-    let mut len: usize = 0;
-    for i in 0..num_bytes {
-        len = len.checked_shl(8).ok_or(())? | (data[pos + 1 + i] as usize);
-    }
-    Ok((len, after_length))
-}
-
-/// Verify a detached signature over `data` using the SPKI from the signing CA.
-///
-/// Accepts ECDSA P-256 with SHA-256, ECDSA P-384 with SHA-384, and RSA-PSS
-/// with SHA-256. A key of the wrong type or curve simply fails to verify, so
-/// trying each in turn cannot accept a signature under the wrong algorithm.
-fn verify_signature(
-    spki_bytes: &[u8],
-    data: &[u8],
-    signature: &[u8],
-) -> Result<(), EnrollmentError> {
-    use aws_lc_rs::signature::{self, VerificationAlgorithm};
-
-    const ALGORITHMS: [&dyn VerificationAlgorithm; 3] = [
-        &signature::ECDSA_P256_SHA256_ASN1,
-        &signature::ECDSA_P384_SHA384_ASN1,
-        &signature::RSA_PSS_2048_8192_SHA256,
-    ];
-
-    if ALGORITHMS.iter().any(|alg| {
-        signature::UnparsedPublicKey::new(*alg, spki_bytes)
+    /// Verify a detached signature over `data`.
+    fn verify(&self, data: &[u8], signature: &[u8]) -> Result<(), EnrollmentError> {
+        aws_lc_rs::signature::UnparsedPublicKey::new(self.algorithm, &self.public_key)
             .verify(data, signature)
-            .is_ok()
-    }) {
-        return Ok(());
+            .map_err(|_| {
+                EnrollmentError::Config(format!("signature verification failed ({})", self.name))
+            })
     }
-
-    Err(EnrollmentError::Config(
-        "signature verification failed: no supported algorithm matched".to_string(),
-    ))
 }
 
 /// Extract a multipart boundary from the Content-Type header.
@@ -586,7 +508,7 @@ mod tests {
 
     use super::*;
 
-    /// Generate an ECDSA P-256 key pair, return (SPKI DER bytes, key pair) for testing.
+    /// Generate an ECDSA P-256 key pair, return (public key, key pair) for testing.
     fn test_ecdsa_keypair() -> (Vec<u8>, aws_lc_rs::signature::EcdsaKeyPair) {
         use aws_lc_rs::signature::{self, EcdsaKeyPair, KeyPair};
 
@@ -598,6 +520,15 @@ mod tests {
                 .expect("parse pkcs8");
         let spki = key_pair.public_key().as_ref().to_vec();
         (spki, key_pair)
+    }
+
+    /// A P-256 signing CA over a raw public key, without a certificate.
+    fn p256_signing_ca(public_key: Vec<u8>) -> SigningCa {
+        SigningCa {
+            algorithm: &aws_lc_rs::signature::ECDSA_P256_SHA256_ASN1,
+            public_key,
+            name: "ecdsa-p256-sha256",
+        }
     }
 
     /// Sign data with the test key pair and return base64.
@@ -879,7 +810,7 @@ mod tests {
             .expect("test");
         // Manually set the signing CA with raw SPKI bytes (no X.509 wrapper in tests)
         let store = DataPackageStore {
-            signing_ca: Some(SigningCa { spki_bytes: spki }),
+            signing_ca: Some(p256_signing_ca(spki)),
             ..store
         };
 
@@ -939,7 +870,7 @@ mod tests {
             .await
             .expect("test");
         let store = DataPackageStore {
-            signing_ca: Some(SigningCa { spki_bytes: spki }),
+            signing_ca: Some(p256_signing_ca(spki)),
             ..store
         };
 
@@ -1002,7 +933,7 @@ mod tests {
             .await
             .expect("test");
         let store = DataPackageStore {
-            signing_ca: Some(SigningCa { spki_bytes: spki }),
+            signing_ca: Some(p256_signing_ca(spki)),
             ..store
         };
 
@@ -1025,11 +956,13 @@ mod tests {
         let rng = aws_lc_rs::rand::SystemRandom::new();
         let sig = key_pair.sign(&rng, data).expect("sign");
 
+        let ca = p256_signing_ca(spki);
         // Should succeed
-        verify_signature(&spki, data, sig.as_ref()).expect("verification should succeed");
+        ca.verify(data, sig.as_ref())
+            .expect("verification should succeed");
 
         // Tampered data should fail
-        let result = verify_signature(&spki, b"tampered data", sig.as_ref());
+        let result = ca.verify(b"tampered data", sig.as_ref());
         assert!(result.is_err());
     }
 
@@ -1099,37 +1032,87 @@ mod tests {
         assert!(!store.strict_signatures());
     }
 
+    /// The algorithm comes from the CA's key; a key of any other type is
+    /// refused when the CA is configured, not at every upload.
     #[test]
-    fn test_extract_spki_from_real_x509() {
-        // Generate a real X.509 certificate using TestCa
-        use rustls_pki_types::pem::PemObject;
-        let ca = rustgate_test_utils::certs::TestCa::new("test-spki-ca");
-        let ca_cert_der = rustls_pki_types::CertificateDer::from_pem_slice(ca.cert_pem.as_bytes())
-            .expect("parse CA PEM");
-
-        // extract_spki_from_der should succeed on a real certificate
-        let spki = extract_spki_from_der(&ca_cert_der)
-            .expect("SPKI extraction should succeed on a real X.509 certificate");
-
-        // SPKI should be non-empty and start with a SEQUENCE tag (0x30)
-        assert!(!spki.is_empty(), "SPKI bytes should not be empty");
-        assert_eq!(spki[0], 0x30, "SPKI should start with SEQUENCE tag (0x30)");
+    fn signing_ca_algorithm_follows_its_key() {
+        let ca_cert = |alg: &'static rcgen::SignatureAlgorithm| {
+            let key = rcgen::KeyPair::generate_for(alg).expect("keygen");
+            let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
+            params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+            params.self_signed(&key).expect("self-sign").der().to_vec()
+        };
+        for (alg, name) in [
+            (&rcgen::PKCS_ECDSA_P256_SHA256, "ecdsa-p256-sha256"),
+            (&rcgen::PKCS_ECDSA_P384_SHA384, "ecdsa-p384-sha384"),
+            (&rcgen::PKCS_ML_DSA_44, "ml-dsa-44"),
+            (&rcgen::PKCS_ML_DSA_65, "ml-dsa-65"),
+            (&rcgen::PKCS_ML_DSA_87, "ml-dsa-87"),
+        ] {
+            let ca = SigningCa::from_certificate(&ca_cert(alg)).expect("supported CA key");
+            assert_eq!(ca.name, name);
+        }
+        let err = SigningCa::from_certificate(&ca_cert(&rcgen::PKCS_ED25519))
+            .expect_err("an Ed25519 CA key is not supported");
+        assert!(err.to_string().contains("1.3.101.112"), "{err}");
     }
 
-    #[test]
-    fn test_read_der_length_overflow() {
-        // Craft a length field that would overflow: 0x84 means 4 bytes follow,
-        // with values that overflow usize on 32-bit or trigger checked_shl
-        let data = [0x30, 0x84, 0xff, 0xff, 0xff, 0xff];
-        let result = read_der_length(&data, 1);
-        // On 64-bit this parses to a huge length that will fail bounds checks
-        // downstream, but the arithmetic itself should not panic
-        if let Ok((len, _)) = result {
-            // The length 0xffffffff = 4294967295 should be valid arithmetic
-            // but would fail bounds checks when used
-            assert!(len > 0);
+    /// A package signed by an ML-DSA CA's key verifies, and a tampered
+    /// package or a signature from another key does not, on upload and on
+    /// download.
+    #[tokio::test]
+    async fn ml_dsa_signing_ca_verifies_packages() {
+        use aws_lc_rs::signature::{ML_DSA_65_SIGNING, ML_DSA_87_SIGNING, PqdsaKeyPair};
+
+        for (rcgen_alg, signing_alg) in [
+            (&rcgen::PKCS_ML_DSA_87, &ML_DSA_87_SIGNING),
+            (&rcgen::PKCS_ML_DSA_65, &ML_DSA_65_SIGNING),
+        ] {
+            let ca_key = rcgen::KeyPair::generate_for(rcgen_alg).expect("keygen");
+            let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).expect("params");
+            params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+            let ca_cert = params.self_signed(&ca_key).expect("self-sign");
+            let dir = tempfile::tempdir().expect("tempdir");
+            let store = DataPackageStore::new(dir.path().to_path_buf())
+                .await
+                .expect("store")
+                .with_strict_signatures(true)
+                .with_signing_ca(ca_cert.der())
+                .expect("ML-DSA signing CA");
+
+            let sign = |key: &PqdsaKeyPair, data: &[u8]| {
+                let mut sig = vec![0u8; signing_alg.signature_len()];
+                let len = key.sign(data, &mut sig).expect("sign");
+                sig.truncate(len);
+                b64::encode(&sig)
+            };
+            let signer =
+                PqdsaKeyPair::from_pkcs8(signing_alg, &ca_key.serialize_der()).expect("CA key");
+            let other = PqdsaKeyPair::generate(signing_alg).expect("other key");
+            let data = b"PK\x03\x04ml-dsa signed package";
+            let sig = sign(&signer, data);
+
+            let meta = store
+                .upload_with_signature(data, "signed.zip", "uid-1", Some(&sig))
+                .await
+                .unwrap_or_else(|e| panic!("{rcgen_alg:?}: valid signature rejected: {e}"));
+            let (_, downloaded) = store.download(&meta.hash).await.expect("download");
+            assert_eq!(downloaded, data);
+            assert!(
+                store
+                    .upload_with_signature(b"tampered", "bad.zip", "uid-1", Some(&sig))
+                    .await
+                    .is_err(),
+                "{rcgen_alg:?}: a tampered package must be rejected"
+            );
+            assert!(
+                store
+                    .upload_with_signature(data, "other.zip", "uid-1", Some(&sign(&other, data)))
+                    .await
+                    .is_err(),
+                "{rcgen_alg:?}: a signature from another key must be rejected"
+            );
         }
-        // On 32-bit this would be Err due to checked_shl overflow — both are fine
     }
 
     #[tokio::test]
@@ -1140,9 +1123,7 @@ mod tests {
             .await
             .expect("test");
         let store = DataPackageStore {
-            signing_ca: Some(SigningCa {
-                spki_bytes: spki.clone(),
-            }),
+            signing_ca: Some(p256_signing_ca(spki.clone())),
             ..store
         };
 

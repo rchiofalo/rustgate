@@ -493,11 +493,11 @@ impl CryptoPolicy {
         Ok(())
     }
 
-    /// Check a CA this process issues certificates from: its key must be of an
-    /// allowed family, or the certificates it signs carry signatures the
-    /// profile refuses. Unlike [`Self::check_own_chain`], the CA's own
-    /// signature is not checked: the CA is a trust anchor, so a handshake
-    /// never verifies it.
+    /// Check a CA whose key signs what this process accepts (certificates it
+    /// issues, data packages it verifies): its key must be of an allowed
+    /// family, or those signatures use an algorithm the profile refuses.
+    /// Unlike [`Self::check_own_chain`], the CA's own signature is not
+    /// checked: the CA is a trust anchor, so nothing verifies it.
     ///
     /// # Errors
     ///

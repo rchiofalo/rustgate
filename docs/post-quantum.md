@@ -51,12 +51,14 @@ refused and the current certificate keeps serving. The trusted CA bundle
 (`--ca`) must contain at least one certificate with an allowed key. The
 enrollment CAs must have allowed keys, and the enrollment server refuses a
 CSR whose certificate the profile would not accept from a client, such as a
-P-256 key under `--signature-algorithms ml-dsa-87,ecdsa-p384`.
+P-256 key under `--signature-algorithms ml-dsa-87,ecdsa-p384`. The
+data-package signature CA (`--package-signature-ca`) must have an allowed
+key too.
 
 Under `pq-only` and `cnsa2`, the server also refuses to start with a
 component that would still use classical cryptography outside TLS (a
-classical enrollment CA, `--ca-key`: use `--mldsa-ca-key` alone;
-`--package-signature-ca` until #1835; and OCSP), or with an outbound
+classical enrollment CA, `--ca-key`: use `--mldsa-ca-key` alone; and OCSP),
+or with an outbound
 destination configured without TLS: a NATS
 bridge without `--nats-tls-required` or `tls://`, `--federation-ha-nats-url`
 without `tls://`, and an `--otel-endpoint`, Consul address or etcd endpoint
@@ -144,6 +146,20 @@ rustgate --ca ca.pem --enrollment-bind 0.0.0.0:8446 \
 Clients enroll as before, with an ML-DSA-87 key in the CSR, for example
 `openssl req -new -newkey ml-dsa-87 -noenc -keyout client.key -out client.csr -subj "/CN=client"`
 (rustgate sets the CN from the enrollment username).
+
+**Data-package signatures (#1835):** packages uploaded with a detached
+signature are verified with the key of the `--package-signature-ca`
+certificate, under the one algorithm that key calls for: ECDSA P-256 with
+SHA-256, ECDSA P-384 with SHA-384, RSA-PSS with SHA-256, or pure ML-DSA-44,
+ML-DSA-65 or ML-DSA-87 (FIPS 204, empty context) over the package bytes. A CA
+with any other key refuses to start. With OpenSSL 3.5, sign a package and
+send the base64 signature in the `X-Package-Signature` header:
+
+```bash
+openssl pkeyutl -sign -rawin -inkey package-ca.key -in package.zip -out package.sig
+curl -u user:pass -H "X-Package-Signature: $(base64 < package.sig | tr -d '\n')" \
+  --data-binary @package.zip https://rustgate:8446/Marti/sync/upload
+```
 
 **Verification (#501):** on in every build. A chain is only verified with
 ML-DSA when its issuer key is ML-DSA, which means a trust anchor the operator
