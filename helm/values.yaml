@@ -51,8 +51,10 @@ nats:
 enrollment:
   enabled: false
   bind: "0.0.0.0:8446"
-  # Required when enrollment is enabled:
-  caKey: ""           # Path to CA private key PEM (RUSTGATE_CA_KEY)
+  # Required when enrollment is enabled, one or both. pq-only and cnsa2
+  # crypto profiles allow mldsaCaKey alone.
+  caKey: ""           # Path to classical CA private key PEM (RUSTGATE_CA_KEY)
+  mldsaCaKey: ""      # Path to ML-DSA-87 CA private key PEM (RUSTGATE_MLDSA_CA_KEY); its certificate must be in the CA bundle
   # WARNING: Avoid storing credentials as plaintext in values files. Use
   # existingSecret or externalSecrets instead. Plaintext values are stored in
   # Helm release metadata and may appear in logs, version control, or CI output.

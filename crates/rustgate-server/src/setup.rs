@@ -1381,10 +1381,19 @@ pub(crate) async fn start_enrollment(
     // A CA the crypto profile rules out would issue certificates the server
     // refuses, so hold the enrollment CAs to it like the server's own chain.
     if let Some(policy) = rustgate_tls::policy::active() {
-        for ca in signer.ca_certs_der() {
+        // `ca_certs_der` lists the classical CA first.
+        let flags = [
+            ca_key_pem.is_some().then_some("--ca-key"),
+            mldsa_ca_key_pem.is_some().then_some("--mldsa-ca-key"),
+        ];
+        for (ca, flag) in signer
+            .ca_certs_der()
+            .into_iter()
+            .zip(flags.into_iter().flatten())
+        {
             policy
                 .check_own_chain(
-                    "the enrollment CA certificate",
+                    &format!("the enrollment CA certificate ({flag})"),
                     &[rustls_pki_types::CertificateDer::from(ca)],
                 )
                 .map_err(|e| anyhow::anyhow!(e))?;

@@ -364,6 +364,7 @@ enrollment:
   enabled: false
   bind: "0.0.0.0:8446"
   caKey: ""
+  mldsaCaKey: ""          # ML-DSA-87 CA key; its certificate must be in the CA bundle
   user: ""
   password: ""
   caOrganization: ""

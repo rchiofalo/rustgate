@@ -48,9 +48,10 @@ startup and on every rotation, file-based or SPIFFE) and the client
 certificates it presents to the NATS bridge, the SIEM collector and HTTP
 egress targets. A rotation to a certificate the profile rules out is
 refused and the current certificate keeps serving. The trusted CA bundle
-(`--ca`) must contain at least one certificate with an allowed key, and the
-enrollment CAs must have allowed keys, so they only issue certificates the
-server accepts.
+(`--ca`) must contain at least one certificate with an allowed key. The
+enrollment CAs must have allowed keys, and the enrollment server refuses a
+CSR whose certificate the profile would not accept from a client, such as a
+P-256 key under `--signature-algorithms ml-dsa-87,ecdsa-p384`.
 
 Under `pq-only` and `cnsa2`, the server also refuses to start with a
 component that would still use classical cryptography outside TLS (a
@@ -137,7 +138,8 @@ rustgate --ca ca.pem --enrollment-bind 0.0.0.0:8446 \
 ```
 
 Clients enroll as before, with an ML-DSA-87 key in the CSR, for example
-`openssl req -new -newkey ml-dsa-87 -keyout client.key -out client.csr`.
+`openssl req -new -newkey ml-dsa-87 -noenc -keyout client.key -out client.csr -subj "/CN=client"`
+(rustgate sets the CN from the enrollment username).
 
 **Verification (#501):** on in every build. A chain is only verified with
 ML-DSA when its issuer key is ML-DSA, which means a trust anchor the operator

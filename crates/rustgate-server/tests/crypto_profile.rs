@@ -484,8 +484,74 @@ fn narrowed_profile_refuses_a_classical_enrollment_ca() {
         ],
     );
     assert!(
-        out.contains("the enrollment CA certificate has a ecdsa-p384 key"),
+        out.contains("the enrollment CA certificate (--ca-key) has a ecdsa-p384 key"),
         "expected a refusal naming the enrollment CA; got:\n{out}"
+    );
+}
+
+/// Under a profile narrowed to ML-DSA-87 and ECDSA P-384, a P-384 enrollment
+/// CA issues a certificate for a P-384 key but refuses a P-256 key: the
+/// server would not accept that certificate from a client.
+#[cfg(feature = "enrollment")]
+#[tokio::test]
+async fn narrowed_profile_issues_only_certificates_it_accepts() {
+    let mut mldsa = pki(&rcgen::PKCS_ML_DSA_87, "unused");
+    let classical = pki(&rcgen::PKCS_ECDSA_P384_SHA384, "unused");
+    mldsa.ca = format!("{}{}", mldsa.ca, classical.ca);
+    let dir = tempfile::tempdir().unwrap();
+    let ca_key = write_file(dir.path(), "ca.key", &classical.ca_key);
+    let port = free_port();
+    let enroll_port = free_port();
+    let enroll_bind = format!("127.0.0.1:{enroll_port}");
+    let (child, log) = spawn(
+        dir.path(),
+        &mldsa,
+        port,
+        &[
+            "--signature-algorithms",
+            "ml-dsa-87,ecdsa-p384",
+            "--enrollment-bind",
+            &enroll_bind,
+            "--ca-key",
+            ca_key.to_str().unwrap(),
+            "--enrollment-user",
+            "pq-device",
+            "--enrollment-password",
+            "enrollment-test-password",
+        ],
+    );
+    let _server = Server(child);
+    wait_for_listener(enroll_port, &log).await;
+
+    for (alg, issued) in [
+        (&rcgen::PKCS_ECDSA_P384_SHA384, true),
+        (&rcgen::PKCS_ECDSA_P256_SHA256, false),
+    ] {
+        let key = KeyPair::generate_for(alg).unwrap();
+        let csr = CertificateParams::default()
+            .serialize_request(&key)
+            .unwrap()
+            .pem()
+            .unwrap();
+        let (status, _) = https(
+            enroll_port,
+            &mldsa.ca,
+            "POST",
+            "/Marti/api/tls/signClient/v2?clientUid=pq-device",
+            &csr,
+        )
+        .await;
+        assert_eq!(status.contains("200"), issued, "{status}");
+    }
+    assert!(
+        log_shows(
+            &log,
+            "the requested certificate has a ecdsa-p256 key",
+            Duration::from_secs(5)
+        )
+        .await,
+        "the refusal must name the key; log:\n{}",
+        read(&log)
     );
 }
 

@@ -477,27 +477,29 @@ impl RevocationStore {
             .fetch_add(1, Ordering::Relaxed)
             .wrapping_add(1);
 
+        // One snapshot for both CRLs, so a concurrent revocation cannot land
+        // in one and not the other under the same `crlNumber`.
+        let entries = self.entries.read().await;
         let mut pem = String::new();
         if let Some(signer) = &self.issuer {
-            pem.push_str(&self.generate_crl_classical(signer, serial).await?);
+            pem.push_str(&self.generate_crl_classical(signer, serial, &entries)?);
             if !pem.ends_with('\n') {
                 pem.push('\n');
             }
         }
         if let Some(mldsa_ca) = &self.mldsa_ca {
-            pem.push_str(&self.generate_crl_mldsa(mldsa_ca, serial).await?);
+            pem.push_str(&self.generate_crl_mldsa(mldsa_ca, serial, &entries)?);
         }
         Ok(pem)
     }
 
     /// Generate a CRL PEM signed by the classical CA.
-    async fn generate_crl_classical(
+    fn generate_crl_classical(
         &self,
         signer: &ClassicalCrlSigner,
         serial: u64,
+        entries: &HashMap<String, RevokedEntry>,
     ) -> Result<String, EnrollmentError> {
-        let entries = self.entries.read().await;
-
         let mut revoked_certs = Vec::new();
         for entry in entries.values() {
             let serial_bytes = hex_to_bytes(&entry.serial).map_err(|e| {
@@ -513,7 +515,6 @@ impl RevocationStore {
                 invalidity_date: None,
             });
         }
-        drop(entries);
 
         let revoked_certs_count = revoked_certs.len();
         let now = OffsetDateTime::now_utc();
@@ -546,13 +547,12 @@ impl RevocationStore {
     }
 
     /// Generate an ML-DSA-87-signed CRL PEM (RFC 9881, #502).
-    async fn generate_crl_mldsa(
+    fn generate_crl_mldsa(
         &self,
         mldsa_ca: &MlDsaCa,
         serial: u64,
+        entries: &HashMap<String, RevokedEntry>,
     ) -> Result<String, EnrollmentError> {
-        let entries = self.entries.read().await;
-
         let mut revoked = Vec::with_capacity(entries.len());
         for entry in entries.values() {
             let serial_bytes = hex_to_bytes(&entry.serial).map_err(|e| {
@@ -565,7 +565,6 @@ impl RevocationStore {
             });
         }
         let revoked_count = revoked.len();
-        drop(entries);
 
         let now = std::time::SystemTime::now();
         let next_update =

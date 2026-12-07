@@ -346,7 +346,8 @@ fn handle_tls_config(state: &MartiCompatState) -> Response<Full<Bytes>> {
     // in force, so a `pq-only` server does not advertise TLS 1.2.
     let (accepted_ciphers, protocol_versions) = advertised_tls();
     // The field holds one certificate. With both a classical and an ML-DSA
-    // CA configured it is the classical one, which TAK clients can use.
+    // CA configured it is the classical one, which classical-only clients
+    // can use.
     let (ca_b64, organization) = match state.signer.as_ref() {
         Some(signer) => (
             signer

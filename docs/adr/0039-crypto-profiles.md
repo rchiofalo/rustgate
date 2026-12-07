@@ -55,8 +55,9 @@ operator's choices (`--kx-groups`, `--tls-min-version`, `--cipher-suites`,
    in the chain: the server certificate at startup and on every rotation
    (file or SPIFFE; a refused rotation keeps the current certificate), and
    the client certificates for the NATS bridge, SIEM forwarding and HTTP
-   egress. The trusted CA bundle must hold at least one allowed key, and
-   the enrollment CAs must have allowed keys (#1833).
+   egress. The trusted CA bundle must hold at least one allowed key. The
+   enrollment CAs must have allowed keys, and each certificate they issue
+   must be one the profile accepts from a client (#1833).
 4. **Nothing uncovered under a strict profile.** Under `pq-only` and
    `cnsa2`, components that do cryptography outside the provider with
    classical algorithms refuse to start: a classical enrollment CA

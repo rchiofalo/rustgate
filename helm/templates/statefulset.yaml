@@ -132,6 +132,10 @@ spec:
             - name: RUSTGATE_CA_KEY
               value: {{ .Values.enrollment.caKey | quote }}
             {{- end }}
+            {{- if .Values.enrollment.mldsaCaKey }}
+            - name: RUSTGATE_MLDSA_CA_KEY
+              value: {{ .Values.enrollment.mldsaCaKey | quote }}
+            {{- end }}
             {{- if and .Values.externalSecrets.enabled .Values.externalSecrets.enrollment.enabled }}
             - name: RUSTGATE_ENROLLMENT_USER
               valueFrom:
