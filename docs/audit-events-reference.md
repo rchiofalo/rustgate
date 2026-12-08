@@ -1,7 +1,7 @@
 # Audit Events Reference
 
 This is the canonical catalogue of every audit event rustgate emits.
-**87 event types across 32 domains**, all registered in
+**106 event types across 33 domains**, all registered in
 `crates/rustgate-core/src/audit.rs` and emitted via the `audit!` macro
 to the `audit` tracing target at `INFO` level.
 
@@ -66,36 +66,37 @@ For trace spans, see [observability.md](observability.md).
 
 1. [`client` — TLS client lifecycle](#client--tls-client-lifecycle) (7)
 2. [`tls` — handshake failures](#tls--handshake-failures) (1)
-3. [`cert` — server certificate rotation](#cert--server-certificate-rotation) (2)
-4. [`crl` — CRL reload outcomes](#crl--crl-reload-outcomes) (5)
-5. [`enrollment` — CSR signing / EST](#enrollment--csr-signing--est) (5)
-6. [`federation` — peer connectivity](#federation--peer-connectivity) (12)
-7. [`authz` — policy enforcement & reload](#authz--policy-enforcement--reload) (7)
-8. [`egress` — outbound obligation actuation](#egress--outbound-obligation-actuation) (1)
-9. [`classification` — CAPCO marking checks](#classification--capco-marking-checks) (2)
-10. [`message` — chain-of-custody delivery & drop](#message--chain-of-custody-delivery--drop) (2)
-11. [`mesh` — multi-hop routing](#mesh--multi-hop-routing) (7)
-12. [`http` — egress publishers & DLQ](#http--egress-publishers--dlq) (8)
-13. [`mqtt` — MQTT broker events](#mqtt--mqtt-broker-events) (1)
-14. [`nats` — NATS bridge](#nats--nats-bridge) (1)
-15. [`udp_multicast` — UDP multicast bridge](#udp_multicast--udp-multicast-bridge) (2)
-16. [`mavlink` — MAVLink framing](#mavlink--mavlink-framing) (6)
-17. [`guard` — cross-domain boundary](#guard--cross-domain-boundary) (3)
-18. [`store_forward` — offline queue](#store_forward--offline-queue) (4)
-19. [`position_replay` — replay rate limits](#position_replay--replay-rate-limits) (1)
-20. [`security` & `quota` — rate limits & tenant throughput](#security--quota--rate-limits--tenant-throughput) (3)
-21. [`tenant` — label-cardinality protection](#tenant--label-cardinality-protection) (1)
-22. [`jwks` — JWKS rotation](#jwks--jwks-rotation) (4)
-23. [`jwt` — token verification](#jwt--token-verification) (1)
-24. [`spiffe` — SPIFFE X.509-SVID refresh](#spiffe--spiffe-x509-svid-refresh) (2)
-25. [`hw_identity` — hardware identity backends](#hw_identity--hardware-identity-backends) (3)
-26. [`verifier` — TLS verifier rebuild](#verifier--tls-verifier-rebuild) (1)
-27. [`archive` — encrypted archive key rotation](#archive--encrypted-archive-key-rotation) (2)
-28. [`audit` — hash-chain integrity](#audit--hash-chain-integrity) (3)
-29. [`admin` & `mgmt` — operator control plane](#admin--mgmt--operator-control-plane) (2)
-30. [`server` — process lifecycle](#server--process-lifecycle) (1)
-31. [`air_gap` — air-gap mode rejections](#air_gap--air-gap-mode-rejections) (1)
-32. [`siem` — SIEM forwarder](#siem--siem-forwarder) (2)
+3. [`crypto` — crypto policy](#crypto--crypto-policy) (1)
+4. [`cert` — server certificate rotation](#cert--server-certificate-rotation) (2)
+5. [`crl` — CRL reload outcomes](#crl--crl-reload-outcomes) (5)
+6. [`enrollment` — CSR signing / EST](#enrollment--csr-signing--est) (5)
+7. [`federation` — peer connectivity](#federation--peer-connectivity) (12)
+8. [`authz` — policy enforcement & reload](#authz--policy-enforcement--reload) (7)
+9. [`egress` — outbound obligation actuation](#egress--outbound-obligation-actuation) (1)
+10. [`classification` — CAPCO marking checks](#classification--capco-marking-checks) (2)
+11. [`message` — chain-of-custody delivery & drop](#message--chain-of-custody-delivery--drop) (2)
+12. [`mesh` — multi-hop routing](#mesh--multi-hop-routing) (7)
+13. [`http` — egress publishers & DLQ](#http--egress-publishers--dlq) (8)
+14. [`mqtt` — MQTT broker events](#mqtt--mqtt-broker-events) (1)
+15. [`nats` — NATS bridge](#nats--nats-bridge) (1)
+16. [`udp_multicast` — UDP multicast bridge](#udp_multicast--udp-multicast-bridge) (2)
+17. [`mavlink` — MAVLink framing](#mavlink--mavlink-framing) (7)
+18. [`guard` — cross-domain boundary](#guard--cross-domain-boundary) (3)
+19. [`store_forward` — offline queue](#store_forward--offline-queue) (4)
+20. [`position_replay` — replay rate limits](#position_replay--replay-rate-limits) (1)
+21. [`security` & `quota` — rate limits & tenant throughput](#security--quota--rate-limits--tenant-throughput) (3)
+22. [`tenant` — label-cardinality protection](#tenant--label-cardinality-protection) (1)
+23. [`jwks` — JWKS rotation](#jwks--jwks-rotation) (4)
+24. [`jwt` — token verification](#jwt--token-verification) (1)
+25. [`spiffe` — SPIFFE X.509-SVID refresh](#spiffe--spiffe-x509-svid-refresh) (2)
+26. [`hw_identity` — hardware identity backends](#hw_identity--hardware-identity-backends) (3)
+27. [`verifier` — TLS verifier rebuild](#verifier--tls-verifier-rebuild) (1)
+28. [`archive` — encrypted archive key rotation](#archive--encrypted-archive-key-rotation) (2)
+29. [`audit` — hash-chain integrity](#audit--hash-chain-integrity) (3)
+30. [`admin` & `mgmt` — operator control plane](#admin--mgmt--operator-control-plane) (2)
+31. [`server` — process lifecycle](#server--process-lifecycle) (1)
+32. [`air_gap` — air-gap mode rejections](#air_gap--air-gap-mode-rejections) (1)
+33. [`siem` — SIEM forwarder](#siem--siem-forwarder) (2)
 
 ---
 
@@ -323,6 +324,7 @@ identity, autopilot, frame metadata).
 | `mavlink.signature_rejected` | `peer`, `reason`, `action="mavlink_verify"`, `result="rejected"` | MAVLink v2 frame whose signature failed verification (wrong key, unknown link, malformed, or unsigned where signing is required). |
 | `mavlink.replay_rejected` | `peer`, `link_id`, `timestamp`, `last_accepted`, `reason="replayed_timestamp"`, `action="mavlink_verify"`, `result="rejected"` | Signed frame whose timestamp did not advance past the last accepted one for its `(system_id, component_id, link_id)` stream (replay defence). |
 | `mavlink.v1_admitted` | `cn`, `peer`, `action="mavlink_ingress"`, `result="degraded"` | Unsigned MAVLink v1 frame admitted under the shared fallback CN. Only reachable with `--mavlink-allow-v1`; records the degraded identity posture. |
+| `mavlink.credential_dropped` | `cn`, `peer`, `msg_id`, `msg_name`, `action="mavlink_ingress"`, `result="dropped"` | Frame dropped because its message type carries a credential in plain text (`CHANGE_OPERATOR_CONTROL`, `AUTH_KEY`, `SETUP_SIGNING`). Emitted after signature verification for v2 (so `cn` is the sending link's identity) and before admission for v1. `WIFI_CONFIG_AP`, `CELLULAR_CONFIG` and `AIRLINK_AUTH` are on the same list but are rejected earlier by the decoder today, so they produce no event. After a `SETUP_SIGNING` event, rotate the link's signing key: it crossed the wire in clear text. |
 | `mavlink.v1_rejected` | `peer`, `reason="v1_not_allowed"`, `action="frame_decode"`, `result="rejected"` | MAVLink v1 frame rejected because v1 is not allowed. Distinguishes a legacy-protocol sender from an unsigned v2 one (`mavlink.unsigned_rejected`). |
 | `mavlink.heartbeat_received` | `system_id`, `component_id`, `autopilot`, `vehicle_type`, `action`, `result` | MAVLink HEARTBEAT decoded — useful for vehicle inventory. |
 
