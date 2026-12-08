@@ -645,7 +645,9 @@ pub(crate) struct EnrollmentArgs {
     #[arg(long, env = "RUSTGATE_PACKAGE_SIGNATURE_PREVIOUS_CA")]
     pub(crate) package_signature_previous_ca: Option<String>,
 
-    /// Reject unsigned data package uploads. Requires --package-signature-ca.
+    /// Reject unsigned data package uploads, and do not serve or list a
+    /// stored package that has no signature, including one uploaded before
+    /// this was set. Requires --package-signature-ca.
     #[arg(
         long,
         default_value_t = false,
