@@ -102,8 +102,23 @@ file under their kebab-case names.
 
 Ingested frames become `RoutableMessage`s with `source_protocol =
 "mavlink"` and `MessageType::Mavlink`, routed to the per-listener
-destination (a group, or broadcast). Authorization obligations actuate on
-the binary wire form:
+destination (a group, or broadcast).
+
+A frame whose message ID the decoder does not know is skipped, and the
+rest of the stream or datagram is still read. Any other framing error
+(an unsigned v2 frame on a signing listener, v1 when it is not allowed,
+a malformed header) closes the TCP connection or ends the UDP datagram.
+
+Messages that carry a credential in plain text are never routed, even
+when their signature verifies: `CHANGE_OPERATOR_CONTROL` (passkey),
+`AUTH_KEY`, `SETUP_SIGNING` (the v2 signing key), `WIFI_CONFIG_AP`
+(SSID and password), `CELLULAR_CONFIG` (SIM PIN, PUK and APN) and
+`AIRLINK_AUTH` (login and password). Each is dropped with a
+`mavlink.credential_dropped` audit event. rustgate does not need them:
+its link keys come from the manifest, and it never sends MAVLink to a
+vehicle.
+
+Authorization obligations actuate on the binary wire form:
 
 - **`MaskPoint`** zeroes the `lat` / `lon` / `alt` of a
   `GLOBAL_POSITION_INT` frame and recomputes its CRC.

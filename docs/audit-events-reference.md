@@ -1,7 +1,7 @@
 # Audit Events Reference
 
 This is the canonical catalogue of every audit event rustgate emits.
-**87 event types across 32 domains**, all registered in
+**103 event types across 33 domains**, all registered in
 `crates/rustgate-core/src/audit.rs` and emitted via the `audit!` macro
 to the `audit` tracing target at `INFO` level.
 
@@ -79,7 +79,7 @@ For trace spans, see [observability.md](observability.md).
 13. [`mqtt` — MQTT broker events](#mqtt--mqtt-broker-events) (1)
 14. [`nats` — NATS bridge](#nats--nats-bridge) (1)
 15. [`udp_multicast` — UDP multicast bridge](#udp_multicast--udp-multicast-bridge) (2)
-16. [`mavlink` — MAVLink framing](#mavlink--mavlink-framing) (6)
+16. [`mavlink` — MAVLink framing](#mavlink--mavlink-framing) (7)
 17. [`guard` — cross-domain boundary](#guard--cross-domain-boundary) (3)
 18. [`store_forward` — offline queue](#store_forward--offline-queue) (4)
 19. [`position_replay` — replay rate limits](#position_replay--replay-rate-limits) (1)
@@ -323,6 +323,7 @@ identity, autopilot, frame metadata).
 | `mavlink.signature_rejected` | `peer`, `reason`, `action="mavlink_verify"`, `result="rejected"` | MAVLink v2 frame whose signature failed verification (wrong key, unknown link, malformed, or unsigned where signing is required). |
 | `mavlink.replay_rejected` | `peer`, `link_id`, `timestamp`, `last_accepted`, `reason="replayed_timestamp"`, `action="mavlink_verify"`, `result="rejected"` | Signed frame whose timestamp did not advance past the last accepted one for its `(system_id, component_id, link_id)` stream (replay defence). |
 | `mavlink.v1_admitted` | `cn`, `peer`, `action="mavlink_ingress"`, `result="degraded"` | Unsigned MAVLink v1 frame admitted under the shared fallback CN. Only reachable with `--mavlink-allow-v1`; records the degraded identity posture. |
+| `mavlink.credential_dropped` | `cn`, `peer`, `msg_id`, `message`, `action="mavlink_ingress"`, `result="dropped"` | Frame dropped because its message type carries a credential in plain text (`CHANGE_OPERATOR_CONTROL`, `AUTH_KEY`, `SETUP_SIGNING`, `WIFI_CONFIG_AP`, `CELLULAR_CONFIG`, `AIRLINK_AUTH`). Emitted after signature verification, so `cn` is the sending link's identity. |
 | `mavlink.v1_rejected` | `peer`, `reason="v1_not_allowed"`, `action="frame_decode"`, `result="rejected"` | MAVLink v1 frame rejected because v1 is not allowed. Distinguishes a legacy-protocol sender from an unsigned v2 one (`mavlink.unsigned_rejected`). |
 | `mavlink.heartbeat_received` | `system_id`, `component_id`, `autopilot`, `vehicle_type`, `action`, `result` | MAVLink HEARTBEAT decoded — useful for vehicle inventory. |
 

@@ -77,6 +77,7 @@ const SEVERITY: &[(&str, u8)] = &[
     ("federation.peer_rejected", 6),
     ("guard.rejected", 6),
     ("jwks.refresh_failed", 6),
+    ("mavlink.credential_dropped", 6),
     ("mavlink.unsigned_rejected", 6),
     ("mavlink.v1_admitted", 6),
     ("tls.classical_fallback", 6),

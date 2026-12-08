@@ -11,16 +11,20 @@
 //! 1. The [`crate::frame::MavlinkFrameCodec`] slices complete frames out
 //!    of the wire and enforces the framing-layer signing policy (v1
 //!    rejected unless allowed; unsigned v2 rejected unless signing is
-//!    relaxed).
+//!    relaxed). A frame whose message ID the codec does not know is
+//!    skipped and decoding continues; any other framing error ends the
+//!    UDP datagram or closes the TCP connection.
 //! 2. v2 frames are verified against the [`SigningKeyStore`] — signature
 //!    and replay — which yields the trailer's `link_id`.
 //! 3. The `link_id` is resolved to a rustgate [`Identity`] via the
 //!    [`LinkRegistry`] (the link manifest from ADR 0020 §1). v1 frames,
 //!    when admitted, take the registry's shared fallback identity.
-//! 4. A [`RoutableMessage`] is built with the per-listener
+//! 4. A frame whose message type carries a credential in plain text
+//!    (see [`CREDENTIAL_MESSAGES`]) is dropped with an audit event.
+//! 5. A [`RoutableMessage`] is built with the per-listener
 //!    [`MavlinkDestination`] and handed to the [`OnMavlinkMessage`] sink.
-//!    The server crate wires that sink to `Router::route_for_egress`, so
-//!    ACL and authz apply to MAVLink exactly as they do to every other
+//!    The server crate wires that sink to `Router::route`, so ACL and
+//!    authz apply to MAVLink exactly as they do to every other
 //!    transport.
 //!
 //! # Why a sink callback instead of a `Router` dependency
@@ -59,7 +63,9 @@ use tokio::time::timeout;
 use tokio_util::codec::Decoder;
 use tracing::{debug, info, warn};
 
+use crate::error::MavlinkError;
 use crate::frame::{MAVLINK_V1_MAGIC, MAVLINK_V2_MAGIC, MavlinkFrameCodec};
+use crate::obligations::frame_msg_id;
 use crate::signing::{SigningError, SigningKeyStore};
 
 rustgate_core::on_callback!(
@@ -158,6 +164,43 @@ impl LinkRegistry {
     }
 }
 
+/// MAVLink messages that carry a credential in plain text. The listener
+/// never routes them (#1854).
+///
+/// Frames go to the listener's destination, which is every client when
+/// no MAVLink group is configured, so routing one of these would hand
+/// the secret to all of them: anyone holding a SETUP_SIGNING key can
+/// sign frames for that link. rustgate needs none of them. Its link keys
+/// come from the link config file, and it never sends MAVLink to a
+/// vehicle.
+pub const CREDENTIAL_MESSAGES: &[(u32, &str)] = &[
+    (5, "CHANGE_OPERATOR_CONTROL"), // passkey
+    (7, "AUTH_KEY"),                // key
+    (256, "SETUP_SIGNING"),         // v2 signing key
+    (299, "WIFI_CONFIG_AP"),        // SSID and password
+    (336, "CELLULAR_CONFIG"),       // SIM PIN, PUK and APN
+    (52_000, "AIRLINK_AUTH"),       // login and password
+];
+
+/// The name of the credential-bearing message `msg_id`, if it is one.
+fn credential_message(msg_id: u32) -> Option<&'static str> {
+    CREDENTIAL_MESSAGES
+        .iter()
+        .find(|&&(id, _)| id == msg_id)
+        .map(|&(_, name)| name)
+}
+
+/// Whether a decode error is the codec's unknown-message-ID rejection.
+///
+/// The codec has already consumed such a frame, so the stream is still
+/// in sync and the caller can skip it. Every other framing error advances
+/// one byte to resync and keeps its terminal handling.
+fn is_unknown_message_id(err: &std::io::Error) -> bool {
+    err.get_ref()
+        .and_then(|inner| inner.downcast_ref::<MavlinkError>())
+        .is_some_and(|e| matches!(e, MavlinkError::UnknownMessageId { .. }))
+}
+
 /// Static configuration for a single MAVLink listener.
 #[derive(Debug, Clone)]
 pub struct MavlinkListenerConfig {
@@ -210,7 +253,7 @@ impl ListenerCtx {
     fn process_v2(&self, frame: Bytes, peer: SocketAddr) {
         match self.signing.verify(&frame) {
             Ok(verified) => match self.links.resolve(verified.link_id) {
-                Some(identity) => self.deliver(identity.clone(), frame),
+                Some(identity) => self.deliver(identity.clone(), frame, peer),
                 None => {
                     audit::mavlink_signature_rejected(peer, "no identity registered for link_id");
                     debug!(
@@ -236,13 +279,20 @@ impl ListenerCtx {
         match (self.config.allow_v1, self.links.v1_fallback()) {
             (true, Some(identity)) => {
                 audit::mavlink_v1_admitted(&identity.cn, peer);
-                self.deliver(identity.clone(), frame);
+                self.deliver(identity.clone(), frame, peer);
             }
             _ => debug!(peer = %peer, "dropping MAVLink v1 frame: no v1 fallback identity"),
         }
     }
 
-    fn deliver(&self, source: Identity, frame: Bytes) {
+    fn deliver(&self, source: Identity, frame: Bytes, peer: SocketAddr) {
+        if let Some(msg_id) = frame_msg_id(&frame)
+            && let Some(message) = credential_message(msg_id)
+        {
+            audit::mavlink_credential_dropped(&source.cn, peer, msg_id, message);
+            debug!(peer = %peer, msg_id, message, "dropping credential-bearing MAVLink frame");
+            return;
+        }
         let msg = RoutableMessage {
             source,
             destination: self.config.destination.to_core(),
@@ -377,9 +427,12 @@ impl ListenerCtx {
             match codec.decode(&mut buf) {
                 Ok(Some(frame)) => self.process_frame(frame.freeze(), peer),
                 Ok(None) => break,
+                Err(e) if is_unknown_message_id(&e) => {
+                    debug!(peer = %peer, error = %e, "skipping MAVLink frame with unknown MSG_ID");
+                }
                 Err(e) => {
                     // Framing-layer rejection (v1 disallowed, unsigned v2,
-                    // unknown MSG_ID). One bad frame ends the datagram.
+                    // malformed header). One bad frame ends the datagram.
                     debug!(peer = %peer, error = %e, "dropping MAVLink datagram frame");
                     break;
                 }
@@ -405,6 +458,9 @@ async fn handle_tcp_connection(
             match codec.decode(&mut buf) {
                 Ok(Some(frame)) => ctx.process_frame(frame.freeze(), peer),
                 Ok(None) => break,
+                Err(e) if is_unknown_message_id(&e) => {
+                    debug!(peer = %peer, error = %e, "skipping MAVLink frame with unknown MSG_ID");
+                }
                 Err(e) => {
                     debug!(peer = %peer, error = %e, "MAVLink TCP frame rejected; closing");
                     return;
@@ -513,7 +569,7 @@ mod tests {
             LinkRegistry::new().with_link(0x42, test_identity("drone-007", "tactical/uav"));
         let (ctx, seen) = ctx_with(false, registry, store);
 
-        let frame = sign_through_crc_for_test(&KEY, 7, 1, 0x42, 1000, 5);
+        let frame = sign_through_crc_for_test(&KEY, 7, 1, 0x42, 1000, 5, 0);
         ctx.process_frame(frame, peer());
 
         let msgs = seen.lock().unwrap();
@@ -531,7 +587,7 @@ mod tests {
         // Registry has no identity for link 0x42.
         let (ctx, seen) = ctx_with(false, LinkRegistry::new(), store);
 
-        let frame = sign_through_crc_for_test(&KEY, 7, 1, 0x42, 1000, 5);
+        let frame = sign_through_crc_for_test(&KEY, 7, 1, 0x42, 1000, 5, 0);
         ctx.process_frame(frame, peer());
 
         assert!(seen.lock().unwrap().is_empty());
@@ -545,7 +601,7 @@ mod tests {
             LinkRegistry::new().with_link(0x42, test_identity("drone-007", "tactical/uav"));
         let (ctx, seen) = ctx_with(false, registry, store);
 
-        let frame = sign_through_crc_for_test(&KEY, 7, 1, 0x42, 1000, 5);
+        let frame = sign_through_crc_for_test(&KEY, 7, 1, 0x42, 1000, 5, 0);
         ctx.process_frame(frame, peer());
 
         assert!(seen.lock().unwrap().is_empty());
@@ -559,7 +615,7 @@ mod tests {
             LinkRegistry::new().with_link(0x42, test_identity("drone-007", "tactical/uav"));
         let (ctx, seen) = ctx_with(false, registry, store);
 
-        let frame = sign_through_crc_for_test(&KEY, 7, 1, 0x42, 1000, 5);
+        let frame = sign_through_crc_for_test(&KEY, 7, 1, 0x42, 1000, 5, 0);
         ctx.process_frame(frame.clone(), peer());
         ctx.process_frame(frame, peer()); // same timestamp → replay
 
@@ -595,6 +651,158 @@ mod tests {
         frame.put_u8(MAVLINK_V1_MAGIC);
         frame.put_bytes(0, 7);
         ctx.process_frame(frame.freeze(), peer());
+        assert!(seen.lock().unwrap().is_empty());
+    }
+
+    /// A registry and key store for link 0x42 → `drone-007`.
+    fn signed_link_ctx() -> (ListenerCtx, Arc<Mutex<Vec<RoutableMessage>>>) {
+        let mut store = SigningKeyStore::new();
+        store.insert_key(0x42, KEY);
+        let registry =
+            LinkRegistry::new().with_link(0x42, test_identity("drone-007", "tactical/uav"));
+        ctx_with(false, registry, store)
+    }
+
+    /// A signed v2 frame for link 0x42 carrying message `msg_id`.
+    fn signed(timestamp: u64, msg_id: u32) -> Bytes {
+        sign_through_crc_for_test(&KEY, 7, 1, 0x42, timestamp, 5, msg_id)
+    }
+
+    /// Wait until the sink has seen `n` messages, or fail after 5 s.
+    async fn wait_for(seen: &Arc<Mutex<Vec<RoutableMessage>>>, n: usize) {
+        timeout(std::time::Duration::from_secs(5), async {
+            while seen.lock().unwrap().len() < n {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("expected {n} delivered frames"));
+    }
+
+    #[test]
+    fn credential_messages_are_not_delivered() {
+        let (ctx, seen) = signed_link_ctx();
+        for (i, &(msg_id, _)) in CREDENTIAL_MESSAGES.iter().enumerate() {
+            ctx.process_frame(signed(1000 + i as u64, msg_id), peer());
+        }
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "no credential-bearing frame may be routed"
+        );
+        // The link itself is unaffected: the next ordinary frame routes.
+        ctx.process_frame(signed(2000, 0), peer());
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn credential_list_covers_the_known_secret_bearing_messages() {
+        // Pin the list so an edit that drops an entry is deliberate.
+        let ids: Vec<u32> = CREDENTIAL_MESSAGES.iter().map(|&(id, _)| id).collect();
+        assert_eq!(ids, [5, 7, 256, 299, 336, 52_000]);
+        assert_eq!(credential_message(256), Some("SETUP_SIGNING"));
+        assert_eq!(credential_message(0), None);
+    }
+
+    #[test]
+    fn v1_credential_message_is_not_delivered() {
+        let registry = LinkRegistry::new()
+            .with_v1_fallback(test_identity("mavlink-v1-shared", "tactical/uav"));
+        let (ctx, seen) = ctx_with(true, registry, SigningKeyStore::new());
+        let v1 = |msg_id: u8| {
+            let mut frame = BytesMut::new();
+            frame.put_u8(MAVLINK_V1_MAGIC);
+            frame.put_u8(0); // LEN
+            frame.put_u8(0); // SEQ
+            frame.put_u8(7); // SYSID
+            frame.put_u8(1); // COMPID
+            frame.put_u8(msg_id);
+            frame.put_u16(0xBEEF); // CRC
+            frame.freeze()
+        };
+        ctx.process_frame(v1(7), peer()); // AUTH_KEY
+        ctx.process_frame(v1(5), peer()); // CHANGE_OPERATOR_CONTROL
+        assert!(seen.lock().unwrap().is_empty());
+        ctx.process_frame(v1(0), peer()); // HEARTBEAT
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn datagram_skips_unknown_message_id_and_delivers_the_rest() {
+        // #1854: one unknown message used to end the datagram, dropping
+        // the valid frames packed after it.
+        let (ctx, seen) = signed_link_ctx();
+        let mut datagram = BytesMut::new();
+        datagram.extend_from_slice(&signed(1000, 0));
+        datagram.extend_from_slice(&signed(1001, 1_000_000)); // not in the table
+        datagram.extend_from_slice(&signed(1002, 0));
+        ctx.drain_datagram(&datagram, peer());
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn tcp_connection_survives_unknown_message_id() {
+        use tokio::io::AsyncWriteExt;
+
+        // #1854: one unknown message used to close the connection.
+        let (ctx, seen) = signed_link_ctx();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, peer) = listener.accept().await.unwrap();
+        let task = tokio::spawn(handle_tcp_connection(
+            server,
+            peer,
+            Arc::new(ctx),
+            Arc::new(Notify::new()),
+        ));
+
+        client.write_all(&signed(1000, 1_000_000)).await.unwrap();
+        client.write_all(&signed(1001, 0)).await.unwrap();
+        wait_for(&seen, 1).await;
+        client.write_all(&signed(1002, 0)).await.unwrap();
+        wait_for(&seen, 2).await;
+        assert!(!task.is_finished(), "connection must stay open");
+
+        drop(client);
+        timeout(std::time::Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn tcp_connection_still_closes_on_unsigned_frame() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // Only unknown message IDs are skipped. A policy rejection, here an
+        // unsigned v2 frame on a signing listener, still closes the link.
+        let (ctx, seen) = signed_link_ctx();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, peer) = listener.accept().await.unwrap();
+        let task = tokio::spawn(handle_tcp_connection(
+            server,
+            peer,
+            Arc::new(ctx),
+            Arc::new(Notify::new()),
+        ));
+
+        let mut unsigned = BytesMut::new();
+        unsigned.put_u8(MAVLINK_V2_MAGIC);
+        unsigned.put_u8(0); // LEN
+        unsigned.put_bytes(0, 8); // INCOMPAT (unsigned) .. MSGID
+        unsigned.put_u16(0); // CRC
+        client.write_all(&unsigned).await.unwrap();
+
+        timeout(std::time::Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut buf = [0u8; 1];
+        assert_eq!(client.read(&mut buf).await.unwrap(), 0, "server closed");
         assert!(seen.lock().unwrap().is_empty());
     }
 

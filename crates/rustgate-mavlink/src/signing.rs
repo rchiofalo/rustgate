@@ -448,7 +448,7 @@ pub fn signing_timestamp(now: std::time::SystemTime) -> Option<u64> {
 }
 
 /// Build a complete signed v2 frame from scratch — header (SIGNED bit
-/// set), `payload_len` payload bytes, an opaque 2-byte CRC, and a trailer
+/// set, message ID `msg_id`), `payload_len` payload bytes, an opaque 2-byte CRC, and a trailer
 /// signed under `key`.
 ///
 /// Test-only helper shared with the `listener` module's tests; the CRC is
@@ -461,7 +461,9 @@ pub(crate) fn sign_through_crc_for_test(
     link_id: u8,
     timestamp: u64,
     payload_len: u8,
+    msg_id: u32,
 ) -> Bytes {
+    let [id_lo, id_mid, id_hi, _] = msg_id.to_le_bytes();
     let mut through_crc = vec![
         MAVLINK_V2_MAGIC,     // STX
         payload_len,          // LEN
@@ -470,9 +472,9 @@ pub(crate) fn sign_through_crc_for_test(
         0x07,                 // SEQ
         system_id,
         component_id,
-        0x00,
-        0x00,
-        0x00, // MSGID = 0 (HEARTBEAT)
+        id_lo,
+        id_mid,
+        id_hi, // MSGID (24-bit little-endian)
     ];
     through_crc.extend(std::iter::repeat_n(0xAB, payload_len as usize)); // payload
     through_crc.extend_from_slice(&[0xDE, 0xAD]); // CRC (opaque to signing)

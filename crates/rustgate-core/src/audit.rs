@@ -186,6 +186,28 @@ pub fn mavlink_v1_admitted(cn: &str, peer: SocketAddr) {
     );
 }
 
+/// Record a MAVLink frame dropped because its message type carries a
+/// credential in plain text (a signing key, password, passkey or PIN).
+///
+/// The frame passed framing and signature checks. It is dropped so the
+/// secret is never routed to the listener's destination, which is every
+/// client when no MAVLink group is configured.
+///
+/// Sanitization: `cn` and `message` are sanitized at the audit boundary.
+pub fn mavlink_credential_dropped(cn: &str, peer: SocketAddr, msg_id: u32, message: &str) {
+    let cn = s(cn);
+    let message = s(message);
+    audit!(
+        "mavlink.credential_dropped",
+        cn = %cn,
+        peer = %peer,
+        msg_id = msg_id,
+        message = %message,
+        action = "mavlink_ingress",
+        result = "dropped"
+    );
+}
+
 /// Record activation of a cross-domain guard on an egress boundary.
 ///
 /// Emitted once at startup per configured guard so the audit trail shows
