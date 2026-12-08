@@ -193,16 +193,19 @@ pub fn mavlink_v1_admitted(cn: &str, peer: SocketAddr) {
 /// secret is never routed to the listener's destination, which is every
 /// client when no MAVLink group is configured.
 ///
-/// Sanitization: `cn` and `message` are sanitized at the audit boundary.
-pub fn mavlink_credential_dropped(cn: &str, peer: SocketAddr, msg_id: u32, message: &str) {
+/// A SETUP_SIGNING frame means the link's signing key crossed the wire
+/// in clear text: rotate that key.
+///
+/// Sanitization: `cn` and `msg_name` are sanitized at the audit boundary.
+pub fn mavlink_credential_dropped(cn: &str, peer: SocketAddr, msg_id: u32, msg_name: &str) {
     let cn = s(cn);
-    let message = s(message);
+    let msg_name = s(msg_name);
     audit!(
         "mavlink.credential_dropped",
         cn = %cn,
         peer = %peer,
         msg_id = msg_id,
-        message = %message,
+        msg_name = %msg_name,
         action = "mavlink_ingress",
         result = "dropped"
     );

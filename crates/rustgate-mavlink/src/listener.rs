@@ -20,7 +20,8 @@
 //!    [`LinkRegistry`] (the link manifest from ADR 0020 §1). v1 frames,
 //!    when admitted, take the registry's shared fallback identity.
 //! 4. A frame whose message type carries a credential in plain text
-//!    (see [`CREDENTIAL_MESSAGES`]) is dropped with an audit event.
+//!    (see [`CREDENTIAL_MESSAGES`]) is dropped with an audit event, after
+//!    signature verification for v2 and before admission for v1.
 //! 5. A [`RoutableMessage`] is built with the per-listener
 //!    [`MavlinkDestination`] and handed to the [`OnMavlinkMessage`] sink.
 //!    The server crate wires that sink to `Router::route`, so ACL and
@@ -61,7 +62,7 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::Notify;
 use tokio::time::timeout;
 use tokio_util::codec::Decoder;
-use tracing::{debug, info, warn};
+use tracing::{debug, info, trace, warn};
 
 use crate::error::MavlinkError;
 use crate::frame::{MAVLINK_V1_MAGIC, MAVLINK_V2_MAGIC, MavlinkFrameCodec};
@@ -253,7 +254,11 @@ impl ListenerCtx {
     fn process_v2(&self, frame: Bytes, peer: SocketAddr) {
         match self.signing.verify(&frame) {
             Ok(verified) => match self.links.resolve(verified.link_id) {
-                Some(identity) => self.deliver(identity.clone(), frame, peer),
+                Some(identity) => {
+                    if !self.drop_credential(&identity.cn, &frame, peer) {
+                        self.deliver(identity.clone(), frame);
+                    }
+                }
                 None => {
                     audit::mavlink_signature_rejected(peer, "no identity registered for link_id");
                     debug!(
@@ -278,21 +283,36 @@ impl ListenerCtx {
         // again so a config/codec mismatch cannot wave v1 through.
         match (self.config.allow_v1, self.links.v1_fallback()) {
             (true, Some(identity)) => {
+                // Checked before admission so a dropped frame is not also
+                // audited as admitted.
+                if self.drop_credential(&identity.cn, &frame, peer) {
+                    return;
+                }
                 audit::mavlink_v1_admitted(&identity.cn, peer);
-                self.deliver(identity.clone(), frame, peer);
+                self.deliver(identity.clone(), frame);
             }
             _ => debug!(peer = %peer, "dropping MAVLink v1 frame: no v1 fallback identity"),
         }
     }
 
-    fn deliver(&self, source: Identity, frame: Bytes, peer: SocketAddr) {
-        if let Some(msg_id) = frame_msg_id(&frame)
-            && let Some(message) = credential_message(msg_id)
-        {
-            audit::mavlink_credential_dropped(&source.cn, peer, msg_id, message);
-            debug!(peer = %peer, msg_id, message, "dropping credential-bearing MAVLink frame");
-            return;
-        }
+    /// Drop `frame` if its message carries a credential (#1854), with an
+    /// audit event. A frame whose header does not parse is dropped too:
+    /// the codec only emits complete frames, so this cannot happen, and
+    /// failing closed keeps it that way.
+    fn drop_credential(&self, cn: &str, frame: &Bytes, peer: SocketAddr) -> bool {
+        let Some(msg_id) = frame_msg_id(frame) else {
+            debug!(peer = %peer, "dropping MAVLink frame with an unparseable header");
+            return true;
+        };
+        let Some(msg_name) = credential_message(msg_id) else {
+            return false;
+        };
+        audit::mavlink_credential_dropped(cn, peer, msg_id, msg_name);
+        debug!(peer = %peer, msg_id, msg_name, "dropping credential-bearing MAVLink frame");
+        true
+    }
+
+    fn deliver(&self, source: Identity, frame: Bytes) {
         let msg = RoutableMessage {
             source,
             destination: self.config.destination.to_core(),
@@ -428,7 +448,9 @@ impl ListenerCtx {
                 Ok(Some(frame)) => self.process_frame(frame.freeze(), peer),
                 Ok(None) => break,
                 Err(e) if is_unknown_message_id(&e) => {
-                    debug!(peer = %peer, error = %e, "skipping MAVLink frame with unknown MSG_ID");
+                    // `trace`, like the codec's resync log: an autopilot (or a
+                    // hostile sender) can produce this on every frame.
+                    trace!(peer = %peer, error = %e, "skipping MAVLink frame with unknown MSG_ID");
                 }
                 Err(e) => {
                     // Framing-layer rejection (v1 disallowed, unsigned v2,
@@ -459,7 +481,9 @@ async fn handle_tcp_connection(
                 Ok(Some(frame)) => ctx.process_frame(frame.freeze(), peer),
                 Ok(None) => break,
                 Err(e) if is_unknown_message_id(&e) => {
-                    debug!(peer = %peer, error = %e, "skipping MAVLink frame with unknown MSG_ID");
+                    // `trace`, like the codec's resync log: an autopilot (or a
+                    // hostile sender) can produce this on every frame.
+                    trace!(peer = %peer, error = %e, "skipping MAVLink frame with unknown MSG_ID");
                 }
                 Err(e) => {
                     debug!(peer = %peer, error = %e, "MAVLink TCP frame rejected; closing");
@@ -692,6 +716,21 @@ mod tests {
         // The link itself is unaffected: the next ordinary frame routes.
         ctx.process_frame(signed(2000, 0), peer());
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn credential_messages_are_dropped_on_the_decoder_path() {
+        // SETUP_SIGNING, AUTH_KEY and CHANGE_OPERATOR_CONTROL are in the
+        // CRC_EXTRA table, so they pass the codec and must be stopped by
+        // the listener itself.
+        let (ctx, seen) = signed_link_ctx();
+        let mut datagram = BytesMut::new();
+        datagram.extend_from_slice(&signed(1000, 256));
+        datagram.extend_from_slice(&signed(1001, 7));
+        datagram.extend_from_slice(&signed(1002, 5));
+        datagram.extend_from_slice(&signed(1003, 0));
+        ctx.drain_datagram(&datagram, peer());
+        assert_eq!(seen.lock().unwrap().len(), 1, "only the HEARTBEAT routes");
     }
 
     #[test]

@@ -113,10 +113,13 @@ Messages that carry a credential in plain text are never routed, even
 when their signature verifies: `CHANGE_OPERATOR_CONTROL` (passkey),
 `AUTH_KEY`, `SETUP_SIGNING` (the v2 signing key), `WIFI_CONFIG_AP`
 (SSID and password), `CELLULAR_CONFIG` (SIM PIN, PUK and APN) and
-`AIRLINK_AUTH` (login and password). Each is dropped with a
-`mavlink.credential_dropped` audit event. rustgate does not need them:
-its link keys come from the manifest, and it never sends MAVLink to a
-vehicle.
+`AIRLINK_AUTH` (login and password). The first three are dropped with a
+`mavlink.credential_dropped` audit event; the decoder already rejects the
+last three, which keeps them out if it ever accepts them. rustgate does
+not need them: its link keys come from the manifest, and it never sends
+MAVLink to a vehicle. After a `SETUP_SIGNING` event, rotate that link's
+key. The filter works by message type: a credential carried inside a
+generic message, such as a parameter value, is not detected.
 
 Authorization obligations actuate on the binary wire form:
 
