@@ -448,11 +448,10 @@ pub fn signing_timestamp(now: std::time::SystemTime) -> Option<u64> {
 }
 
 /// Build a complete signed v2 frame from scratch — header (SIGNED bit
-/// set, message ID `msg_id`), `payload_len` payload bytes, an opaque 2-byte CRC, and a trailer
-/// signed under `key`.
+/// set, message ID `msg_id`), `payload_len` payload bytes, the CRC a
+/// real sender would compute, and a trailer signed under `key`.
 ///
-/// Test-only helper shared with the `listener` module's tests; the CRC is
-/// not a real MAVLink CRC because the signing path never inspects it.
+/// Test-only helper shared with the `listener` module's tests.
 #[cfg(test)]
 pub(crate) fn sign_through_crc_for_test(
     key: &[u8; SIGNING_KEY_LEN],
@@ -477,7 +476,10 @@ pub(crate) fn sign_through_crc_for_test(
         id_hi, // MSGID (24-bit little-endian)
     ];
     through_crc.extend(std::iter::repeat_n(0xAB, payload_len as usize)); // payload
-    through_crc.extend_from_slice(&[0xDE, 0xAD]); // CRC (opaque to signing)
+    // A real CRC, so frames from this helper also pass the decoder.
+    let extra = crate::crc_extra::crc_extra(msg_id).unwrap_or(0);
+    let crc = crate::crc::crc16_mcrf4xx(&through_crc[1..], extra);
+    through_crc.extend_from_slice(&crc.to_le_bytes());
     sign_through_crc(key, &through_crc, link_id, timestamp)
 }
 

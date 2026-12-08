@@ -43,6 +43,20 @@ fn permissive_codec() -> MavlinkFrameCodec {
         .with_require_signing(false)
 }
 
+/// CRC-16/MCRF4XX (MAVLink's X.25 checksum) over `data` then `extra`,
+/// written out here independently of the crate's implementation so the
+/// test does not check the decoder against itself.
+fn x25_crc(data: &[u8], extra: u8) -> u16 {
+    let mut crc: u16 = 0xFFFF;
+    for &byte in data.iter().chain(std::iter::once(&extra)) {
+        let mut tmp = byte ^ (crc & 0xFF) as u8;
+        tmp ^= tmp << 4;
+        let tmp = u16::from(tmp);
+        crc = (crc >> 8) ^ (tmp << 8) ^ (tmp << 3) ^ (tmp >> 4);
+    }
+    crc
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         // 256 cases keeps the test fast on CI runners (each case
@@ -177,7 +191,8 @@ proptest! {
         frame.push(2); // compid
         frame.push(0); // msgid = HEARTBEAT (0) so the CRC-EXTRA gate accepts it
         frame.extend(std::iter::repeat_n(0xAB, len as usize));
-        frame.extend_from_slice(&[0, 0]); // CRC (not verified)
+        // HEARTBEAT's CRC-EXTRA is 50; the decoder verifies the trailer.
+        frame.extend_from_slice(&x25_crc(&frame[1..], 50).to_le_bytes());
 
         let mut buf = BytesMut::new();
         buf.extend_from_slice(&prefix);

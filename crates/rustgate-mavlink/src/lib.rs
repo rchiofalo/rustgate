@@ -58,6 +58,7 @@
 //! automatically constructed from [`error::MavlinkError`].
 
 pub mod codec;
+pub mod crc;
 pub mod crc_extra;
 pub mod entity;
 pub mod error;
