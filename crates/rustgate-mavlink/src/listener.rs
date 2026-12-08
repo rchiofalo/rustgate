@@ -195,8 +195,8 @@ fn credential_message(msg_id: u32) -> Option<&'static str> {
 /// Whether a decode error rejects one frame without saying anything
 /// about the link: an unknown message ID, or a CRC mismatch.
 ///
-/// The codec has already consumed an unknown-ID frame, and advances one
-/// byte past a CRC mismatch to resync, so the caller can keep decoding.
+/// The codec has already consumed the rejected frame, so the caller can
+/// keep decoding.
 /// Policy and header errors (unsigned v2, v1 not allowed, malformed
 /// header) keep their terminal handling.
 fn is_skippable(err: &std::io::Error) -> bool {

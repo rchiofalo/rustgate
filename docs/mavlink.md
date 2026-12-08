@@ -106,9 +106,9 @@ destination (a group, or broadcast).
 
 The decoder verifies every frame's CRC-16/MCRF4XX trailer against its
 message's CRC-EXTRA byte. A frame whose CRC does not match (corrupted in
-transit, or a false sync on a magic byte inside another frame) or whose
-message ID the decoder does not know is skipped, and the rest of the
-stream or datagram is still read. Any other framing error (an unsigned
+transit) or whose message ID the decoder does not know is consumed and
+skipped, and the rest of the stream or datagram is still read. A bit flip
+in a frame's length byte can still misframe the frames after it. Any other framing error (an unsigned
 v2 frame on a signing listener, v1 when it is not allowed, a malformed
 header) closes the TCP connection or ends the UDP datagram.
 

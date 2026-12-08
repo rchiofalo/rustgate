@@ -28,7 +28,7 @@
 
 use bytes::BytesMut;
 use proptest::prelude::*;
-use rustgate_mavlink::{MAVLINK_V1_MAGIC, MAVLINK_V2_MAGIC, MavlinkFrameCodec};
+use rustgate_mavlink::{MAVLINK_V1_MAGIC, MAVLINK_V2_MAGIC, MavlinkError, MavlinkFrameCodec};
 use tokio_util::codec::Decoder;
 
 /// Permissive codec mirrors the test-helper used inside the crate's own
@@ -204,5 +204,60 @@ proptest! {
             .ok_or_else(|| TestCaseError::fail("expected Some(frame)"))?;
 
         prop_assert_eq!(decoded.as_ref(), frame.as_slice());
+    }
+
+    /// #1856 review: a frame with one flipped payload bit, followed by a
+    /// good frame, on the default signed codec. The payload and signature
+    /// are arbitrary bytes, including magic bytes. Decoding the way the
+    /// listener does (skip `CrcMismatch` and `UnknownMessageId`, stop on
+    /// anything else) must reject the corrupted frame and still deliver
+    /// the good one. Advancing one byte on a mismatch failed this about
+    /// a quarter of the time: magic bytes inside the bad frame became
+    /// false headers that ended the link.
+    #[test]
+    fn corrupted_signed_frame_does_not_cost_the_next_one(
+        payload in proptest::collection::vec(any::<u8>(), 1..=64),
+        signature in proptest::collection::vec(any::<u8>(), 13),
+        flip in any::<prop::sample::Index>(),
+        bit in 0u8..8,
+    ) {
+        let signed_frame = |payload: &[u8], msg_id: u8| {
+            let mut frame = vec![MAVLINK_V2_MAGIC, payload.len() as u8, 0x01, 0, 7, 1, 1, msg_id, 0, 0];
+            frame.extend_from_slice(payload);
+            // SYS_STATUS (1) has CRC-EXTRA 124, HEARTBEAT (0) has 50.
+            let extra = if msg_id == 1 { 124 } else { 50 };
+            let crc = x25_crc(&frame[1..], extra);
+            frame.extend_from_slice(&crc.to_le_bytes());
+            frame.extend_from_slice(&signature);
+            frame
+        };
+        let mut corrupted = signed_frame(&payload, 1);
+        let at = 10 + flip.index(payload.len());
+        corrupted[at] ^= 1 << bit;
+        let good = signed_frame(&[9, 0, 0, 0, 2, 3, 1, 4, 3], 0);
+
+        let mut buf = BytesMut::new();
+        buf.extend_from_slice(&corrupted);
+        buf.extend_from_slice(&good);
+        let mut codec = MavlinkFrameCodec::new();
+        let mut delivered = Vec::new();
+        for _ in 0..64 {
+            match codec.decode(&mut buf) {
+                Ok(Some(frame)) => delivered.push(frame),
+                Ok(None) => break,
+                Err(e) => {
+                    let skippable = e
+                        .get_ref()
+                        .and_then(|inner| inner.downcast_ref::<MavlinkError>())
+                        .is_some_and(|m| matches!(
+                            m,
+                            MavlinkError::CrcMismatch { .. } | MavlinkError::UnknownMessageId { .. }
+                        ));
+                    prop_assert!(skippable, "terminal error {e} would end the link");
+                }
+            }
+        }
+        prop_assert_eq!(delivered.len(), 1, "only the good frame is delivered");
+        prop_assert_eq!(delivered[0].as_ref(), good.as_slice());
     }
 }

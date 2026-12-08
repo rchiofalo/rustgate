@@ -4,10 +4,11 @@
 //! MAVLink v1 and v2 frame parser.
 //!
 //! This module implements the byte-level framing state machine used by
-//! every MAVLink transport in rustgate. It knows how long a frame is and
-//! how to resynchronise after corruption — nothing more. CRC verification
-//! and signature checking live in a separate `signing` module (future PR)
-//! because those concerns also need the replay-timestamp table.
+//! every MAVLink transport in rustgate. It knows how long a frame is, how
+//! to resynchronise after corruption, and verifies each frame's CRC
+//! trailer against its message's CRC-EXTRA byte (#1856). Signature
+//! checking lives in [`crate::signing`] because it also needs the
+//! replay-timestamp table.
 //!
 //! # Wire layout
 //!
@@ -158,9 +159,8 @@ rustgate_core::on_callback!(
 /// different operational signal from "signing rollout incomplete" or
 /// "sender uses a non-standard dialect".
 ///
-/// Marked `#[non_exhaustive]` so a future rejection class (e.g. CRC
-/// mismatch once the signing layer lands) can be added without a
-/// breaking API change.
+/// Marked `#[non_exhaustive]` so a future rejection class can be added
+/// without a breaking API change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RejectionReason {
@@ -245,8 +245,8 @@ impl MavlinkVersion {
 /// Slices complete v1 or v2 frames out of a TCP/UDP byte stream. The
 /// emitted [`BytesMut`] contains the entire frame — magic byte, header,
 /// payload, CRC, and (for signed v2) signature — so downstream stages
-/// can verify the CRC, check the signature, or forward the bytes
-/// opaquely without re-assembly.
+/// can check the signature or forward the bytes opaquely without
+/// re-assembly. The CRC has already been verified.
 ///
 /// # Signing policy
 ///
@@ -286,7 +286,7 @@ pub struct MavlinkFrameCodec {
     on_heartbeat: Option<OnMavlinkHeartbeat>,
     /// Optional observer fired once per frame the codec rejected at
     /// the framing layer (v1 disallowed, unsigned v2 with signing
-    /// required, unknown MSG_ID). The listener crate wires this to
+    /// required, unknown MSG_ID, CRC mismatch). The listener crate wires this to
     /// emit the matching audit event through `rustgate_core::audit`
     /// and increment the rejection counter; the codec stays free of
     /// `tracing` and `prometheus` deps on the rejection path.
@@ -567,18 +567,21 @@ impl Decoder for MavlinkFrameCodec {
             return Ok(None);
         }
 
-        // CRC check (#1856). Verified before the frame is taken so a
-        // mismatch advances only one byte: a false sync on a magic byte
-        // inside payload data must not swallow the frames after it. An
-        // ID without a CRC-EXTRA entry cannot be checked; it is rejected
-        // below as `UnknownMessageId`.
+        // CRC check (#1856). On a mismatch the whole frame is consumed,
+        // as the MAVLink reference parsers do. Advancing one byte instead
+        // would re-parse the bad frame's own payload, CRC and signature,
+        // where any 0xFD / 0xFE byte becomes a false header that ends the
+        // link, and would let a sender make the decoder re-checksum
+        // hundreds of bytes per byte sent. An ID without a CRC-EXTRA
+        // entry cannot be checked; it is rejected below as
+        // `UnknownMessageId`.
         if let Some(candidate) = src.get(..total)
             && let Some(msg_id) = parse_msg_id(candidate)
             && let Some(extra) = crate::crc_extra::crc_extra(msg_id)
             && !crc_matches(candidate, extra)
         {
             self.pending_total_len = None;
-            src.advance(1);
+            src.advance(total);
             return Err(self
                 .reject(
                     RejectionReason::CrcMismatch(msg_id),
@@ -1684,28 +1687,14 @@ mod tests {
             .expect("typed MavlinkError preserved");
         assert!(matches!(mav, MavlinkError::CrcMismatch { id: 0 }));
         assert!(codec.pending_total_len.is_none());
-        // Only the magic byte was consumed, so the decoder resyncs.
-        assert_eq!(
-            buf.len(),
-            corrupted.len() - 1 + OFFICIAL_GLOBAL_POSITION_INT_V2.len()
-        );
-
-        let mut next = None;
-        for _ in 0..64 {
-            match codec.decode(&mut buf) {
-                Ok(Some(frame)) => {
-                    next = Some(frame);
-                    break;
-                }
-                Ok(None) => break,
-                Err(_) => {}
-            }
-        }
-        assert_eq!(
-            next.as_deref(),
-            Some(&OFFICIAL_GLOBAL_POSITION_INT_V2[..]),
-            "the good frame after the corrupted one must decode"
-        );
+        // The whole corrupted frame was consumed, so the next decode
+        // starts exactly at the good frame.
+        assert_eq!(buf.len(), OFFICIAL_GLOBAL_POSITION_INT_V2.len());
+        let next = codec
+            .decode(&mut buf)
+            .expect("the good frame must decode")
+            .expect("a whole frame is buffered");
+        assert_eq!(&next[..], &OFFICIAL_GLOBAL_POSITION_INT_V2[..]);
     }
 
     #[test]

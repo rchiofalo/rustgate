@@ -39,8 +39,8 @@
 //!   ID. Returning a typed error keeps the rejection allocation-free and
 //!   panic-free.
 //! - [`MavlinkError::CrcMismatch`] — the frame's CRC trailer does not
-//!   match its contents. The codec advances one byte so decoding resyncs
-//!   past a corrupted frame or a false sync.
+//!   match its contents. The codec consumes the frame and decoding
+//!   continues with the next one.
 
 use std::io;
 
@@ -110,7 +110,7 @@ pub enum MavlinkError {
     /// and its `MSG_ID`'s CRC-EXTRA byte (#1856): corrupted in transit,
     /// a false sync on a magic byte inside another frame's payload, or a
     /// sender using a different definition of that message. The codec
-    /// advances one byte so decoding resyncs.
+    /// consumes the frame, so decoding continues with the next one.
     #[error("MAVLink frame rejected: CRC mismatch for MSG_ID {id}")]
     CrcMismatch { id: u32 },
 }
