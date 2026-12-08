@@ -13,6 +13,8 @@
 //! or pure ML-DSA-44, ML-DSA-65 or ML-DSA-87 (FIPS 204, empty context).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use aws_lc_rs::signature::{ParsedPublicKey, VerificationAlgorithm};
 use rustgate_core::b64;
@@ -66,6 +68,10 @@ pub struct DataPackageStore {
     /// Previous signing CAs, kept after a rotation to verify the packages
     /// they signed on download. New uploads must be signed by `signing_ca`.
     previous_signing_cas: Vec<SigningCa>,
+    /// Held while metadata is written, so recording a package's signer
+    /// cannot put back metadata that an upload of the same package has just
+    /// replaced. It covers this process only.
+    meta_writes: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// The signing CA's public key, parsed for the one algorithm that verifies
@@ -94,15 +100,25 @@ impl std::fmt::Debug for SigningCa {
 /// Maximum upload size (50 MiB). Prevents disk exhaustion from oversized uploads.
 const MAX_UPLOAD_SIZE: usize = 50 * 1024 * 1024;
 
+/// Age past which a temporary file in the package directory is left over
+/// from an interrupted write and removed at startup. No write takes this
+/// long, so a write in progress in another process sharing the directory is
+/// never removed.
+const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
+
 impl DataPackageStore {
-    /// Create a new store rooted at `base_dir`. Creates the directory if it doesn't exist.
+    /// Create a new store rooted at `base_dir`. Creates the directory if it
+    /// doesn't exist, and removes temporary files left in it by writes that
+    /// were interrupted (a crash or a power loss) over an hour ago.
     pub async fn new(base_dir: PathBuf) -> Result<Self, EnrollmentError> {
         fs::create_dir_all(&base_dir).await?;
+        remove_stale_temp_files(&base_dir).await;
         Ok(Self {
             base_dir,
             strict_signatures: false,
             signing_ca: None,
             previous_signing_cas: Vec::new(),
+            meta_writes: Arc::default(),
         })
     }
 
@@ -255,7 +271,10 @@ impl DataPackageStore {
         // Package first, then metadata, each replaced whole, so a download
         // of the same hash never reads a partly written file.
         write_atomically(&pkg_path, data).await?;
-        write_atomically(&meta_path, &serde_json::to_vec(&meta)?).await?;
+        {
+            let _meta_write = self.meta_writes.lock().await;
+            write_atomically(&meta_path, &serde_json::to_vec(&meta)?).await?;
+        }
 
         tracing::info!(
             hash = %hash,
@@ -282,7 +301,7 @@ impl DataPackageStore {
 
         let meta = self.read_meta(hash).await?;
         // What the metadata alone rules out, before reading the package.
-        if let Some(refusal) = self.metadata_refusal(&meta) {
+        if let Some(refusal) = self.metadata_refusal(hash, &meta) {
             return Err(refusal.report(hash, &meta));
         }
         let data = fs::read(self.package_path(hash)).await?;
@@ -310,10 +329,15 @@ impl DataPackageStore {
         Ok((meta, data))
     }
 
-    /// Why the metadata alone rules out serving a package, if it does.
-    /// [`Self::search`] uses it too, so it lists what downloads serve; the
-    /// content is only checked on download.
-    fn metadata_refusal(&self, meta: &PackageMeta) -> Option<Refusal> {
+    /// Why the metadata alone rules out serving the package stored under
+    /// `hash`, if it does. [`Self::search`] uses it too, so it lists what
+    /// downloads serve; the content is only checked on download.
+    fn metadata_refusal(&self, hash: &str, meta: &PackageMeta) -> Option<Refusal> {
+        // Metadata is written under the hash it records: one stored under
+        // another name was copied or edited.
+        if !meta.hash.eq_ignore_ascii_case(hash) {
+            return Some(Refusal::MetadataMismatch);
+        }
         let has_ca = self.signing_ca.is_some() || !self.previous_signing_cas.is_empty();
         match (&meta.signature, &meta.signed_by) {
             // Upload never records a signer without its signature.
@@ -347,8 +371,9 @@ impl DataPackageStore {
     /// package is served either way.
     async fn record_signer(&self, hash: &str, sig_b64: &str, fingerprint: &str) {
         let result: Result<(), EnrollmentError> = async {
-            // Re-read, so a package uploaded again in the meantime keeps its
-            // new metadata.
+            // Re-read under the lock, so a package uploaded again in the
+            // meantime keeps its new metadata.
+            let _meta_write = self.meta_writes.lock().await;
             let mut meta = self.read_meta(hash).await?;
             if meta.signed_by.is_some() || meta.signature.as_deref() != Some(sig_b64) {
                 return Ok(());
@@ -392,8 +417,7 @@ impl DataPackageStore {
                 continue;
             }
             if let Ok(meta) = self.read_meta(hash).await
-                && meta.hash.eq_ignore_ascii_case(hash)
-                && self.metadata_refusal(&meta).is_none()
+                && self.metadata_refusal(hash, &meta).is_none()
                 && (meta.name.to_lowercase().contains(&keyword_lower)
                     || meta
                         .creator_uid
@@ -430,6 +454,9 @@ impl DataPackageStore {
 enum Refusal {
     /// The package no longer matches the SHA-256 it is stored under.
     ContentMismatch,
+    /// The metadata records a different hash from the one it is stored
+    /// under: it was copied from another package, or edited.
+    MetadataMismatch,
     /// The stored signature is not valid base64.
     SignatureMalformed,
     /// The recorded signer is configured, but the signature does not verify.
@@ -451,6 +478,7 @@ impl Refusal {
     fn reason(self) -> &'static str {
         match self {
             Self::ContentMismatch => "content_mismatch",
+            Self::MetadataMismatch => "metadata_mismatch",
             Self::SignatureMalformed => "signature_malformed",
             Self::SignatureMismatch => "signature_mismatch",
             Self::SignatureRemoved => "signature_removed",
@@ -494,7 +522,10 @@ impl Refusal {
                  (possible tampering), or it was uploaded with a malformed signature while no \
                  package signature CA was configured"
             ),
-            Self::ContentMismatch | Self::SignatureMismatch | Self::SignatureRemoved => {
+            Self::ContentMismatch
+            | Self::MetadataMismatch
+            | Self::SignatureMismatch
+            | Self::SignatureRemoved => {
                 tracing::error!(
                     hash = %hash,
                     reason = self.reason(),
@@ -506,6 +537,7 @@ impl Refusal {
         EnrollmentError::Config(
             match self {
                 Self::ContentMismatch => "package content does not match its hash",
+                Self::MetadataMismatch => "package metadata does not match its hash",
                 Self::SignatureMalformed => "stored package signature is not valid base64",
                 Self::SignatureMismatch | Self::SignerUnknown => {
                     "package signature verification failed at download time"
@@ -600,7 +632,64 @@ fn write_atomically_blocking(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
-    result
+    result?;
+    // The rename is on disk only once the directory is: without this, a
+    // power loss after an upload succeeds could lose the package or its
+    // metadata.
+    #[cfg(unix)]
+    {
+        let dir = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
+}
+
+/// Remove temporary files ([`write_atomically`]) older than
+/// [`STALE_TEMP_AGE`] from `dir`. A write deletes its own temporary file
+/// when it fails, but not when the process dies. Best effort.
+async fn remove_stale_temp_files(dir: &Path) {
+    let Ok(mut entries) = fs::read_dir(dir).await else {
+        return;
+    };
+    let mut removed = 0usize;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        let is_temp = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_temp_file_name);
+        if !is_temp {
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .await
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+            .is_some_and(|age| age > STALE_TEMP_AGE);
+        if stale && fs::remove_file(&path).await.is_ok() {
+            removed += 1;
+        }
+    }
+    if removed > 0 {
+        tracing::info!(
+            removed,
+            "removed temporary files left by interrupted package writes"
+        );
+    }
+}
+
+/// Whether `name` is a temporary file name from [`write_atomically`]:
+/// `{sha256}.{extension}.tmp`, with a random part before `.tmp`.
+fn is_temp_file_name(name: &str) -> bool {
+    name.ends_with(".tmp")
+        && name.get(..64).is_some_and(is_valid_hex_hash)
+        && name.as_bytes().get(64) == Some(&b'.')
 }
 
 fn hex_sha256(data: &[u8]) -> String {
@@ -1525,16 +1614,25 @@ mod tests {
         assert!(store.download(&meta.hash).await.is_err());
         std::fs::write(store.package_path(&meta.hash), b"PK\x03\x04altered").expect("tamper");
         assert!(store.download(&meta.hash).await.is_err());
+        let mut renamed = meta.clone();
+        renamed.hash = "0".repeat(64);
+        std::fs::write(
+            store.meta_path(&meta.hash),
+            serde_json::to_vec(&renamed).expect("meta json"),
+        )
+        .expect("rename metadata");
+        assert!(store.download(&meta.hash).await.is_err());
 
         let output = String::from_utf8(captured.0.lock().unwrap().clone()).expect("utf-8");
         let refusals: Vec<&str> = output
             .lines()
             .filter(|line| line.contains("package.download_refused"))
             .collect();
-        assert_eq!(refusals.len(), 3, "{output}");
+        assert_eq!(refusals.len(), 4, "{output}");
         assert!(refusals[0].contains("signer_not_configured"));
         assert!(refusals[1].contains("signature_mismatch"));
         assert!(refusals[2].contains("content_mismatch"));
+        assert!(refusals[3].contains("metadata_mismatch"));
     }
 
     /// In strict mode, a package whose metadata lost its signature is neither
@@ -1619,10 +1717,11 @@ mod tests {
         assert!(lenient.search("meta").await.expect("search").is_empty());
     }
 
-    /// Search lists a metadata file only under the hash it names, since a
-    /// download looks a package up by that hash.
+    /// Metadata is accepted only under the hash it records: copied over
+    /// another package's metadata, it is refused on download, and search
+    /// lists it once, under its own hash.
     #[tokio::test]
-    async fn search_lists_metadata_only_under_its_own_hash() {
+    async fn metadata_is_accepted_only_under_its_own_hash() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = DataPackageStore::new(dir.path().to_path_buf())
             .await
@@ -1631,7 +1730,19 @@ mod tests {
             .upload(b"PK\x03\x04listed once", "once.zip", "uid-1")
             .await
             .expect("upload");
+        let other = store
+            .upload(b"PK\x03\x04another package", "other.zip", "uid-2")
+            .await
+            .expect("upload");
         let copy = std::fs::read(store.meta_path(&meta.hash)).expect("read meta");
+        std::fs::write(store.meta_path(&other.hash), &copy).expect("copy over another");
+        let err = store
+            .download(&other.hash)
+            .await
+            .expect_err("metadata of another package");
+        assert!(err.to_string().contains("metadata does not match"), "{err}");
+        assert!(store.download(&meta.hash).await.is_ok());
+
         std::fs::write(store.meta_path(&"0".repeat(64)), &copy).expect("copy under a hash");
         let mut named: PackageMeta = serde_json::from_slice(&copy).expect("meta json");
         named.hash = "copy".to_string();
@@ -1726,6 +1837,55 @@ mod tests {
             names
                 .iter()
                 .all(|n| n.ends_with(".zip") || n.ends_with(".meta.json"))
+        );
+    }
+
+    /// Opening a store removes temporary files that interrupted writes left
+    /// over an hour ago, and nothing else: not a recent one, which may be a
+    /// write in progress in another process, nor files it did not write.
+    #[tokio::test]
+    async fn stale_temporary_files_are_removed_at_startup() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let hash = "a".repeat(64);
+        let two_hours_ago = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        let create = |name: &str, stale: bool| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"x").expect("create");
+            if stale {
+                std::fs::File::options()
+                    .write(true)
+                    .open(&path)
+                    .and_then(|file| file.set_modified(two_hours_ago))
+                    .expect("age");
+            }
+        };
+        create(&format!("{hash}.zip.0011223344556677.tmp"), true);
+        create(&format!("{hash}.meta.json.tmp"), true);
+        create(&format!("{hash}.zip.8899aabbccddeeff.tmp"), false);
+        create("notes.tmp", true);
+        create(&format!("{hash}.zip"), true);
+
+        let _store = DataPackageStore::new(dir.path().to_path_buf())
+            .await
+            .expect("store");
+        let mut names: Vec<String> = std::fs::read_dir(dir.path())
+            .expect("read dir")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                format!("{hash}.zip"),
+                format!("{hash}.zip.8899aabbccddeeff.tmp"),
+                "notes.tmp".to_string(),
+            ]
         );
     }
 

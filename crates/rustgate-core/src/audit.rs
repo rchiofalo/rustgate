@@ -547,6 +547,8 @@ pub fn enrollment_sign_failed(username: &str, client_uid: &str, error: &str) {
 /// `reason` is one of:
 /// - `content_mismatch`: the package no longer matches the SHA-256 it is
 ///   stored under.
+/// - `metadata_mismatch`: the metadata records a different hash from the
+///   one it is stored under (copied from another package, or edited).
 /// - `signature_malformed`: the stored signature is not valid base64.
 /// - `signature_mismatch`: the CA recorded as its signer is configured but
 ///   the signature does not match.
