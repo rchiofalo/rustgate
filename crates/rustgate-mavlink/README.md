@@ -27,8 +27,9 @@ PRs and are deliberately out of scope here.
 - `codec::MavlinkCodec` — implements [`rustgate_core::codec::Codec`] so the
   router can ingest MAVLink alongside CoT and protobuf; payloads are
   carried opaquely (full frame including magic, header, CRC, signature)
-- `crc_extra::crc_extra` — per-message-id CRC seed lookup used by the
-  signing path
+- `crc_extra::crc_extra` — per-message-id CRC-EXTRA lookup for the
+  messages the frame decoder accepts; it rejects IDs it does not know.
+  A test checks every row against the official `mavlink` crate
 - `error::MavlinkError` — typed error enum for frame-decode failures
 
 ## Feature flags

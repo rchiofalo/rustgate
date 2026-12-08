@@ -174,6 +174,9 @@ tempfile = "3"
 criterion = { version = "0.8", features = ["html_reports"] }
 arbitrary = { version = "1", features = ["derive"] }
 proptest = "1"
+# Official MAVLink dialect definitions, used only by the rustgate-mavlink
+# tests to check the CRC_EXTRA table against upstream.
+mavlink = { version = "0.21", default-features = false, features = ["std", "dialect-ardupilotmega"] }
 cms = "0.2.3"
 der = "0.7"
 x509-cert = "0.2"
