@@ -31,6 +31,7 @@
 
 use bytes::Bytes;
 
+use crate::crc::crc16_mcrf4xx;
 use crate::crc_extra::crc_extra;
 use crate::entity::GLOBAL_POSITION_INT_MSG_ID;
 use crate::frame::{HEARTBEAT_MSG_ID, MAVLINK_V1_MAGIC, MAVLINK_V2_MAGIC};
@@ -116,26 +117,6 @@ fn parse_header(frame: &[u8]) -> Option<Header> {
         return None;
     }
     Some(header)
-}
-
-/// CRC-16/MCRF4XX (the MAVLink frame checksum) over `data`, finishing
-/// with the per-message `crc_extra` byte.
-///
-/// Accumulator matches the reference `crc_accumulate` from the MAVLink
-/// spec / pymavlink: init `0xFFFF`, reflected, no final XOR.
-fn crc16_mcrf4xx(data: &[u8], extra: u8) -> u16 {
-    let mut crc: u16 = 0xFFFF;
-    let mut accumulate = |byte: u8| {
-        let mut tmp = byte ^ (crc as u8);
-        tmp ^= tmp << 4;
-        let tmp = u16::from(tmp);
-        crc = (crc >> 8) ^ (tmp << 8) ^ (tmp << 3) ^ (tmp >> 4);
-    };
-    for &b in data {
-        accumulate(b);
-    }
-    accumulate(extra);
-    crc
 }
 
 /// Whether `frame` is a MAVLink actuation/command frame that the

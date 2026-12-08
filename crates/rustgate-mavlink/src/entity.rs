@@ -88,13 +88,12 @@
 //! is **not** byte-identical: HEARTBEAT-only entities cannot encode
 //! back through `from_entity`, the `time_boot_ms` field is recovered
 //! from the `mavlink.global_position_int.time_boot_ms` attribute when
-//! present (else zero), and CRC bytes are filled with zero placeholders
-//! since the framing layer (see [`crate::frame::MavlinkFrameCodec`])
-//! handles signing and CRC verification.
+//! present (else zero), and the encoder computes a real CRC so its
+//! frames pass [`crate::frame::MavlinkFrameCodec`]'s CRC check.
 //!
 //! # Out of scope
 //!
-//! - CRC verification (lives in the framing layer).
+//! - CRC verification (the framing layer does it on ingress).
 //! - Signature generation for v2 signed frames (signing module
 //!   tracked separately in the parent epic).
 //! - Decoding of message IDs other than HEARTBEAT and
@@ -709,14 +708,12 @@ fn parse_uid(uid: &str) -> Option<(u8, u8)> {
 /// Encode a position-bearing [`Entity`] as a `GLOBAL_POSITION_INT`
 /// frame.
 ///
-/// The encoder builds a v2 unsigned frame with zero CRC bytes and no
-/// signature trailer — the framing layer (see
-/// [`crate::frame::MavlinkFrameCodec`]) re-runs CRC and signature
-/// generation when this frame egresses on a real link. Same-codec
-/// round-trip preserves system / component identifiers and lat / lon
-/// / alt values; the sequence number, `time_boot_ms` (when the
-/// inbound carry is absent), and CRC are the only fields that may
-/// not match byte-for-byte.
+/// The encoder builds a v2 unsigned frame with a real CRC and no
+/// signature trailer; signing, if a link needs it, is a separate step.
+/// Same-codec round-trip preserves system / component identifiers and
+/// lat / lon / alt values; the sequence number and `time_boot_ms` (when
+/// the inbound carry is absent) are the only fields that may not match
+/// byte-for-byte.
 fn encode_global_position_int(entity: &Entity) -> Result<Bytes, MavlinkEntityError> {
     let position = entity.position.ok_or_else(|| {
         MavlinkEntityError::UnsupportedEntityKind("entity has no Position".into())
@@ -795,7 +792,9 @@ fn encode_global_position_int(entity: &Entity) -> Result<Bytes, MavlinkEntityErr
     frame.put_u8(((GLOBAL_POSITION_INT_MSG_ID >> 8) & 0xFF) as u8);
     frame.put_u8(((GLOBAL_POSITION_INT_MSG_ID >> 16) & 0xFF) as u8);
     frame.extend_from_slice(&payload);
-    frame.put_u16_le(0); // CRC placeholder — the framing layer re-computes
+    let extra = crate::crc_extra::crc_extra(GLOBAL_POSITION_INT_MSG_ID).unwrap_or(104);
+    let crc = crate::crc::crc16_mcrf4xx(frame.get(1..).unwrap_or_default(), extra);
+    frame.put_u16_le(crc);
 
     Ok(frame.freeze())
 }

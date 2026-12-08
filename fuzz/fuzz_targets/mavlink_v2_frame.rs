@@ -42,8 +42,10 @@ fuzz_target!(|data: &[u8]| {
     // rather than silently spin.
     for _ in 0..=data.len() {
         match codec.decode(&mut buf) {
-            Ok(Some(_frame)) => continue,
-            Ok(None) | Err(_) => break,
+            // An error consumes at least one byte, so keep going: the
+            // frames after a rejected one are what a listener decodes next.
+            Ok(Some(_)) | Err(_) => continue,
+            Ok(None) => break,
         }
     }
 });

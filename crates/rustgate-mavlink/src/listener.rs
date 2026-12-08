@@ -11,7 +11,8 @@
 //! 1. The [`crate::frame::MavlinkFrameCodec`] slices complete frames out
 //!    of the wire and enforces the framing-layer signing policy (v1
 //!    rejected unless allowed; unsigned v2 rejected unless signing is
-//!    relaxed). A frame whose message ID the codec does not know is
+//!    relaxed), and verifies each frame's CRC trailer. A frame whose
+//!    message ID the codec does not know, or whose CRC does not match, is
 //!    skipped and decoding continues; any other framing error ends the
 //!    UDP datagram or closes the TCP connection.
 //! 2. v2 frames are verified against the [`SigningKeyStore`] — signature
@@ -191,15 +192,22 @@ fn credential_message(msg_id: u32) -> Option<&'static str> {
         .map(|&(_, name)| name)
 }
 
-/// Whether a decode error is the codec's unknown-message-ID rejection.
+/// Whether a decode error rejects one frame without saying anything
+/// about the link: an unknown message ID, or a CRC mismatch.
 ///
-/// The codec has already consumed such a frame, so the stream is still
-/// in sync and the caller can skip it. Every other framing error advances
-/// one byte to resync and keeps its terminal handling.
-fn is_unknown_message_id(err: &std::io::Error) -> bool {
+/// The codec has already consumed the rejected frame, so the caller can
+/// keep decoding.
+/// Policy and header errors (unsigned v2, v1 not allowed, malformed
+/// header) keep their terminal handling.
+fn is_skippable(err: &std::io::Error) -> bool {
     err.get_ref()
         .and_then(|inner| inner.downcast_ref::<MavlinkError>())
-        .is_some_and(|e| matches!(e, MavlinkError::UnknownMessageId { .. }))
+        .is_some_and(|e| {
+            matches!(
+                e,
+                MavlinkError::UnknownMessageId { .. } | MavlinkError::CrcMismatch { .. }
+            )
+        })
 }
 
 /// Static configuration for a single MAVLink listener.
@@ -447,10 +455,10 @@ impl ListenerCtx {
             match codec.decode(&mut buf) {
                 Ok(Some(frame)) => self.process_frame(frame.freeze(), peer),
                 Ok(None) => break,
-                Err(e) if is_unknown_message_id(&e) => {
+                Err(e) if is_skippable(&e) => {
                     // `trace`, like the codec's resync log: an autopilot (or a
                     // hostile sender) can produce this on every frame.
-                    trace!(peer = %peer, error = %e, "skipping MAVLink frame with unknown MSG_ID");
+                    trace!(peer = %peer, error = %e, "skipping rejected MAVLink frame");
                 }
                 Err(e) => {
                     // Framing-layer rejection (v1 disallowed, unsigned v2,
@@ -480,10 +488,10 @@ async fn handle_tcp_connection(
             match codec.decode(&mut buf) {
                 Ok(Some(frame)) => ctx.process_frame(frame.freeze(), peer),
                 Ok(None) => break,
-                Err(e) if is_unknown_message_id(&e) => {
+                Err(e) if is_skippable(&e) => {
                     // `trace`, like the codec's resync log: an autopilot (or a
                     // hostile sender) can produce this on every frame.
-                    trace!(peer = %peer, error = %e, "skipping MAVLink frame with unknown MSG_ID");
+                    trace!(peer = %peer, error = %e, "skipping rejected MAVLink frame");
                 }
                 Err(e) => {
                     debug!(peer = %peer, error = %e, "MAVLink TCP frame rejected; closing");
@@ -776,6 +784,55 @@ mod tests {
         datagram.extend_from_slice(&signed(1002, 0));
         ctx.drain_datagram(&datagram, peer());
         assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    /// `signed(..)` with one payload byte flipped, so its CRC fails.
+    fn corrupted(timestamp: u64) -> Bytes {
+        let mut frame = BytesMut::from(&signed(timestamp, 0)[..]);
+        frame[11] ^= 0x01;
+        frame.freeze()
+    }
+
+    #[test]
+    fn datagram_skips_frame_with_bad_crc_and_delivers_the_rest() {
+        // #1856: a corrupted frame is rejected, and the valid frames
+        // around it in the same datagram are still delivered.
+        let (ctx, seen) = signed_link_ctx();
+        let mut datagram = BytesMut::new();
+        datagram.extend_from_slice(&signed(1000, 0));
+        datagram.extend_from_slice(&corrupted(1001));
+        datagram.extend_from_slice(&signed(1002, 0));
+        ctx.drain_datagram(&datagram, peer());
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn tcp_connection_survives_bad_crc() {
+        use tokio::io::AsyncWriteExt;
+
+        let (ctx, seen) = signed_link_ctx();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, peer) = listener.accept().await.unwrap();
+        let task = tokio::spawn(handle_tcp_connection(
+            server,
+            peer,
+            Arc::new(ctx),
+            Arc::new(Notify::new()),
+        ));
+
+        client.write_all(&corrupted(1000)).await.unwrap();
+        client.write_all(&signed(1001, 0)).await.unwrap();
+        wait_for(&seen, 1).await;
+        assert!(!task.is_finished(), "connection must stay open");
+
+        drop(client);
+        timeout(std::time::Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]

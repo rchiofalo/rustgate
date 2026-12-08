@@ -38,6 +38,9 @@
 //!   table lookup or pin memory by allocating per-frame on every unknown
 //!   ID. Returning a typed error keeps the rejection allocation-free and
 //!   panic-free.
+//! - [`MavlinkError::CrcMismatch`] — the frame's CRC trailer does not
+//!   match its contents. The codec consumes the frame and decoding
+//!   continues with the next one.
 
 use std::io;
 
@@ -102,6 +105,14 @@ pub enum MavlinkError {
     /// the decode hot path or drive an allocation per frame.
     #[error("MAVLink frame rejected: unknown MSG_ID {id} (no CRC-EXTRA entry)")]
     UnknownMessageId { id: u32 },
+
+    /// The frame's CRC-16/MCRF4XX trailer does not match its contents
+    /// and its `MSG_ID`'s CRC-EXTRA byte (#1856): corrupted in transit,
+    /// a false sync on a magic byte inside another frame's payload, or a
+    /// sender using a different definition of that message. The codec
+    /// consumes the frame, so decoding continues with the next one.
+    #[error("MAVLink frame rejected: CRC mismatch for MSG_ID {id}")]
+    CrcMismatch { id: u32 },
 }
 
 impl From<MavlinkError> for io::Error {

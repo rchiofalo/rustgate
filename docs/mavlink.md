@@ -104,10 +104,13 @@ Ingested frames become `RoutableMessage`s with `source_protocol =
 "mavlink"` and `MessageType::Mavlink`, routed to the per-listener
 destination (a group, or broadcast).
 
-A frame whose message ID the decoder does not know is skipped, and the
-rest of the stream or datagram is still read. Any other framing error
-(an unsigned v2 frame on a signing listener, v1 when it is not allowed,
-a malformed header) closes the TCP connection or ends the UDP datagram.
+The decoder verifies every frame's CRC-16/MCRF4XX trailer against its
+message's CRC-EXTRA byte. A frame whose CRC does not match (corrupted in
+transit) or whose message ID the decoder does not know is consumed and
+skipped, and the rest of the stream or datagram is still read. A bit flip
+in a frame's length byte can still misframe the frames after it. Any other framing error (an unsigned
+v2 frame on a signing listener, v1 when it is not allowed, a malformed
+header) closes the TCP connection or ends the UDP datagram.
 
 Messages that carry a credential in plain text are never routed, even
 when their signature verifies: `CHANGE_OPERATOR_CONTROL` (passkey),

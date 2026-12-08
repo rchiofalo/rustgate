@@ -4,10 +4,11 @@
 //! MAVLink v1 and v2 frame parser.
 //!
 //! This module implements the byte-level framing state machine used by
-//! every MAVLink transport in rustgate. It knows how long a frame is and
-//! how to resynchronise after corruption — nothing more. CRC verification
-//! and signature checking live in a separate `signing` module (future PR)
-//! because those concerns also need the replay-timestamp table.
+//! every MAVLink transport in rustgate. It knows how long a frame is, how
+//! to resynchronise after corruption, and verifies each frame's CRC
+//! trailer against its message's CRC-EXTRA byte (#1856). Signature
+//! checking lives in [`crate::signing`] because it also needs the
+//! replay-timestamp table.
 //!
 //! # Wire layout
 //!
@@ -158,9 +159,8 @@ rustgate_core::on_callback!(
 /// different operational signal from "signing rollout incomplete" or
 /// "sender uses a non-standard dialect".
 ///
-/// Marked `#[non_exhaustive]` so a future rejection class (e.g. CRC
-/// mismatch once the signing layer lands) can be added without a
-/// breaking API change.
+/// Marked `#[non_exhaustive]` so a future rejection class can be added
+/// without a breaking API change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RejectionReason {
@@ -175,6 +175,10 @@ pub enum RejectionReason {
     /// it. Indicates either a non-standard dialect or a hostile sender
     /// fishing for unknown IDs.
     UnknownMessageId(u32),
+    /// A frame's CRC trailer does not match its contents (#1856).
+    /// Indicates corruption in transit, a false sync, or a dialect
+    /// mismatch for that `MSG_ID`.
+    CrcMismatch(u32),
 }
 
 rustgate_core::on_callback!(
@@ -241,8 +245,8 @@ impl MavlinkVersion {
 /// Slices complete v1 or v2 frames out of a TCP/UDP byte stream. The
 /// emitted [`BytesMut`] contains the entire frame — magic byte, header,
 /// payload, CRC, and (for signed v2) signature — so downstream stages
-/// can verify the CRC, check the signature, or forward the bytes
-/// opaquely without re-assembly.
+/// can check the signature or forward the bytes opaquely without
+/// re-assembly. The CRC has already been verified.
 ///
 /// # Signing policy
 ///
@@ -282,7 +286,7 @@ pub struct MavlinkFrameCodec {
     on_heartbeat: Option<OnMavlinkHeartbeat>,
     /// Optional observer fired once per frame the codec rejected at
     /// the framing layer (v1 disallowed, unsigned v2 with signing
-    /// required, unknown MSG_ID). The listener crate wires this to
+    /// required, unknown MSG_ID, CRC mismatch). The listener crate wires this to
     /// emit the matching audit event through `rustgate_core::audit`
     /// and increment the rejection counter; the codec stays free of
     /// `tracing` and `prometheus` deps on the rejection path.
@@ -563,6 +567,29 @@ impl Decoder for MavlinkFrameCodec {
             return Ok(None);
         }
 
+        // CRC check (#1856). On a mismatch the whole frame is consumed,
+        // as the MAVLink reference parsers do. Advancing one byte instead
+        // would re-parse the bad frame's own payload, CRC and signature,
+        // where any 0xFD / 0xFE byte becomes a false header that ends the
+        // link, and would let a sender make the decoder re-checksum
+        // hundreds of bytes per byte sent. An ID without a CRC-EXTRA
+        // entry cannot be checked; it is rejected below as
+        // `UnknownMessageId`.
+        if let Some(candidate) = src.get(..total)
+            && let Some(msg_id) = parse_msg_id(candidate)
+            && let Some(extra) = crate::crc_extra::crc_extra(msg_id)
+            && !crc_matches(candidate, extra)
+        {
+            self.pending_total_len = None;
+            src.advance(total);
+            return Err(self
+                .reject(
+                    RejectionReason::CrcMismatch(msg_id),
+                    MavlinkError::CrcMismatch { id: msg_id },
+                )
+                .into());
+        }
+
         // Clear pending_total_len BEFORE splitting so that a panic
         // between these two lines (e.g., OOM) cannot leave the codec in
         // a state where it thinks it is mid-frame on a buffer that no
@@ -571,10 +598,10 @@ impl Decoder for MavlinkFrameCodec {
         let frame = src.split_to(total);
 
         // CRC-EXTRA gate (F-73): the dialect catalogue's `crc_extra`
-        // byte is required to authenticate the frame's CRC trailer. A
-        // frame whose `MSG_ID` is not in the lookup table cannot be
-        // verified — accepting it would either bypass the CRC check
-        // silently or panic via `unwrap()` on the table lookup. The
+        // byte is required to verify the frame's CRC trailer (checked
+        // above). A frame whose `MSG_ID` is not in the lookup table
+        // cannot be verified — accepting it would either bypass the CRC
+        // check silently or panic via `unwrap()` on the table lookup. The
         // lookup uses `Option`-returning `crc_extra::crc_extra` so an
         // attacker who streams frames with random `MSG_ID`s drives
         // neither a panic nor a per-frame allocation; the rejection
@@ -626,6 +653,32 @@ impl Decoder for MavlinkFrameCodec {
         }
 
         Ok(Some(frame))
+    }
+}
+
+/// Whether `frame`'s CRC trailer matches CRC-16/MCRF4XX over `LEN`
+/// through the end of the payload, finished with `extra`.
+///
+/// `false` for any frame too short to hold its declared payload and
+/// trailer, so a malformed buffer fails closed.
+fn crc_matches(frame: &[u8], extra: u8) -> bool {
+    let header_len = match frame.first() {
+        Some(&MAVLINK_V1_MAGIC) => MAVLINK_V1_HEADER_LEN,
+        Some(&MAVLINK_V2_MAGIC) => MAVLINK_V2_HEADER_LEN,
+        _ => return false,
+    };
+    let Some(&len) = frame.get(1) else {
+        return false;
+    };
+    let crc_offset = header_len + usize::from(len);
+    match (
+        frame.get(1..crc_offset),
+        frame.get(crc_offset..crc_offset + MAVLINK_CRC_LEN),
+    ) {
+        (Some(covered), Some(&[lo, hi])) => {
+            crate::crc::crc16_mcrf4xx(covered, extra) == u16::from_le_bytes([lo, hi])
+        }
+        _ => false,
     }
 }
 
@@ -772,9 +825,19 @@ mod tests {
             .with_require_signing(false)
     }
 
+    /// Append the CRC trailer a real sender would compute over the header
+    /// and payload already in `buf`. IDs without a CRC-EXTRA entry get
+    /// `0` as their extra byte; the decoder rejects them before the CRC.
+    fn put_crc(buf: &mut BytesMut) {
+        let extra = parse_msg_id(buf)
+            .and_then(crate::crc_extra::crc_extra)
+            .unwrap_or(0);
+        let crc = crate::crc::crc16_mcrf4xx(&buf[1..], extra);
+        buf.put_u16_le(crc);
+    }
+
     /// Build a valid v1 frame with a `LEN`-byte payload filled with a
-    /// single repeating byte. CRC bytes are zeroed — the framer does not
-    /// verify them.
+    /// single repeating byte.
     fn v1_frame(len: u8, payload_byte: u8) -> BytesMut {
         let mut buf =
             BytesMut::with_capacity(MAVLINK_V1_HEADER_LEN + len as usize + MAVLINK_CRC_LEN);
@@ -787,7 +850,7 @@ mod tests {
         for _ in 0..len {
             buf.put_u8(payload_byte);
         }
-        buf.put_u16_le(0); // crc (not verified here)
+        put_crc(&mut buf);
         buf
     }
 
@@ -810,7 +873,7 @@ mod tests {
         for _ in 0..len {
             buf.put_u8(payload_byte);
         }
-        buf.put_u16_le(0); // crc
+        put_crc(&mut buf);
         if signed {
             for _ in 0..MAVLINK_SIGNATURE_LEN {
                 buf.put_u8(0);
@@ -1274,7 +1337,7 @@ mod tests {
                 _ => 0,
             });
         }
-        buf.put_u16_le(0); // crc
+        put_crc(&mut buf);
         buf
     }
 
@@ -1309,7 +1372,7 @@ mod tests {
                 _ => 0,
             });
         }
-        buf.put_u16_le(0); // crc
+        put_crc(&mut buf);
         if signed {
             for _ in 0..MAVLINK_SIGNATURE_LEN {
                 buf.put_u8(0);
@@ -1561,6 +1624,112 @@ mod tests {
             .expect("opt-out is panic-free")
             .expect("frame decodes");
         assert_eq!(decoded, frame);
+    }
+
+    /// Frames serialized by the official `mavlink` crate (0.21,
+    /// `ardupilotmega` dialect, system 1, component 1, sequence 7), so
+    /// the CRC check is tested against an independent implementation.
+    const OFFICIAL_HEARTBEAT_V1: [u8; 17] = [
+        0xFE, 0x09, 0x07, 0x01, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x03, 0x01, 0x04, 0x03,
+        0x70, 0xC8,
+    ];
+    const OFFICIAL_HEARTBEAT_V2: [u8; 21] = [
+        0xFD, 0x09, 0x00, 0x00, 0x07, 0x01, 0x01, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02,
+        0x03, 0x01, 0x04, 0x03, 0x2E, 0xC9,
+    ];
+    const OFFICIAL_GLOBAL_POSITION_INT_V1: [u8; 36] = [
+        0xFE, 0x1C, 0x07, 0x01, 0x01, 0x21, 0x40, 0xE2, 0x01, 0x00, 0x4A, 0x52, 0x40, 0x1C, 0x43,
+        0xF4, 0x17, 0x05, 0x40, 0x72, 0x07, 0x00, 0xE0, 0x2E, 0x00, 0x00, 0x0A, 0x00, 0xFB, 0xFF,
+        0x00, 0x00, 0x28, 0x23, 0xF8, 0x94,
+    ];
+    const OFFICIAL_GLOBAL_POSITION_INT_V2: [u8; 40] = [
+        0xFD, 0x1C, 0x00, 0x00, 0x07, 0x01, 0x01, 0x21, 0x00, 0x00, 0x40, 0xE2, 0x01, 0x00, 0x4A,
+        0x52, 0x40, 0x1C, 0x43, 0xF4, 0x17, 0x05, 0x40, 0x72, 0x07, 0x00, 0xE0, 0x2E, 0x00, 0x00,
+        0x0A, 0x00, 0xFB, 0xFF, 0x00, 0x00, 0x28, 0x23, 0x6C, 0x12,
+    ];
+
+    #[test]
+    fn frames_from_the_official_implementation_pass_the_crc_check() {
+        for frame in [
+            &OFFICIAL_HEARTBEAT_V1[..],
+            &OFFICIAL_HEARTBEAT_V2[..],
+            &OFFICIAL_GLOBAL_POSITION_INT_V1[..],
+            &OFFICIAL_GLOBAL_POSITION_INT_V2[..],
+        ] {
+            let mut codec = permissive_codec();
+            let mut buf = BytesMut::from(frame);
+            let decoded = codec
+                .decode(&mut buf)
+                .expect("official frame must pass the CRC check")
+                .expect("frame decodes");
+            assert_eq!(&decoded[..], frame);
+            assert!(buf.is_empty());
+        }
+    }
+
+    #[test]
+    fn corrupted_frame_is_rejected_and_the_next_frame_still_decodes() {
+        // #1856: a bit flip in transit must not be routed, and must not
+        // take the following good frame with it.
+        let mut codec = permissive_codec();
+        let mut corrupted = OFFICIAL_HEARTBEAT_V2;
+        corrupted[12] ^= 0x01; // inside the payload
+        let mut buf = BytesMut::new();
+        buf.extend_from_slice(&corrupted);
+        buf.extend_from_slice(&OFFICIAL_GLOBAL_POSITION_INT_V2);
+
+        let err = codec
+            .decode(&mut buf)
+            .expect_err("bad CRC must be rejected");
+        let mav = err
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<MavlinkError>())
+            .expect("typed MavlinkError preserved");
+        assert!(matches!(mav, MavlinkError::CrcMismatch { id: 0 }));
+        assert!(codec.pending_total_len.is_none());
+        // The whole corrupted frame was consumed, so the next decode
+        // starts exactly at the good frame.
+        assert_eq!(buf.len(), OFFICIAL_GLOBAL_POSITION_INT_V2.len());
+        let next = codec
+            .decode(&mut buf)
+            .expect("the good frame must decode")
+            .expect("a whole frame is buffered");
+        assert_eq!(&next[..], &OFFICIAL_GLOBAL_POSITION_INT_V2[..]);
+    }
+
+    #[test]
+    fn corrupted_v1_frame_is_rejected() {
+        let mut codec = permissive_codec();
+        let mut corrupted = OFFICIAL_GLOBAL_POSITION_INT_V1;
+        let last = corrupted.len() - 1;
+        corrupted[last] ^= 0x80; // in the CRC trailer itself
+        let mut buf = BytesMut::from(&corrupted[..]);
+        let err = codec
+            .decode(&mut buf)
+            .expect_err("bad CRC must be rejected");
+        let mav = err
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<MavlinkError>())
+            .expect("typed MavlinkError preserved");
+        assert!(matches!(mav, MavlinkError::CrcMismatch { id: 33 }));
+    }
+
+    #[test]
+    fn rejection_observer_fires_for_crc_mismatch() {
+        let log: Arc<Mutex<Vec<RejectionReason>>> = Arc::new(Mutex::new(Vec::new()));
+        let log_clone = Arc::clone(&log);
+        let cb: OnMavlinkRejection = Arc::new(move |reason| {
+            log_clone.lock().unwrap().push(reason);
+        });
+        let mut codec = permissive_codec().with_on_rejection(cb);
+        let mut corrupted = OFFICIAL_HEARTBEAT_V1;
+        corrupted[8] ^= 0x10;
+        let mut buf = BytesMut::from(&corrupted[..]);
+        let _ = codec.decode(&mut buf).expect_err("bad CRC rejected");
+        assert_eq!(
+            log.lock().unwrap().first(),
+            Some(&RejectionReason::CrcMismatch(0))
+        );
     }
 
     #[test]
