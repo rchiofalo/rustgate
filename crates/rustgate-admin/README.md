@@ -181,7 +181,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-121 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+122 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -333,7 +333,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>server</code> (<code>src/server.rs</code>): 35 functions</summary>
+<summary><code>server</code> (<code>src/server.rs</code>): 36 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -372,6 +372,7 @@ No functions: this module only declares types, constants or child modules.
 | [`handle_request`](src/server.rs) | fn |  | private |  |
 | [`authz_health_response`](src/server.rs) | fn |  | private | Build a JSON response for the `/health/authz` endpoint. |
 | [`serve`](src/server.rs) | async fn |  | pub | Serve Prometheus metrics and health endpoints at the given address. |
+| [`serve_on_listener`](src/server.rs) | async fn |  | pub | Like `serve`, on a listener the caller has already bound. |
 
 </details>
 

@@ -8,7 +8,6 @@
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::Write as _;
-use std::net::TcpListener;
 use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,6 +19,8 @@ use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
+mod support;
+
 /// Kills the server process when the test ends, pass or fail.
 struct Server(Child);
 
@@ -30,14 +31,6 @@ impl Drop for Server {
     }
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 fn write_file(dir: &std::path::Path, name: &str, contents: &str) -> std::path::PathBuf {
     let path = dir.join(name);
     std::fs::File::create(&path)
@@ -45,18 +38,6 @@ fn write_file(dir: &std::path::Path, name: &str, contents: &str) -> std::path::P
         .write_all(contents.as_bytes())
         .unwrap();
     path
-}
-
-async fn wait_for_listener(port: u16, log: &std::path::Path) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let log = std::fs::read_to_string(log).unwrap_or_default();
-    panic!("server did not start listening on port {port}; log:\n{log}");
 }
 
 async fn connect(port: u16, client: &TestCert, ca: &TestCa) -> TlsStream<TcpStream> {
@@ -107,14 +88,16 @@ async fn revoked_session_is_evicted_without_restart() {
     }
     let ca_path = write_file(dir.path(), "ca.pem", &ca.cert_pem);
     let crl = write_file(dir.path(), "crl.pem", &ca.generate_crl(&[]));
-    let port = free_port();
     let log = std::fs::File::create(dir.path().join("server.log")).unwrap();
 
     let _server = Server(
         Command::new(env!("CARGO_BIN_EXE_rustgate"))
+            // Pin the level: `bound_port` and the log and audit checks need
+            // info-level events, which an inherited RUST_LOG=warn would hide.
+            .env("RUST_LOG", "info")
             .args([
                 "--bind",
-                &format!("127.0.0.1:{port}"),
+                "127.0.0.1:0",
                 "--cert",
                 cert.to_str().unwrap(),
                 "--key",
@@ -133,7 +116,7 @@ async fn revoked_session_is_evicted_without_restart() {
             .spawn()
             .expect("start rustgate"),
     );
-    wait_for_listener(port, &dir.path().join("server.log")).await;
+    let port = support::bound_port(&dir.path().join("server.log"), "listening").await;
 
     let mut alice_conn = connect(port, &alice, &ca).await;
     let mut bob_conn = connect(port, &bob, &ca).await;

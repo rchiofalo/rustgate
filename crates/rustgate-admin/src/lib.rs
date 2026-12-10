@@ -72,7 +72,7 @@ pub use server::VideoApiHandler;
 pub use server::{
     AclApiHandler, CheckStatus, DEFAULT_MAX_HTTP_CONNECTIONS, DependencyCheck, HealthState,
     MgmtApiHandler, ReadinessReport, ReadinessState, RouterSlot, cert_expiry_seconds, init,
-    register_metrics, serve,
+    register_metrics, serve, serve_on_listener,
 };
 #[cfg(feature = "video")]
 pub use video::{DEFAULT_VIDEO_TTL, VideoEntry, VideoStreamCatalog};
