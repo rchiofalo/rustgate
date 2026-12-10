@@ -349,6 +349,7 @@ fn insert_entity_type(
 
 /// Encode an [`Entity`] as an Entity State PDU.
 fn encode_entity_state(entity: &Entity) -> Result<Bytes, DisEntityError> {
+    let attrs = entity.attr_namespace(DIS_PREFIX);
     let position = entity
         .position
         .ok_or_else(|| DisEntityError::UnsupportedEntityKind("entity has no Position".into()))?;
@@ -373,9 +374,9 @@ fn encode_entity_state(entity: &Entity) -> Result<Bytes, DisEntityError> {
         })?;
 
     let location_ecef = match (
-        attr_float(entity, "location_ecef_x"),
-        attr_float(entity, "location_ecef_y"),
-        attr_float(entity, "location_ecef_z"),
+        attrs.float("location_ecef_x"),
+        attrs.float("location_ecef_y"),
+        attrs.float("location_ecef_z"),
     ) {
         // Same-codec round trip: prefer the lossless ECEF carry from
         // the attribute bag.
@@ -404,14 +405,15 @@ fn encode_entity_state(entity: &Entity) -> Result<Bytes, DisEntityError> {
     let alternative_entity_type =
         entity_type_from_attrs(entity, "alternative_entity_type").unwrap_or(entity_type);
 
-    let force_id = attr_int(entity, "force_id")
+    let force_id = attrs
+        .int("force_id")
         .and_then(|v| u8::try_from(v).ok())
         .map_or(ForceId::Other, ForceId::from_u8);
 
     let linear_velocity = match (
-        attr_float(entity, "linear_velocity_x_mps"),
-        attr_float(entity, "linear_velocity_y_mps"),
-        attr_float(entity, "linear_velocity_z_mps"),
+        attrs.float("linear_velocity_x_mps"),
+        attrs.float("linear_velocity_y_mps"),
+        attrs.float("linear_velocity_z_mps"),
     ) {
         (Some(x), Some(y), Some(z)) => [x as f32, y as f32, z as f32],
         _ => {
@@ -427,20 +429,23 @@ fn encode_entity_state(entity: &Entity) -> Result<Bytes, DisEntityError> {
     };
 
     let orientation = [
-        attr_float(entity, "orientation_psi_rad").unwrap_or(0.0) as f32,
-        attr_float(entity, "orientation_theta_rad").unwrap_or(0.0) as f32,
-        attr_float(entity, "orientation_phi_rad").unwrap_or(0.0) as f32,
+        attrs.float("orientation_psi_rad").unwrap_or(0.0) as f32,
+        attrs.float("orientation_theta_rad").unwrap_or(0.0) as f32,
+        attrs.float("orientation_phi_rad").unwrap_or(0.0) as f32,
     ];
 
-    let appearance = attr_int(entity, "appearance")
+    let appearance = attrs
+        .int("appearance")
         .and_then(|v| u32::try_from(v).ok())
         .unwrap_or(0);
-    let capabilities = attr_int(entity, "capabilities")
+    let capabilities = attrs
+        .int("capabilities")
         .and_then(|v| u32::try_from(v).ok())
         .unwrap_or(0);
 
     let mut dead_reckoning = crate::entity_state::DeadReckoningParameters {
-        algorithm: attr_int(entity, "dead_reckoning.algorithm")
+        algorithm: attrs
+            .int("dead_reckoning.algorithm")
             .and_then(|v| u8::try_from(v).ok())
             .unwrap_or(2), // DRM_FPW (linear motion) is the most common default
         other_parameters: [0; 15],
@@ -449,17 +454,18 @@ fn encode_entity_state(entity: &Entity) -> Result<Bytes, DisEntityError> {
     };
     // Round-trip the angular velocity from the attribute carry so a
     // same-codec encode preserves the wire form.
-    if let Some(rate_x) = attr_float(entity, "angular_velocity_x_rad_s") {
+    if let Some(rate_x) = attrs.float("angular_velocity_x_rad_s") {
         dead_reckoning.angular_velocity[0] = rate_x as f32;
     }
-    if let Some(rate_y) = attr_float(entity, "angular_velocity_y_rad_s") {
+    if let Some(rate_y) = attrs.float("angular_velocity_y_rad_s") {
         dead_reckoning.angular_velocity[1] = rate_y as f32;
     }
-    if let Some(rate_z) = attr_float(entity, "angular_velocity_z_rad_s") {
+    if let Some(rate_z) = attrs.float("angular_velocity_z_rad_s") {
         dead_reckoning.angular_velocity[2] = rate_z as f32;
     }
 
-    let marking_charset = attr_int(entity, "marking_charset")
+    let marking_charset = attrs
+        .int("marking_charset")
         .and_then(|v| u8::try_from(v).ok())
         .unwrap_or(1); // 1 = ASCII
     let marking = entity.callsign.clone().unwrap_or_default();
@@ -514,48 +520,47 @@ fn parse_entity_id(uid: &str) -> Option<EntityId> {
 /// synthesised by a non-DIS codec but the attributes were populated
 /// through a previous decode.
 fn entity_id_from_attrs(entity: &Entity) -> Option<EntityId> {
+    let attrs = entity.attr_namespace(DIS_PREFIX);
     Some(EntityId {
-        site: attr_int(entity, "entity_id.site").and_then(|v| u16::try_from(v).ok())?,
-        application: attr_int(entity, "entity_id.application")
+        site: attrs
+            .int("entity_id.site")
             .and_then(|v| u16::try_from(v).ok())?,
-        entity: attr_int(entity, "entity_id.entity").and_then(|v| u16::try_from(v).ok())?,
+        application: attrs
+            .int("entity_id.application")
+            .and_then(|v| u16::try_from(v).ok())?,
+        entity: attrs
+            .int("entity_id.entity")
+            .and_then(|v| u16::try_from(v).ok())?,
     })
 }
 
 /// Recover an [`EntityType`] from the attribute-bag carry under the
 /// given key prefix (`"entity_type"` or `"alternative_entity_type"`).
 fn entity_type_from_attrs(entity: &Entity, key_prefix: &str) -> Option<EntityType> {
+    let attrs = entity.attr_namespace(DIS_PREFIX);
     Some(EntityType {
-        kind: attr_int(entity, &format!("{key_prefix}.kind")).and_then(|v| u8::try_from(v).ok())?,
-        domain: attr_int(entity, &format!("{key_prefix}.domain"))
+        kind: attrs
+            .int(&format!("{key_prefix}.kind"))
             .and_then(|v| u8::try_from(v).ok())?,
-        country: attr_int(entity, &format!("{key_prefix}.country"))
+        domain: attrs
+            .int(&format!("{key_prefix}.domain"))
+            .and_then(|v| u8::try_from(v).ok())?,
+        country: attrs
+            .int(&format!("{key_prefix}.country"))
             .and_then(|v| u16::try_from(v).ok())?,
-        category: attr_int(entity, &format!("{key_prefix}.category"))
+        category: attrs
+            .int(&format!("{key_prefix}.category"))
             .and_then(|v| u8::try_from(v).ok())?,
-        subcategory: attr_int(entity, &format!("{key_prefix}.subcategory"))
+        subcategory: attrs
+            .int(&format!("{key_prefix}.subcategory"))
             .and_then(|v| u8::try_from(v).ok())?,
-        specific: attr_int(entity, &format!("{key_prefix}.specific"))
+        specific: attrs
+            .int(&format!("{key_prefix}.specific"))
             .and_then(|v| u8::try_from(v).ok())?,
-        extra: attr_int(entity, &format!("{key_prefix}.extra"))
+        extra: attrs
+            .int(&format!("{key_prefix}.extra"))
             .and_then(|v| u8::try_from(v).ok())?,
     })
-}
-
-/// Look up an integer attribute under the `dis.<key>` namespace.
-fn attr_int(entity: &Entity, key: &str) -> Option<i64> {
-    match entity.attributes.get(&format!("{DIS_PREFIX}{key}")) {
-        Some(AttributeValue::Int(v)) => Some(*v),
-        _ => None,
-    }
-}
-
-/// Look up a float attribute under the `dis.<key>` namespace.
-fn attr_float(entity: &Entity, key: &str) -> Option<f64> {
-    match entity.attributes.get(&format!("{DIS_PREFIX}{key}")) {
-        Some(AttributeValue::Float(v)) => Some(*v),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -633,14 +638,32 @@ mod tests {
         assert_eq!(entity1.callsign, entity2.callsign);
         // ECEF carry should preserve the location wire-byte-exactly.
         let ecef1 = [
-            attr_float(&entity1, "location_ecef_x").expect("x1"),
-            attr_float(&entity1, "location_ecef_y").expect("y1"),
-            attr_float(&entity1, "location_ecef_z").expect("z1"),
+            entity1
+                .attr_namespace(DIS_PREFIX)
+                .float("location_ecef_x")
+                .expect("x1"),
+            entity1
+                .attr_namespace(DIS_PREFIX)
+                .float("location_ecef_y")
+                .expect("y1"),
+            entity1
+                .attr_namespace(DIS_PREFIX)
+                .float("location_ecef_z")
+                .expect("z1"),
         ];
         let ecef2 = [
-            attr_float(&entity2, "location_ecef_x").expect("x2"),
-            attr_float(&entity2, "location_ecef_y").expect("y2"),
-            attr_float(&entity2, "location_ecef_z").expect("z2"),
+            entity2
+                .attr_namespace(DIS_PREFIX)
+                .float("location_ecef_x")
+                .expect("x2"),
+            entity2
+                .attr_namespace(DIS_PREFIX)
+                .float("location_ecef_y")
+                .expect("y2"),
+            entity2
+                .attr_namespace(DIS_PREFIX)
+                .float("location_ecef_z")
+                .expect("z2"),
         ];
         assert_eq!(ecef1, ecef2);
     }

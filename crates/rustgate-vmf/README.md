@@ -164,7 +164,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-51 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+50 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -200,7 +200,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>codec</code> (<code>src/codec.rs</code>): 11 functions</summary>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 10 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -213,7 +213,6 @@ No functions: this module only declares types, constants or child modules.
 | [`populate_attributes`](src/codec.rs) | fn |  | private | Walk header + body and dump every decoded scalar into the `vmf.*` attribute namespace so a same-codec round-trip recovers the values that are not first-class on `Entity`. |
 | [`classify_kind`](src/codec.rs) | fn |  | private | Coarse `EntityKind` classification for a K05.1 report. |
 | [`parse_uid`](src/codec.rs) | fn |  | private | Recover the reporting URN from a `vmf-<8 hex>` UID. |
-| [`attr_int`](src/codec.rs) | fn |  | private | Look up an integer attribute under the `vmf.<key>` namespace. |
 | [`dtg_to_systemtime`](src/codec.rs) | fn |  | private | Convert a wire-format DTG into a `SystemTime`. |
 
 </details>
