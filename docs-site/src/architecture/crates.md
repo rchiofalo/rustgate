@@ -220,7 +220,7 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 |---|---|
 | [`rustgate-correlation`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-correlation/README.md) | Multi-sensor track correlation engine — fuses CoT / Link 16 / MAVLink / DIS / SAPIENT reports of the same physical object into a single FusedEntity |
 | [`rustgate-guard`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-guard/README.md) | Cross-domain content inspection guard: rate limit, mandatory marking, dedicated audit chain |
-| [`rustgate-inference`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-inference/README.md) | Edge ML inference pipeline: pluggable model-backend trait (mock backend today; ONNX planned), hot-reloadable model set, back-annotation of routed entities |
+| [`rustgate-inference`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-inference/README.md) | Edge ML inference pipeline: pluggable model-backend trait (mock backend behind `inference-mock` today; ONNX planned), hot-reloadable model set, back-annotation of routed entities |
 | [`rustgate-missions`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-missions/README.md) | Data package store: content-addressed packages with HMAC-SHA256 integrity tags |
 
 ## Partner and platform integrations
