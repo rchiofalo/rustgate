@@ -843,7 +843,8 @@ mod tests {
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect();
-        assert_eq!(env.tag, expected);
+        // The key is in the message so a failure can be reproduced.
+        assert_eq!(env.tag, expected, "key {key:?}");
         assert_eq!(env.tag.len(), 64);
         verify_envelope(&env, &key).unwrap();
 
