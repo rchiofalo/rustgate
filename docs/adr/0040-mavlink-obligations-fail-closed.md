@@ -45,9 +45,9 @@ everything else from the recipient.
 1. `rustgate_mavlink::obligations::CLASSIFIED` records three flags per
    message ID:
    - **position**: latitude and longitude, local x / y, altitude or
-     height, or velocity, since with a known starting point those are
-     enough to reconstruct the position. Attitude and heading alone do
-     not count.
+     height (including barometric pressure, which gives altitude), or
+     velocity, since with a known starting point those are enough to
+     reconstruct the position. Attitude and heading alone do not count.
    - **command**: anything that asks the vehicle to do or send something
      or changes its state (commands, mode and parameter writes, mission
      transfer, setpoints, requests). It also covers input a vehicle acts
@@ -63,8 +63,9 @@ everything else from the recipient.
    classified, so the decision is made when a message is let in.
 4. The router applies the obligations to MAVLink as follows:
    - **`MaskPoint`**: `GLOBAL_POSITION_INT` is masked in place. Its
-     position and altitude are zeroed as before, and now its velocity and
-     heading too. A frame without a position forwards unchanged and is no
+     position and altitude are zeroed as before, now its velocity too,
+     and its heading is set to the spec's "unknown" value (`UINT16_MAX`)
+     so a masked frame is not read as "heading north". A frame without a position forwards unchanged and is no
      longer audited, since nothing failed. Any other frame is withheld.
    - **`DegradePosition`**: the same as `MaskPoint`. MAVLink has no
      precision-reducing actuator, so `GLOBAL_POSITION_INT` is masked
@@ -72,13 +73,24 @@ everything else from the recipient.
    - **`StripPii`**: a frame with an identity is withheld; any other frame
      forwards.
    - **`MaskCommand`**: a frame flagged as a command is withheld, including
-     an unparseable one.
+     an unparseable one. With `MaskPayload` in the same list, the frame
+     is withheld rather than replaced by `MaskPayload`'s HEARTBEAT, which
+     is itself vehicle input; the result is the same whether a policy
+     puts the two on one side or splits them between Send and Receive.
 5. A withheld frame is not delivered to that recipient. The obligation
    returns `ObligationError::Withheld`, which every caller already treats
    as "drop this copy", and records `authz.obligation_failed` with
    `recovery = "dropped"`:
    - reason `mavlink_withheld` for the position and identity obligations;
    - reason `mask_command_refused` for `MaskCommand`.
+
+   The router counts a withheld copy under the drop reason
+   `obligation_withheld`, not `obligation_failed`, and does not include it
+   in the per-fan-out "messages dropped" warning: withholding is the
+   policy working, not a fault. In a multicast, a recipient whose copy
+   was withheld for one group is not sent the frame through another.
+   Once a frame is withheld, the remaining known obligations are skipped,
+   but an unknown obligation variant is still audited.
 
    A placeholder was considered and rejected: the zeroed HEARTBEAT that
    `MaskPayload` uses reports the vehicle as disarmed in mode 0. Sent in
@@ -126,7 +138,9 @@ This supersedes the MAVLink exception in ADR 0027.
 - `MaskPoint` and the cross-domain obligations no longer write one
   `authz.obligation_failed` event per position-free MAVLink frame, which
   removes most of their audit volume. Withheld frames still write one
-  event each, per recipient.
+  event each, per recipient, and are counted as `obligation_withheld`.
+  Under `MaskCommand` that includes every heartbeat, so a MAVLink group
+  with `MaskCommand` recipients produces a steady audit stream.
 - `DegradePosition` gives MAVLink recipients no position rather than a
   coarse one, until a precision-reducing actuator exists.
 - Adding a message to the CRC_EXTRA table now requires classifying it.

@@ -209,7 +209,7 @@ delivery carrying a `TagClassified` obligation. The reload triplet
 |---|---|---|
 | `authz.denied` | `subject_cn`, `subject_fingerprint`, `action`, `resource_kind`, `resource_id`, `rule_id`, `policy_id`, `result` | PEP denied a send or receive operation. |
 | `authz.classified_delivery` | `subject_cn`, `recipient_cn`, `action`, `resource_kind`, `resource_id`, `rule_id`, `policy_id`, `result` | Per-recipient delivery of a message carrying a classification obligation. |
-| `authz.obligation_failed` | `subject_cn`, `obligation`, `reason`, `recovery`, `source_protocol`, `destination_kind`, `policy_id`, `action`, `result` | Obligation actuation failed (e.g. `mask_point_xml_parse_error`). |
+| `authz.obligation_failed` | `subject_cn`, `obligation`, `reason`, `recovery`, `source_protocol`, `destination_kind`, `policy_id`, `action`, `result` | Obligation actuation failed (e.g. `mask_point_xml_parse_error`), or withheld a MAVLink frame it cannot clean (`mavlink_withheld`, `mask_command_refused`, with `recovery = "dropped"`; ADR 0040). |
 | `authz.obligation_unknown` | `subject_cn`, `obligation`, `reason`, `source_protocol`, `destination_kind`, `policy_id`, `action`, `result` | Unknown `Obligation` variant — forward-compat signal. |
 | `authz.reload_success` | `path`, `policy_id`, `rule_count`, `action`, `result` | Authz policy reloaded successfully. |
 | `authz.reload_failed` | `path`, `stage`, `error`, `action`, `result` | Authz reload failed; `stage = "read"\|"parse"\|"compile"\|"startup"`. |

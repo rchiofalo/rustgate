@@ -1104,6 +1104,11 @@ pub const OBLIGATION_REASON_CDI_XML_ERROR: &str = "cdi_xml_error";
 /// `recovery` is `dropped`: the recipient does not receive the frame.
 pub const OBLIGATION_REASON_MAVLINK_WITHHELD: &str = "mavlink_withheld";
 
+/// Stable `reason` token emitted by [`authz_obligation_failed`] when
+/// `MaskCommand` withholds a MAVLink command or vehicle-input frame
+/// (ADR 0020 §7, ADR 0040). The `recovery` is `dropped`.
+pub const OBLIGATION_REASON_MASK_COMMAND_REFUSED: &str = "mask_command_refused";
+
 /// Map a [`rustgate_cot::mask::MaskError::kind`] discriminant to the
 /// corresponding `reason` token used by [`authz_obligation_failed`].
 ///

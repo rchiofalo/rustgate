@@ -367,8 +367,8 @@ pub enum UnknownObligationPolicy {
 /// Error returned by [`apply_obligations`] on an obligation actuation
 /// failure the caller must handle explicitly.
 ///
-/// Today this is only emitted when the configured
-/// [`UnknownObligationPolicy`] is
+/// Emitted when a MAVLink frame is withheld (ADR 0040), and when the
+/// configured [`UnknownObligationPolicy`] is
 /// [`UnknownObligationPolicy::FailClosed`] and an unknown variant is
 /// encountered. Additional variants may be added for future data-
 /// plane actuation failures that cannot be recovered from inline.
@@ -492,7 +492,8 @@ pub fn apply_obligations(
 /// per-`(policy_id, variant)` rate limiter through to the unknown-variant
 /// audit and metric path (issue #769).
 ///
-/// Behaviour is identical to [`apply_obligations`] for known variants.
+/// Behaviour is identical to [`apply_obligations`] for known variants,
+/// apart from the policy id and rate limiter recorded on audit events.
 /// On an unknown variant:
 ///
 /// 1. The dispatcher's [`OnObligationUnknown`] callback fires with the
@@ -528,28 +529,57 @@ pub fn apply_obligations_with_limiter(
     // observable upstream of the dispatcher.
     let mut ordered: Vec<Obligation> = obligations.to_vec();
     ordered.sort_by_cached_key(Obligation::chain_sort_key);
+    // ADR 0040: `MaskPayload` turns a MAVLink frame into a placeholder
+    // HEARTBEAT, which is itself vehicle input, so with `MaskCommand` in
+    // the same list the frame is withheld instead. The result is then
+    // the same whether the policy puts both obligations on one side or
+    // splits them between Send and Receive.
+    let mavlink_mask_command = is_mavlink(msg) && ordered.contains(&Obligation::MaskCommand);
+    // The first MAVLink frame an obligation withholds. Later known
+    // obligations are skipped (the frame will not be delivered), but an
+    // unknown variant still reaches its audit arm below.
+    let mut withheld: Option<ObligationError> = None;
     for obligation in &ordered {
+        if withheld.is_some() && is_known_obligation(obligation) {
+            continue;
+        }
         match obligation {
             // ADR 0040: on a MAVLink frame the redactors either clean it
             // or withhold it from this recipient.
-            Obligation::MaskPoint if is_mavlink(msg) => {
-                apply_mavlink_position(msg, "MaskPoint", policy_id, rate_limiter)?;
-            }
+            Obligation::MaskPoint if is_mavlink(msg) => note_withheld(
+                &mut withheld,
+                apply_mavlink_position(msg, "MaskPoint", policy_id, rate_limiter),
+            ),
             Obligation::MaskPoint => apply_mask_point(msg, policy_id, rate_limiter),
+            Obligation::MaskPayload if mavlink_mask_command => note_withheld(
+                &mut withheld,
+                Err(withhold_mavlink_frame(
+                    msg,
+                    "MaskCommand",
+                    audit::OBLIGATION_REASON_MASK_COMMAND_REFUSED,
+                    policy_id,
+                    rate_limiter,
+                )),
+            ),
             Obligation::MaskPayload => apply_mask_payload(msg),
-            Obligation::MaskCommand => apply_mask_command(msg, policy_id, rate_limiter)?,
+            Obligation::MaskCommand => note_withheld(
+                &mut withheld,
+                apply_mask_command(msg, policy_id, rate_limiter),
+            ),
             // Audit-only obligations handled at the call site.
             Obligation::TagClassified | Obligation::AuditExtended => {}
             // Refs #857 — cross-domain inspection scaffold.
-            Obligation::StripPii if is_mavlink(msg) => {
-                apply_mavlink_strip_pii(msg, policy_id, rate_limiter)?;
-            }
+            Obligation::StripPii if is_mavlink(msg) => note_withheld(
+                &mut withheld,
+                apply_mavlink_strip_pii(msg, policy_id, rate_limiter),
+            ),
             Obligation::StripPii => apply_strip_pii(msg, policy_id, rate_limiter),
             // MAVLink has no precision-reducing actuator, so
             // DegradePosition masks MAVLink positions fully.
-            Obligation::DegradePosition { .. } if is_mavlink(msg) => {
-                apply_mavlink_position(msg, "DegradePosition", policy_id, rate_limiter)?;
-            }
+            Obligation::DegradePosition { .. } if is_mavlink(msg) => note_withheld(
+                &mut withheld,
+                apply_mavlink_position(msg, "DegradePosition", policy_id, rate_limiter),
+            ),
             Obligation::DegradePosition { precision_meters } => {
                 apply_degrade_position(msg, *precision_meters, policy_id, rate_limiter);
             }
@@ -619,6 +649,9 @@ pub fn apply_obligations_with_limiter(
                 }
             }
         }
+    }
+    if let Some(e) = withheld {
+        return Err(e);
     }
     Ok(())
 }
@@ -809,7 +842,7 @@ fn apply_mask_command(
         return Err(withhold_mavlink_frame(
             msg,
             "MaskCommand",
-            "mask_command_refused",
+            audit::OBLIGATION_REASON_MASK_COMMAND_REFUSED,
             policy_id,
             rate_limiter,
         ));
@@ -940,6 +973,30 @@ fn apply_mavlink_strip_pii(
         ));
     }
     Ok(())
+}
+
+/// Record the first withheld-frame error from a MAVLink obligation step.
+fn note_withheld(slot: &mut Option<ObligationError>, step: Result<(), ObligationError>) {
+    if let Err(e) = step {
+        let _ = slot.get_or_insert(e);
+    }
+}
+
+/// Whether `obligation` is a variant this build actuates. Used to skip
+/// the rest of the chain once a MAVLink frame is withheld, without also
+/// skipping the audit an unknown variant must produce.
+fn is_known_obligation(obligation: &Obligation) -> bool {
+    matches!(
+        obligation,
+        Obligation::MaskPoint
+            | Obligation::MaskPayload
+            | Obligation::MaskCommand
+            | Obligation::TagClassified
+            | Obligation::AuditExtended
+            | Obligation::StripPii
+            | Obligation::DegradePosition { .. }
+            | Obligation::InjectMarking { .. }
+    )
 }
 
 /// Audit a MAVLink frame an obligation withholds, and return the error
@@ -1213,9 +1270,10 @@ mod tests {
         assert_eq!(v1_msg_id(&msg.payload), 33, "masked in place");
         assert_eq!(&msg.payload[6..10], &[0x11; 4], "time_boot_ms kept");
         assert!(
-            msg.payload[10..34].iter().all(|&b| b == 0),
-            "position, altitude, velocity and heading zeroed"
+            msg.payload[10..32].iter().all(|&b| b == 0),
+            "position, altitude and velocity zeroed"
         );
+        assert_eq!(&msg.payload[32..34], &[0xFF, 0xFF], "heading unknown");
     }
 
     #[test]
@@ -1231,7 +1289,8 @@ mod tests {
         let gpi: &'static [u8] = Box::leak(gpi.into_boxed_slice());
         let mut msg = mavlink_msg(gpi);
         assert!(!withheld(&mut msg, &degrade));
-        assert!(msg.payload[10..34].iter().all(|&b| b == 0));
+        assert!(msg.payload[10..32].iter().all(|&b| b == 0));
+        assert_eq!(&msg.payload[32..34], &[0xFF, 0xFF]);
 
         let mut msg = mavlink_msg(mavlink_v1(24, 30)); // GPS_RAW_INT
         assert!(withheld(&mut msg, &degrade));
@@ -1269,6 +1328,30 @@ mod tests {
         let mut msg = mavlink_msg(attitude);
         assert!(!withheld(&mut msg, &[Obligation::MaskCommand]));
         assert_eq!(&msg.payload[..], attitude, "telemetry forwarded");
+    }
+
+    #[test]
+    fn mask_payload_with_mask_command_withholds_mavlink() {
+        // The placeholder HEARTBEAT MaskPayload produces is itself vehicle
+        // input, so with MaskCommand the frame is withheld, whether the
+        // policy puts both on one side or splits them (ADR 0040).
+        let attitude = mavlink_v1(30, 28);
+        let mut msg = mavlink_msg(attitude);
+        assert!(withheld(
+            &mut msg,
+            &[Obligation::MaskPayload, Obligation::MaskCommand]
+        ));
+
+        let mut msg = mavlink_msg(attitude);
+        assert!(!withheld(&mut msg, &[Obligation::MaskPayload]));
+        assert!(withheld(&mut msg, &[Obligation::MaskCommand]));
+    }
+
+    #[test]
+    fn mask_payload_alone_still_substitutes_a_heartbeat() {
+        let mut msg = mavlink_msg(mavlink_v1(30, 28));
+        assert!(!withheld(&mut msg, &[Obligation::MaskPayload]));
+        assert_eq!(v1_msg_id(&msg.payload), 0);
     }
 
     #[test]

@@ -36,10 +36,10 @@
 //! frame's CRC-16/MCRF4XX trailer and [`mask_as_heartbeat`] computes a
 //! fresh one — the emitted frame is always CRC-valid. Any v2 signature
 //! trailer the input carried is left in place but is now stale. rustgate
-//! delivers MAVLink frames only to TLS, WebSocket and MQTT sessions, where
-//! they ride as opaque payloads and neither CRC nor signature is consulted;
-//! a sink that relayed them onto a MAVLink link would have to re-sign
-//! them (`SigningKeyStore::resign`).
+//! never sends MAVLink back onto a MAVLink link: frames go to sessions and
+//! egress sinks (TLS, WebSocket, MQTT, NATS, HTTP) as opaque payloads,
+//! where neither CRC nor signature is consulted. A consumer that relayed
+//! them onto a MAVLink link would have to re-sign them.
 
 use bytes::Bytes;
 
@@ -77,6 +77,8 @@ const HEARTBEAT_PAYLOAD_LEN: usize = 9;
 /// starting point they are enough to dead-reckon the position (ADR 0040).
 const GPI_POSITION_OFFSET: usize = 4;
 const GPI_POSITION_LEN: usize = 24;
+/// Payload offset of GLOBAL_POSITION_INT's `hdg` (u16, centidegrees).
+const GPI_HDG_OFFSET: usize = 26;
 
 /// A minimal parsed view of a MAVLink frame header, enough to locate the
 /// message ID and the CRC.
@@ -134,8 +136,9 @@ fn parse_header(frame: &[u8]) -> Option<Header> {
 }
 
 /// The message carries a position, or what reconstructs one: latitude
-/// and longitude, local x / y, altitude or height, or velocity
-/// (ADR 0040). Attitude and heading alone do not count.
+/// and longitude, local x / y, altitude or height (including barometric
+/// pressure), or velocity (ADR 0040). Attitude and heading alone do not
+/// count.
 const POSITION: u8 = 1;
 /// The message asks the vehicle to do or send something or changes its
 /// state (commands, mode and parameter writes, mission transfer,
@@ -154,114 +157,115 @@ const UNCLASSIFIED: u8 = POSITION | COMMAND | IDENTITY;
 
 /// Classification of every MAVLink message the decoder accepts, sorted
 /// by message ID (ADR 0040). Each row's flags say what an obligation
-/// would have to remove; `0` is plain telemetry. Messages the
-/// `crc_extra` table may gain later are classified ahead of time.
+/// would have to remove; `0` is plain telemetry. It holds exactly the IDs
+/// in the `crc_extra` table; a test fails if the decoder accepts an
+/// unclassified message.
 pub const CLASSIFIED: &[(u32, u8)] = &[
-    (0, COMMAND),              // HEARTBEAT
-    (1, 0),                    // SYS_STATUS
-    (2, COMMAND),              // SYSTEM_TIME
-    (4, 0),                    // PING
-    (5, COMMAND | IDENTITY),   // CHANGE_OPERATOR_CONTROL (passkey)
-    (6, 0),                    // CHANGE_OPERATOR_CONTROL_ACK
-    (7, COMMAND | IDENTITY),   // AUTH_KEY
-    (11, COMMAND),             // SET_MODE
-    (20, COMMAND),             // PARAM_REQUEST_READ
-    (21, COMMAND),             // PARAM_REQUEST_LIST
-    (22, 0),                   // PARAM_VALUE
-    (23, COMMAND),             // PARAM_SET
-    (24, POSITION),            // GPS_RAW_INT
-    (25, 0),                   // GPS_STATUS (satellite sky positions only)
-    (26, 0),                   // SCALED_IMU
-    (27, 0),                   // RAW_IMU
-    (28, 0),                   // RAW_PRESSURE
-    (29, 0),                   // SCALED_PRESSURE
-    (30, 0),                   // ATTITUDE
-    (31, 0),                   // ATTITUDE_QUATERNION
-    (32, POSITION),            // LOCAL_POSITION_NED
-    (33, POSITION | COMMAND),  // GLOBAL_POSITION_INT (masked in place; followed by vehicles)
-    (34, 0),                   // RC_CHANNELS_SCALED
-    (35, 0),                   // RC_CHANNELS_RAW
-    (36, 0),                   // SERVO_OUTPUT_RAW
-    (37, COMMAND),             // MISSION_REQUEST_PARTIAL_LIST
-    (38, COMMAND),             // MISSION_WRITE_PARTIAL_LIST
-    (39, POSITION | COMMAND),  // MISSION_ITEM
-    (40, COMMAND),             // MISSION_REQUEST
-    (41, COMMAND),             // MISSION_SET_CURRENT
-    (42, 0),                   // MISSION_CURRENT
-    (43, COMMAND),             // MISSION_REQUEST_LIST
-    (44, COMMAND),             // MISSION_COUNT
-    (45, COMMAND),             // MISSION_CLEAR_ALL
-    (46, 0),                   // MISSION_ITEM_REACHED
-    (47, COMMAND),             // MISSION_ACK
-    (48, POSITION | COMMAND),  // SET_GPS_GLOBAL_ORIGIN
-    (49, POSITION),            // GPS_GLOBAL_ORIGIN
-    (50, COMMAND),             // PARAM_MAP_RC
-    (51, COMMAND),             // MISSION_REQUEST_INT
-    (54, POSITION | COMMAND),  // SAFETY_SET_ALLOWED_AREA
-    (55, POSITION),            // SAFETY_ALLOWED_AREA
-    (61, 0),                   // ATTITUDE_QUATERNION_COV
-    (62, POSITION),            // NAV_CONTROLLER_OUTPUT
-    (63, POSITION),            // GLOBAL_POSITION_INT_COV
-    (64, POSITION),            // LOCAL_POSITION_NED_COV
-    (65, 0),                   // RC_CHANNELS
-    (66, COMMAND),             // REQUEST_DATA_STREAM
-    (67, 0),                   // DATA_STREAM
-    (69, COMMAND),             // MANUAL_CONTROL
-    (70, COMMAND),             // RC_CHANNELS_OVERRIDE
-    (73, POSITION | COMMAND),  // MISSION_ITEM_INT
-    (74, POSITION),            // VFR_HUD
-    (75, POSITION | COMMAND),  // COMMAND_INT
-    (76, POSITION | COMMAND),  // COMMAND_LONG (params can be coordinates)
-    (77, COMMAND),             // COMMAND_ACK
-    (80, COMMAND),             // COMMAND_CANCEL
-    (81, COMMAND),             // MANUAL_SETPOINT
-    (82, COMMAND),             // SET_ATTITUDE_TARGET
-    (83, 0),                   // ATTITUDE_TARGET
-    (84, POSITION | COMMAND),  // SET_POSITION_TARGET_LOCAL_NED
-    (85, POSITION),            // POSITION_TARGET_LOCAL_NED
-    (86, POSITION | COMMAND),  // SET_POSITION_TARGET_GLOBAL_INT
-    (87, POSITION),            // POSITION_TARGET_GLOBAL_INT
-    (105, POSITION),           // HIGHRES_IMU
-    (109, COMMAND),            // RADIO_STATUS
-    (111, COMMAND),            // TIMESYNC
-    (116, 0),                  // SCALED_IMU2
-    (125, 0),                  // POWER_STATUS
-    (129, 0),                  // SCALED_IMU3
+    (0, COMMAND),                         // HEARTBEAT
+    (1, 0),                               // SYS_STATUS
+    (2, COMMAND),                         // SYSTEM_TIME
+    (4, 0),                               // PING
+    (5, COMMAND | IDENTITY),              // CHANGE_OPERATOR_CONTROL (passkey)
+    (6, 0),                               // CHANGE_OPERATOR_CONTROL_ACK
+    (7, COMMAND | IDENTITY),              // AUTH_KEY
+    (11, COMMAND),                        // SET_MODE
+    (20, COMMAND),                        // PARAM_REQUEST_READ
+    (21, COMMAND),                        // PARAM_REQUEST_LIST
+    (22, 0),                              // PARAM_VALUE
+    (23, COMMAND),                        // PARAM_SET
+    (24, POSITION),                       // GPS_RAW_INT
+    (25, 0),                              // GPS_STATUS (satellite sky positions only)
+    (26, 0),                              // SCALED_IMU
+    (27, 0),                              // RAW_IMU
+    (28, POSITION),                       // RAW_PRESSURE (pressure gives altitude)
+    (29, POSITION),                       // SCALED_PRESSURE (pressure gives altitude)
+    (30, 0),                              // ATTITUDE
+    (31, 0),                              // ATTITUDE_QUATERNION
+    (32, POSITION),                       // LOCAL_POSITION_NED
+    (33, POSITION | COMMAND), // GLOBAL_POSITION_INT (masked in place; followed by vehicles)
+    (34, 0),                  // RC_CHANNELS_SCALED
+    (35, 0),                  // RC_CHANNELS_RAW
+    (36, 0),                  // SERVO_OUTPUT_RAW
+    (37, COMMAND),            // MISSION_REQUEST_PARTIAL_LIST
+    (38, COMMAND),            // MISSION_WRITE_PARTIAL_LIST
+    (39, POSITION | COMMAND), // MISSION_ITEM
+    (40, COMMAND),            // MISSION_REQUEST
+    (41, COMMAND),            // MISSION_SET_CURRENT
+    (42, 0),                  // MISSION_CURRENT
+    (43, COMMAND),            // MISSION_REQUEST_LIST
+    (44, COMMAND),            // MISSION_COUNT
+    (45, COMMAND),            // MISSION_CLEAR_ALL
+    (46, 0),                  // MISSION_ITEM_REACHED
+    (47, COMMAND),            // MISSION_ACK
+    (48, POSITION | COMMAND), // SET_GPS_GLOBAL_ORIGIN
+    (49, POSITION),           // GPS_GLOBAL_ORIGIN
+    (50, COMMAND),            // PARAM_MAP_RC
+    (51, COMMAND),            // MISSION_REQUEST_INT
+    (54, POSITION | COMMAND), // SAFETY_SET_ALLOWED_AREA
+    (55, POSITION),           // SAFETY_ALLOWED_AREA
+    (61, 0),                  // ATTITUDE_QUATERNION_COV
+    (62, POSITION),           // NAV_CONTROLLER_OUTPUT
+    (63, POSITION),           // GLOBAL_POSITION_INT_COV
+    (64, POSITION),           // LOCAL_POSITION_NED_COV
+    (65, 0),                  // RC_CHANNELS
+    (66, COMMAND),            // REQUEST_DATA_STREAM
+    (67, 0),                  // DATA_STREAM
+    (69, COMMAND),            // MANUAL_CONTROL
+    (70, COMMAND),            // RC_CHANNELS_OVERRIDE
+    (73, POSITION | COMMAND), // MISSION_ITEM_INT
+    (74, POSITION),           // VFR_HUD
+    (75, POSITION | COMMAND), // COMMAND_INT
+    (76, POSITION | COMMAND), // COMMAND_LONG (params can be coordinates)
+    (77, COMMAND),            // COMMAND_ACK
+    (80, COMMAND),            // COMMAND_CANCEL
+    (81, COMMAND),            // MANUAL_SETPOINT
+    (82, COMMAND),            // SET_ATTITUDE_TARGET
+    (83, 0),                  // ATTITUDE_TARGET
+    (84, POSITION | COMMAND), // SET_POSITION_TARGET_LOCAL_NED
+    (85, POSITION),           // POSITION_TARGET_LOCAL_NED
+    (86, POSITION | COMMAND), // SET_POSITION_TARGET_GLOBAL_INT
+    (87, POSITION),           // POSITION_TARGET_GLOBAL_INT
+    (105, POSITION),          // HIGHRES_IMU
+    (109, COMMAND),           // RADIO_STATUS
+    (111, COMMAND),           // TIMESYNC
+    (116, 0),                 // SCALED_IMU2
+    (125, 0),                 // POWER_STATUS
+    (129, 0),                 // SCALED_IMU3
     (132, POSITION | COMMAND), // DISTANCE_SENSOR
-    (137, 0),                  // SCALED_PRESSURE2
-    (143, 0),                  // SCALED_PRESSURE3
-    (147, COMMAND),            // BATTERY_STATUS
-    (148, IDENTITY),           // AUTOPILOT_VERSION (hardware serial)
-    (150, 0),                  // SENSOR_OFFSETS
-    (152, 0),                  // MEMINFO
-    (163, 0),                  // AHRS
-    (165, 0),                  // HWSTATUS
-    (166, COMMAND),            // RADIO
-    (168, 0),                  // WIND
+    (137, POSITION),          // SCALED_PRESSURE2 (pressure gives altitude)
+    (143, POSITION),          // SCALED_PRESSURE3 (pressure gives altitude)
+    (147, COMMAND),           // BATTERY_STATUS
+    (148, IDENTITY),          // AUTOPILOT_VERSION (hardware serial)
+    (150, POSITION),          // SENSOR_OFFSETS (raw pressure)
+    (152, 0),                 // MEMINFO
+    (163, 0),                 // AHRS
+    (165, 0),                 // HWSTATUS
+    (166, COMMAND),           // RADIO
+    (168, 0),                 // WIND
     (173, POSITION | COMMAND), // RANGEFINDER
-    (191, 0),                  // MAG_CAL_PROGRESS
-    (192, 0),                  // MAG_CAL_REPORT
-    (193, 0),                  // EKF_STATUS_REPORT
-    (225, COMMAND),            // EFI_STATUS
-    (230, 0),                  // ESTIMATOR_STATUS
-    (231, POSITION),           // WIND_COV
-    (241, 0),                  // VIBRATION
-    (245, 0),                  // EXTENDED_SYS_STATE
-    (253, IDENTITY),           // STATUSTEXT (free text)
-    (254, 0),                  // DEBUG
+    (191, 0),                 // MAG_CAL_PROGRESS
+    (192, 0),                 // MAG_CAL_REPORT
+    (193, 0),                 // EKF_STATUS_REPORT
+    (225, POSITION | COMMAND), // EFI_STATUS (ambient pressure)
+    (230, 0),                 // ESTIMATOR_STATUS
+    (231, POSITION),          // WIND_COV
+    (241, 0),                 // VIBRATION
+    (245, 0),                 // EXTENDED_SYS_STATE
+    (253, IDENTITY),          // STATUSTEXT (free text)
+    (254, POSITION | COMMAND | IDENTITY), // DEBUG (free-form, consumed by some autopilots)
     (256, COMMAND | IDENTITY), // SETUP_SIGNING (signing key)
-    (257, 0),                  // BUTTON_CHANGE
-    (290, 0),                  // ESC_INFO
-    (291, 0),                  // ESC_STATUS
-    (300, 0),                  // PROTOCOL_VERSION
-    (11030, 0),                // ESC_TELEMETRY_1_TO_4
-    (11031, 0),                // ESC_TELEMETRY_5_TO_8
-    (11032, 0),                // ESC_TELEMETRY_9_TO_12
-    (11040, 0),                // ESC_TELEMETRY_13_TO_16
-    (11041, 0),                // ESC_TELEMETRY_17_TO_20
-    (11042, 0),                // ESC_TELEMETRY_21_TO_24
-    (11043, 0),                // ESC_TELEMETRY_25_TO_28
-    (11044, 0),                // ESC_TELEMETRY_29_TO_32
+    (257, 0),                 // BUTTON_CHANGE
+    (290, 0),                 // ESC_INFO
+    (291, 0),                 // ESC_STATUS
+    (300, 0),                 // PROTOCOL_VERSION
+    (11030, 0),               // ESC_TELEMETRY_1_TO_4
+    (11031, 0),               // ESC_TELEMETRY_5_TO_8
+    (11032, 0),               // ESC_TELEMETRY_9_TO_12
+    (11040, 0),               // ESC_TELEMETRY_13_TO_16
+    (11041, 0),               // ESC_TELEMETRY_17_TO_20
+    (11042, 0),               // ESC_TELEMETRY_21_TO_24
+    (11043, 0),               // ESC_TELEMETRY_25_TO_28
+    (11044, 0),               // ESC_TELEMETRY_29_TO_32
 ];
 
 /// The classification of `msg_id`, or `None` if it is not in
@@ -332,13 +336,21 @@ pub fn mask_position(frame: &[u8]) -> Option<Bytes> {
     let extra = crc_extra(GLOBAL_POSITION_INT_MSG_ID)?;
 
     let mut buf = frame.to_vec();
-    // Zero whichever of the 16 position bytes are actually present. MAVLink
+    // Zero whichever of the 24 masked bytes are actually present. MAVLink
     // v2 may truncate trailing zero bytes, so the on-wire payload can be
     // shorter than the full struct; any absent field is already zero.
     let start = header.payload_offset + GPI_POSITION_OFFSET;
     let end = (start + GPI_POSITION_LEN).min(header.crc_offset());
     if start < end {
         buf[start..end].fill(0);
+    }
+    // `hdg` 0 means north; the spec's "unknown" value is UINT16_MAX, so a
+    // recipient can tell a masked heading from a real one.
+    let hdg = header.payload_offset + GPI_HDG_OFFSET;
+    if let Some(field) = buf.get_mut(hdg..hdg + 2)
+        && hdg + 2 <= header.crc_offset()
+    {
+        field.copy_from_slice(&u16::MAX.to_le_bytes());
     }
 
     // Recompute the CRC over LEN..end-of-payload + crc_extra.
@@ -499,6 +511,7 @@ mod tests {
         assert!(carries_position(&cmd_frame(73))); // MISSION_ITEM_INT
         assert!(carries_position(&cmd_frame(74))); // VFR_HUD: altitude, ground speed
         assert!(carries_position(&cmd_frame(105))); // HIGHRES_IMU: pressure altitude
+        assert!(carries_position(&cmd_frame(29))); // SCALED_PRESSURE
         assert!(!carries_position(&cmd_frame(30))); // ATTITUDE: heading alone
         assert!(carries_identity(&cmd_frame(253))); // STATUSTEXT
         assert!(carries_identity(&cmd_frame(148))); // AUTOPILOT_VERSION
@@ -534,8 +547,10 @@ mod tests {
         let p = header.payload_offset;
         // time_boot_ms preserved.
         assert_eq!(&masked[p..p + 4], &1234u32.to_le_bytes());
-        // lat/lon/alt/relative_alt and vx/vy/vz/hdg zeroed.
-        assert_eq!(&masked[p + 4..p + 28], &[0u8; 24]);
+        // lat/lon/alt/relative_alt and vx/vy/vz zeroed, hdg set to the
+        // spec's "unknown" value.
+        assert_eq!(&masked[p + 4..p + 26], &[0u8; 22]);
+        assert_eq!(&masked[p + 26..p + 28], &[0xFF, 0xFF]);
 
         // CRC re-validates.
         let extra = crc_extra(GLOBAL_POSITION_INT_MSG_ID).unwrap();
