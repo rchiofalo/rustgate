@@ -18,7 +18,7 @@ mod modules;
 mod render;
 mod workspace;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
@@ -44,7 +44,7 @@ fn run() -> Result<ExitCode> {
         _ => bail!("usage: cargo xtask <sync|check>"),
     };
     let ws = Workspace::load()?;
-    let mut stale = Vec::new();
+    let mut changes: Vec<(PathBuf, String)> = Vec::new();
 
     let root_readme = ws.root.join("README.md");
     let text = read(&root_readme)?;
@@ -60,7 +60,7 @@ fn run() -> Result<ExitCode> {
                 "README.md has no generated block ({MD_BEGIN} ... {MD_END}) under ## Architecture"
             )
         })?;
-    update(&ws, &root_readme, &text, &new, check, &mut stale)?;
+    update(&ws, &root_readme, &text, new, &mut changes);
 
     for c in ws.crates.values() {
         let text = read(&c.readme)?;
@@ -79,21 +79,25 @@ fn run() -> Result<ExitCode> {
         let new = render::splice(&text, &block)
             .map_err(|e| anyhow::anyhow!("{}: {e}", ws.relative(&c.readme).display()))?
             .unwrap_or_else(|| format!("{}\n\n{block}\n", text.trim_end()));
-        update(&ws, &c.readme, &text, &new, check, &mut stale)?;
+        update(&ws, &c.readme, &text, new, &mut changes);
     }
 
     if check {
-        if stale.is_empty() {
+        if changes.is_empty() {
             println!("all crate graphs are current");
             return Ok(ExitCode::SUCCESS);
         }
         eprintln!("these generated blocks are out of date; run `cargo xtask sync` and commit:");
-        for path in &stale {
-            eprintln!("  {path}");
+        for (path, _) in &changes {
+            eprintln!("  {}", path.display());
         }
         return Ok(ExitCode::FAILURE);
     }
-    println!("updated {} file(s)", stale.len());
+    for (path, text) in &changes {
+        let full = ws.root.join(path);
+        std::fs::write(&full, text).with_context(|| format!("writing {}", full.display()))?;
+    }
+    println!("updated {} file(s)", changes.len());
     Ok(ExitCode::SUCCESS)
 }
 
@@ -105,20 +109,17 @@ fn read(path: &Path) -> Result<String> {
     Ok(text.replace("\r\n", "\n"))
 }
 
+/// Note `path` as stale when its new text differs. Nothing is written
+/// here: `run` writes every changed file only after all of them were
+/// generated without error, so a failure part-way leaves no file half done.
 fn update(
     ws: &Workspace,
     path: &Path,
     old: &str,
-    new: &str,
-    check: bool,
-    stale: &mut Vec<String>,
-) -> Result<()> {
-    if old == new {
-        return Ok(());
+    new: String,
+    changes: &mut Vec<(PathBuf, String)>,
+) {
+    if old != new {
+        changes.push((ws.relative(path).to_path_buf(), new));
     }
-    stale.push(ws.relative(path).display().to_string());
-    if !check {
-        std::fs::write(path, new).with_context(|| format!("writing {}", path.display()))?;
-    }
-    Ok(())
 }

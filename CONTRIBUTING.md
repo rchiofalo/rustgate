@@ -213,16 +213,17 @@ generated graph. The main crates:
    Run it again whenever you add, remove, rename or move a function or
    module: CI runs `cargo xtask check` and fails when any of it is out of
    date, or when a generated diagram is malformed. The function tables
-   link to source lines, so most code changes need a sync. To have it done
+   link to source files, not lines, so only a change to a function's name,
+   place, first doc sentence or `cfg` gates needs a sync. To have it done
    before every commit, opt in to the repository's hook once per clone:
 
    ```bash
    git config core.hooksPath scripts/git-hooks
    ```
 
-   It runs `cargo xtask check`, and if anything is stale it runs
-   `cargo xtask sync` and stops the commit so you can review and add the
-   updated READMEs.
+   It runs `cargo xtask check` on the staged files, and if anything is
+   stale it runs `cargo xtask sync` and stops the commit so you can review
+   and add the updated READMEs.
 
 ## Adding a new protocol schema-parity test
 

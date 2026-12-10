@@ -7,11 +7,11 @@
 #
 # Opt in once per clone:   git config core.hooksPath scripts/git-hooks
 #
-# It checks the working tree, so unstaged edits count too. If a block is
-# stale, it runs `cargo xtask sync` and stops the commit so the updated
-# READMEs can be reviewed and added. It never stages files. If the check
-# cannot run at all, it says why and lets the commit through: CI runs the
-# same check.
+# It checks exactly what is being committed: a copy of the staged files,
+# not the working tree. If a block is stale, it runs `cargo xtask sync` in
+# the working tree and stops the commit so the updated READMEs can be
+# reviewed and added. It never stages files. If the check cannot run at
+# all, it says why and lets the commit through: CI runs the same check.
 
 set -uo pipefail
 
@@ -20,21 +20,28 @@ if ! command -v cargo >/dev/null 2>&1; then
     exit 0
 fi
 
-output=$(cargo xtask check 2>&1)
+top=$(git rev-parse --show-toplevel) || exit 0
+staged=$(mktemp -d) || exit 0
+trap 'rm -rf "$staged"' EXIT
+
+# The staged tree, as it will be committed. Builds share the clone's target
+# directory so the check does not recompile from scratch.
+git checkout-index --all --prefix="$staged/"
+output=$(cd "$staged" && CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$top/target}" cargo xtask check 2>&1)
 status=$?
 case $status in
     0)
         exit 0
         ;;
     1)
-        # Stale: regenerate and stop the commit.
-        if ! cargo xtask sync >/dev/null; then
+        # Stale: regenerate in the working tree and stop the commit.
+        if ! (cd "$top" && cargo xtask sync >/dev/null); then
             echo "pre-commit: cargo xtask sync failed." >&2
             exit 1
         fi
-        echo "pre-commit: the generated README blocks were out of date; cargo xtask sync updated them:" >&2
-        git status --short -- '*README.md' >&2
-        echo "Review them, git add them, and commit again." >&2
+        echo "pre-commit: the staged README blocks are out of date. cargo xtask sync has updated" >&2
+        echo "them in the working tree; review them, git add them, and commit again:" >&2
+        git -C "$top" status --short -- '*README.md' >&2
         exit 1
         ;;
     *)

@@ -53,6 +53,10 @@ pub struct Workspace {
     pub groups: Vec<Group>,
     /// Crates under `crates/`, by name.
     pub crates: BTreeMap<String, Crate>,
+    /// The `repository` URL the crates declare, if any: diagrams link each
+    /// crate to its README there, since GitHub draws a diagram in a frame
+    /// where relative links do not resolve.
+    pub repository: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -79,6 +83,8 @@ struct Package {
     manifest_path: PathBuf,
     dependencies: Vec<Dependency>,
     targets: Vec<Target>,
+    #[serde(default)]
+    repository: Option<String>,
     #[serde(default)]
     metadata: Option<PackageMetadata>,
 }
@@ -132,6 +138,25 @@ impl Workspace {
             .and_then(|m| m.rustgate)
             .map(|g| g.groups)
             .context("root Cargo.toml has no [workspace.metadata.rustgate] groups")?;
+        for g in &groups {
+            // Group ids become Mermaid class and subgraph names.
+            let valid = !g.id.is_empty()
+                && g.id
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !valid || ["focus", "gated", "default"].contains(&g.id.as_str()) {
+                bail!(
+                    "group id `{}` must be lowercase letters, digits and `_`, and not focus, gated or default",
+                    g.id
+                );
+            }
+            if g.title.contains(['"', '`']) {
+                bail!(
+                    "group title `{}` must not contain quotes or backticks",
+                    g.title
+                );
+            }
+        }
         let crates_dir = meta.workspace_root.join("crates");
         let in_crates: Vec<&Package> = meta
             .packages
@@ -139,6 +164,12 @@ impl Workspace {
             .filter(|p| p.manifest_path.starts_with(&crates_dir))
             .collect();
         let names: Vec<&str> = in_crates.iter().map(|p| p.name.as_str()).collect();
+        // Crates inherit `repository` from the workspace, so any one of them
+        // gives it.
+        let repository = in_crates
+            .iter()
+            .find_map(|p| p.repository.as_deref())
+            .map(|r| r.trim_end_matches('/').trim_end_matches(".git").to_string());
 
         let mut crates = BTreeMap::new();
         for pkg in &in_crates {
@@ -209,6 +240,7 @@ impl Workspace {
             root: meta.workspace_root,
             groups,
             crates,
+            repository,
         })
     }
 

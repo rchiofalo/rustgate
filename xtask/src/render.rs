@@ -16,27 +16,72 @@ pub const MD_BEGIN: &str =
 /// Closes every generated block.
 pub const MD_END: &str = "<!-- END GENERATED -->";
 
-/// Colours for the groups, in the order the root `Cargo.toml` lists them;
-/// a seventh group reuses the first colour.
-const PALETTE: [&str; 6] = [
-    "fill:#eceff1,stroke:#455a64,color:#1c262b",
-    "fill:#fff3e0,stroke:#ef6c00,color:#4a2600",
-    "fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a",
-    "fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a",
-    "fill:#fffde7,stroke:#f9a825,color:#3e2f00",
-    "fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d",
+/// Colours for the groups, in the order the root `Cargo.toml` lists them,
+/// as (box tint, border, text); a seventh group reuses the first.
+const PALETTE: [(&str, &str, &str); 6] = [
+    ("#f5f7f8", "#455a64", "#1c262b"),
+    ("#fff8f0", "#ef6c00", "#4a2600"),
+    ("#faf4fc", "#6a1b9a", "#2e0a3a"),
+    ("#f1f8fe", "#1565c0", "#0d2a4a"),
+    ("#fffdf0", "#f9a825", "#3e2f00"),
+    ("#f2faf3", "#2e7d32", "#1b3a1d"),
 ];
 
-/// One `classDef` per group, so a crate's group reads at a glance, and the
-/// `focus` and `gated` styles.
+/// Edges in a light grey, so the crates stand out from the arrows.
+const EDGE_STYLE: &str = "  linkStyle default stroke:#8a939b,stroke-width:1px\n";
+
+fn colours(index: usize) -> (&'static str, &'static str, &'static str) {
+    PALETTE[index % PALETTE.len()]
+}
+
+/// One `classDef` per group (a white box with the group's border, so a
+/// crate's group reads at a glance), and the `focus` and `gated` styles.
 fn class_defs(ws: &Workspace) -> String {
     let mut out = String::new();
     for (i, group) in ws.groups.iter().enumerate() {
-        let colour = PALETTE[i % PALETTE.len()];
-        let _ = writeln!(out, "  classDef {} {colour}", group.id);
+        let (_, border, text) = colours(i);
+        let _ = writeln!(
+            out,
+            "  classDef {} fill:#ffffff,stroke:{border},stroke-width:1.5px,color:{text}",
+            group.id
+        );
     }
     out.push_str("  classDef focus stroke-width:4px\n  classDef gated stroke-dasharray:4 3\n");
     out
+}
+
+/// `click` lines linking each named crate's node to its README in the
+/// repository. Absolute links: GitHub draws a diagram in a frame where a
+/// relative link does not resolve. None without a `repository` URL.
+fn click_lines<'a>(ws: &Workspace, names: impl IntoIterator<Item = &'a str>) -> String {
+    let mut out = String::new();
+    let Some(repo) = &ws.repository else {
+        return out;
+    };
+    for name in names {
+        if let Some(c) = ws.crates.get(name) {
+            let readme = ws
+                .relative(&c.readme)
+                .display()
+                .to_string()
+                .replace('\\', "/");
+            let _ = writeln!(
+                out,
+                "  click {} href \"{repo}/blob/main/{readme}\" \"Open the {name} README\"",
+                id(name)
+            );
+        }
+    }
+    out
+}
+
+/// The legend sentence about clicking, when crates are clickable.
+fn click_hint(ws: &Workspace) -> &'static str {
+    if ws.repository.is_some() {
+        " Click a crate to open its README."
+    } else {
+        ""
+    }
 }
 
 const LEGEND: &str = "Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: \
@@ -110,9 +155,11 @@ fn reachable<'a>(ws: &'a Workspace, start: &str, required_only: bool) -> BTreeSe
 }
 
 /// Dependency edges not implied by a longer path (transitive reduction),
-/// so the workspace graph draws only the edges that add information. A
-/// required edge is only implied by a path of required edges, so a
-/// required dependency is never hidden behind optional ones.
+/// so the workspace graph draws only the edges that add information. An
+/// edge is only implied by a path whose later edges are all required: an
+/// optional edge further along is switched on by another crate's feature,
+/// so it says nothing about this crate's dependency. A required edge also
+/// needs the path's first edge to be required.
 fn reduced_edges(ws: &Workspace) -> Vec<(&str, &str, bool)> {
     let mut edges = Vec::new();
     for c in ws.crates.values() {
@@ -121,13 +168,35 @@ fn reduced_edges(ws: &Workspace) -> Vec<(&str, &str, bool)> {
                 .deps
                 .iter()
                 .filter(|(other, other_optional)| *other != dep && (*optional || !**other_optional))
-                .any(|(other, _)| reachable(ws, other, !optional).contains(dep.as_str()));
+                .any(|(other, _)| reachable(ws, other, true).contains(dep.as_str()));
             if !implied {
                 edges.push((c.name.as_str(), dep.as_str(), *optional));
             }
         }
     }
     edges
+}
+
+/// Groups a crate depends on in full: every crate of another group is a
+/// direct dependency, all required or all optional. One arrow to the
+/// group's box then stands for all of them.
+fn whole_groups<'a>(ws: &'a Workspace, c: &Crate) -> Vec<(&'a str, bool)> {
+    ws.groups
+        .iter()
+        .filter(|g| g.id != c.group)
+        .filter_map(|g| {
+            let members: Vec<&Crate> = ws.crates.values().filter(|m| m.group == g.id).collect();
+            let flags: BTreeSet<bool> = members
+                .iter()
+                .filter_map(|m| c.deps.get(&m.name).copied())
+                .collect();
+            let all = members.len() >= 2 && members.iter().all(|m| c.deps.contains_key(&m.name));
+            match (all, flags.len()) {
+                (true, 1) => flags.first().map(|optional| (g.id.as_str(), *optional)),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 /// The workspace graph for the root README: every crate in its group's box.
@@ -145,14 +214,39 @@ pub fn workspace_block(ws: &Workspace) -> String {
         }
         g.push_str("  end\n");
     }
-    for (from, to, optional) in reduced_edges(ws) {
-        let _ = writeln!(g, "  {} {} {}", id(from), arrow(optional), id(to));
+    let edges = reduced_edges(ws);
+    for c in ws.crates.values() {
+        let whole = whole_groups(ws, c);
+        for (group, optional) in &whole {
+            let _ = writeln!(g, "  {} {} g_{group}", id(&c.name), arrow(*optional));
+        }
+        for (_, to, optional) in edges.iter().filter(|(from, _, _)| *from == c.name) {
+            let covered = ws
+                .crates
+                .get(*to)
+                .is_some_and(|t| whole.iter().any(|(group, _)| *group == t.group));
+            if !covered {
+                let _ = writeln!(g, "  {} {} {}", id(&c.name), arrow(*optional), id(to));
+            }
+        }
     }
     g.push_str(&class_lines(ws, &drawn));
+    for (i, group) in ws.groups.iter().enumerate() {
+        let (tint, border, text) = colours(i);
+        let _ = writeln!(
+            g,
+            "  style g_{} fill:{tint},stroke:{border},color:{text}",
+            group.id
+        );
+    }
+    g.push_str(&click_lines(ws, drawn.iter().copied()));
+    g.push_str(EDGE_STYLE);
     g.push_str("```\n");
     format!(
-        "{MD_BEGIN}\n{g}\n{LEGEND} An arrow a longer path already implies is left out. \
-Each crate's own README draws its direct dependencies and dependents.\n{MD_END}"
+        "{MD_BEGIN}\n{g}\n{LEGEND} An arrow to a group's box: the crate depends directly on every \
+crate in that group. An arrow a longer path already implies is left out. Each crate's own README \
+draws its direct dependencies and dependents.{}\n{MD_END}",
+        click_hint(ws)
     )
 }
 
@@ -198,6 +292,11 @@ pub fn crate_block(ws: &Workspace, c: &Crate, targets: &[(String, Vec<Module>)])
     }
     g.push_str(&class_lines(ws, &drawn));
     let _ = writeln!(g, "  class {me} focus");
+    g.push_str(&click_lines(
+        ws,
+        drawn.iter().copied().filter(|n| *n != c.name.as_str()),
+    ));
+    g.push_str(EDGE_STYLE);
     g.push_str("```\n");
 
     let group = ws
@@ -209,7 +308,15 @@ pub fn crate_block(ws: &Workspace, c: &Crate, targets: &[(String, Vec<Module>)])
         } else {
             names
                 .iter()
-                .map(|n| format!("[`{n}`](../{n}/README.md)"))
+                .map(|n| {
+                    // Link by directory, which need not match the package name.
+                    let dir = ws
+                        .crates
+                        .get(*n)
+                        .and_then(|c| c.dir.file_name())
+                        .map_or_else(|| (*n).to_string(), |d| d.to_string_lossy().into_owned());
+                    format!("[`{n}`](../{dir}/README.md)")
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         }
@@ -217,10 +324,11 @@ pub fn crate_block(ws: &Workspace, c: &Crate, targets: &[(String, Vec<Module>)])
     let depends_on = links(c.deps.keys().map(String::as_str).collect());
     let used_by = links(dependents.iter().map(|(d, _)| d.name.as_str()).collect());
     format!(
-        "{MD_BEGIN}\n## Place in the workspace\n\n**Group:** {group}\n\n{g}\n{LEGEND} The whole \
+        "{MD_BEGIN}\n## Place in the workspace\n\n**Group:** {group}\n\n{g}\n{LEGEND}{hint} The whole \
 workspace is drawn in the [top-level README](../../README.md#architecture).\n\n\
 **Depends on:** {depends_on}\n\n**Used by:** {used_by}\n\n{inside}{MD_END}",
         inside = inside_block(ws, c, targets),
+        hint = click_hint(ws),
     )
 }
 
@@ -279,12 +387,24 @@ fn modules_graph(
         return "One module: the crate root.\n".to_string();
     }
     let class = c.group.as_str();
-    let nid = |target: &str, path: &str| id(&format!("m {target} {path}"));
+    // One node per module. Two modules share a path only when a `cfg`
+    // picks between them; the second gets a numbered id.
     let mut g = format!("```mermaid\nflowchart LR\n{}", class_defs(ws));
     let mut gated = Vec::new();
     let mut plain = Vec::new();
+    let mut ids: Vec<Vec<String>> = Vec::new();
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for (target, mods) in targets {
+        let mut target_ids = Vec::new();
         for m in mods {
+            let key = format!("m {target} {}", m.path);
+            let n = seen.entry(key.clone()).or_insert(0);
+            let node = if *n == 0 {
+                id(&key)
+            } else {
+                id(&format!("{key} {n}"))
+            };
+            *n += 1;
             let leaf = if m.path.is_empty() {
                 if multi {
                     format!("{} ({target})", c.name)
@@ -299,23 +419,29 @@ fn modules_graph(
             } else {
                 format!("{leaf}<br/>{}", m.cfg.join("<br/>"))
             };
-            let node = nid(target, &m.path);
             let _ = writeln!(g, "  {node}[\"{}\"]", label(&text));
-            if !m.cfg.is_empty() {
-                gated.push(node)
+            if m.cfg.is_empty() {
+                plain.push(node.clone());
             } else {
-                plain.push(node)
+                gated.push(node.clone());
+            }
+            target_ids.push(node);
+        }
+        ids.push(target_ids);
+    }
+    for ((_, mods), target_ids) in targets.iter().zip(&ids) {
+        for (i, m) in mods.iter().enumerate() {
+            if let Some(parent) = m.parent.and_then(|p| target_ids.get(p)) {
+                let _ = writeln!(g, "  {parent} --> {}", target_ids[i]);
             }
         }
-    }
-    for (target, mods) in targets {
-        for m in mods.iter().filter(|m| !m.path.is_empty()) {
-            let parent = m.path.rsplit_once("::").map_or("", |(p, _)| p);
-            let _ = writeln!(g, "  {} --> {}", nid(target, parent), nid(target, &m.path));
-        }
-        for m in mods {
+        for (i, m) in mods.iter().enumerate() {
             for u in &m.uses {
-                let _ = writeln!(g, "  {} -.-> {}", nid(target, &m.path), nid(target, u));
+                for (j, other) in mods.iter().enumerate() {
+                    if &other.path == u {
+                        let _ = writeln!(g, "  {} -.-> {}", target_ids[i], target_ids[j]);
+                    }
+                }
             }
         }
     }
@@ -324,6 +450,7 @@ fn modules_graph(
     if !gated.is_empty() {
         let _ = writeln!(g, "  class {} gated", gated.join(","));
     }
+    g.push_str(EDGE_STYLE);
     g.push_str("```\n");
     g.push_str(
         "\nSolid arrows: a module and the modules inside it. Dashed arrows: one module uses \
@@ -424,37 +551,99 @@ fn markdown_text(text: &str) -> String {
     out
 }
 
-/// Replace rustdoc links with their text: `[text](target)` where the target
-/// is not a web URL, and bare `[text]` reference links.
+/// Replace rustdoc links with their text, outside code spans only:
+/// `[text](target)` where the target is not a web URL, `[text][ref]`, and a
+/// bare `[text]` that is an intra-doc link (a single code span or a path
+/// such as `Self::run`). Other brackets are kept as written.
 fn strip_doc_links(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
-    let mut rest = text;
-    while let Some(open) = rest.find('[') {
-        out.push_str(&rest[..open]);
-        let after = &rest[open + 1..];
-        let Some(close) = after.find(']') else {
-            out.push_str(&rest[open..]);
-            return out;
+    let mut in_code = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '`' {
+            in_code = !in_code;
+        }
+        if c != '[' || in_code {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        let Some(close) = closing(&chars, i, '[', ']') else {
+            out.push(c);
+            i += 1;
+            continue;
         };
-        let inner = &after[..close];
-        let tail = &after[close + 1..];
-        if let Some(target_and_rest) = tail.strip_prefix('(')
-            && let Some(end) = target_and_rest.find(')')
-        {
-            let target = &target_and_rest[..end];
-            if target.starts_with("http://") || target.starts_with("https://") {
-                out.push_str(&rest[open..open + 1 + close + 1 + 1 + end + 1]);
-            } else {
-                out.push_str(inner);
+        let inner: String = chars[i + 1..close].iter().collect();
+        match chars.get(close + 1) {
+            Some('(') => {
+                let Some(end) = closing(&chars, close + 1, '(', ')') else {
+                    out.push(c);
+                    i += 1;
+                    continue;
+                };
+                let target: String = chars[close + 2..end].iter().collect();
+                if target.starts_with("http://") || target.starts_with("https://") {
+                    out.extend(&chars[i..=end]);
+                } else {
+                    out.push_str(&inner);
+                }
+                i = end + 1;
             }
-            rest = &target_and_rest[end + 1..];
-        } else {
-            out.push_str(inner);
-            rest = tail;
+            Some('[') => {
+                let end = closing(&chars, close + 1, '[', ']').unwrap_or(close);
+                out.push_str(&inner);
+                i = end + 1;
+            }
+            _ if intra_doc_target(&inner) => {
+                out.push_str(&inner);
+                i = close + 1;
+            }
+            _ => {
+                out.push(c);
+                i += 1;
+            }
         }
     }
-    out.push_str(rest);
     out
+}
+
+/// Index of the bracket closing the one at `open`, skipping code spans and
+/// nested pairs.
+fn closing(chars: &[char], open: usize, left: char, right: char) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut in_code = false;
+    for (k, ch) in chars.iter().enumerate().skip(open) {
+        match ch {
+            '`' => in_code = !in_code,
+            _ if in_code => {}
+            ch if *ch == left => depth += 1,
+            ch if *ch == right => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(k);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether bracketed text is an intra-doc link target: one code span, or a
+/// Rust path, possibly with `()` or `!`.
+fn intra_doc_target(inner: &str) -> bool {
+    if let Some(code) = inner.strip_prefix('`').and_then(|t| t.strip_suffix('`')) {
+        return !code.is_empty() && !code.contains('`');
+    }
+    let path = inner.trim_end_matches("()").trim_end_matches('!');
+    path.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && path
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
 }
 
 /// Check every Mermaid diagram in a generated block is well formed: every
@@ -473,6 +662,21 @@ pub fn validate(block: &str) -> Result<(), String> {
         rest = &rest[body_start + len + 3..];
     }
     Ok(())
+}
+
+/// A `click` action: `href "https://..." "tooltip"`, with no quote or space
+/// inside the URL and no quote inside the tooltip.
+fn click_action_ok(action: &str) -> bool {
+    let Some(rest) = action.strip_prefix("href \"https://") else {
+        return false;
+    };
+    let Some((url, tail)) = rest.split_once("\" \"") else {
+        return false;
+    };
+    let Some(tooltip) = tail.strip_suffix('"') else {
+        return false;
+    };
+    !url.is_empty() && !url.contains([' ', '"']) && !tooltip.contains('"')
 }
 
 /// A node reference `id` or definition `id["label"]` at the start of `s`.
@@ -523,16 +727,29 @@ fn validate_diagram(body: &str) -> Result<(), String> {
                     .to_string(),
             );
         } else if let Some(rest) = line.strip_prefix("subgraph ") {
-            if node_ref(rest).and_then(|(_, l)| l).is_none() {
+            // A subgraph's id can be an edge's end, like a node's.
+            let Some((sid, Some(title))) = node_ref(rest) else {
                 return Err(format!("malformed subgraph: {line}"));
-            }
+            };
+            define(sid, Some(title), &mut labels)?;
             depth += 1;
         } else if line == "end" {
             depth -= 1;
             if depth < 0 {
                 return Err("`end` without a subgraph".into());
             }
-        } else if line.starts_with("direction ") {
+        } else if line.starts_with("direction ") || line.starts_with("linkStyle default ") {
+        } else if let Some(rest) = line.strip_prefix("style ") {
+            let target = rest.split_whitespace().next().unwrap_or_default();
+            referenced.push(target.to_string());
+        } else if let Some(rest) = line.strip_prefix("click ") {
+            let (target, action) = rest
+                .split_once(' ')
+                .ok_or_else(|| format!("malformed click: {line}"))?;
+            if !click_action_ok(action) {
+                return Err(format!("malformed click: {line}"));
+            }
+            referenced.push(target.to_string());
         } else if let Some(rest) = line.strip_prefix("class ") {
             let mut parts = rest.split_whitespace();
             let ids = parts.next().unwrap_or_default();
@@ -600,11 +817,115 @@ pub fn splice(text: &str, block: &str) -> Result<Option<String>, String> {
 mod tests {
     use super::*;
 
+    /// A crate for a test workspace: `(name, group, [(dep, optional)])`.
+    type TestCrate<'a> = (&'a str, &'a str, &'a [(&'a str, bool)]);
+
+    /// A workspace of crates in groups.
+    fn workspace(crates: &[TestCrate<'_>]) -> Workspace {
+        let groups = ["g1", "g2"]
+            .iter()
+            .map(|g| crate::workspace::Group {
+                id: (*g).to_string(),
+                title: g.to_uppercase(),
+            })
+            .collect();
+        let crates = crates
+            .iter()
+            .map(|(name, group, deps)| {
+                let dir = std::path::PathBuf::from(format!("/ws/crates/{name}"));
+                (
+                    (*name).to_string(),
+                    Crate {
+                        name: (*name).to_string(),
+                        group: (*group).to_string(),
+                        readme: dir.join("README.md"),
+                        dir,
+                        targets: Vec::new(),
+                        deps: deps.iter().map(|(d, o)| ((*d).to_string(), *o)).collect(),
+                    },
+                )
+            })
+            .collect();
+        Workspace {
+            root: "/ws".into(),
+            groups,
+            crates,
+            repository: Some("https://example.test/repo".into()),
+        }
+    }
+
+    #[test]
+    fn reduction_only_hides_edges_behind_required_paths() {
+        let ws = workspace(&[
+            (
+                "a",
+                "g1",
+                &[("b", false), ("c", true), ("d", false), ("e", true)],
+            ),
+            ("b", "g1", &[("c", true), ("d", false)]),
+            ("x", "g1", &[("e", false)]),
+            ("c", "g2", &[]),
+            ("d", "g2", &[]),
+            ("e", "g2", &[]),
+        ]);
+        let edges = reduced_edges(&ws);
+        // a -.-> c stays: b reaches c only through b's own optional edge.
+        assert!(edges.contains(&("a", "c", true)));
+        // a --> d goes: b --> d is required.
+        assert!(!edges.contains(&("a", "d", false)));
+        assert!(edges.contains(&("a", "e", true)));
+    }
+
+    #[test]
+    fn a_crate_using_a_whole_group_gets_one_arrow_to_it() {
+        let ws = workspace(&[
+            ("hub", "g1", &[("p", false), ("q", false)]),
+            ("half", "g1", &[("p", false), ("q", true)]),
+            ("p", "g2", &[]),
+            ("q", "g2", &[]),
+        ]);
+        let block = workspace_block(&ws);
+        assert!(block.contains("  c_hub --> g_g2\n"));
+        assert!(!block.contains("c_hub --> c_p"));
+        // Mixed required and optional: no group arrow.
+        assert!(!block.contains("c_half --> g_g2") && !block.contains("c_half -.-> g_g2"));
+        assert!(
+            block.contains(
+                "click c_p href \"https://example.test/repo/blob/main/crates/p/README.md\""
+            )
+        );
+        assert_eq!(validate(&block), Ok(()));
+    }
+
     #[test]
     fn node_ids_never_collide() {
         assert_ne!(id("a-b"), id("a_b"));
         assert_ne!(id("a_b"), id("a__b"));
         assert_eq!(id("rustgate-core"), "c_rustgate_2d_core");
+    }
+
+    #[test]
+    fn brackets_in_code_and_prose_are_kept() {
+        assert_eq!(
+            markdown_text("Checks `[min, max]` bounds."),
+            "Checks `[min, max]` bounds."
+        );
+        assert_eq!(
+            markdown_text("Uses `#[tracing::instrument]`."),
+            "Uses `#[tracing::instrument]`."
+        );
+        assert_eq!(
+            markdown_text("Per the [SPIFFE spec][spec]."),
+            "Per the SPIFFE spec."
+        );
+        assert_eq!(
+            markdown_text("Slices [0..8] of it."),
+            "Slices [0..8] of it."
+        );
+        assert_eq!(
+            markdown_text("Calls [Self::run] first."),
+            "Calls Self::run first."
+        );
     }
 
     #[test]
@@ -629,6 +950,20 @@ mod tests {
     #[test]
     fn labels_are_escaped() {
         assert_eq!(label("a\"b"), "a#quot;b");
+    }
+
+    #[test]
+    fn validate_accepts_clicks_styles_and_group_edges() {
+        let good = "```mermaid\nflowchart LR\n  classDef x fill:#fff\n  subgraph g_a[\"A\"]\n    n1[\"one\"]\n  end\n  n2[\"two\"]\n  n2 --> g_a\n  style g_a fill:#eee\n  click n1 href \"https://example.test/a/README.md\" \"Open one\"\n  linkStyle default stroke:#999\n```\n";
+        assert_eq!(validate(good), Ok(()));
+        let unknown_click = good.replace("click n1", "click n9");
+        assert!(validate(&unknown_click).is_err());
+        let relative = good.replace("https://example.test/a/README.md", "../a/README.md");
+        assert!(validate(&relative).is_err());
+        let quote = good.replace("Open one", "Open \" one");
+        assert!(validate(&quote).is_err());
+        let unknown_style = good.replace("style g_a", "style g_b");
+        assert!(validate(&unknown_style).is_err());
     }
 
     #[test]

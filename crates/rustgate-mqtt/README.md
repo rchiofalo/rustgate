@@ -60,12 +60,12 @@ expiry) and 3.1.1 are accepted via protocol-level negotiation in CONNECT.
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_mqtt["rustgate-mqtt"]
@@ -79,9 +79,16 @@ flowchart LR
   class c_rustgate_2d_mqtt transports
   class c_rustgate_2d_core,c_rustgate_2d_metrics,c_rustgate_2d_resilience,c_rustgate_2d_router,c_rustgate_2d_tls foundation
   class c_rustgate_2d_mqtt focus
+  click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
+  click c_rustgate_2d_metrics href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-metrics/README.md" "Open the rustgate-metrics README"
+  click c_rustgate_2d_resilience href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-resilience/README.md" "Open the rustgate-resilience README"
+  click c_rustgate_2d_router href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-router/README.md" "Open the rustgate-router README"
+  click c_rustgate_2d_server href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-server/README.md" "Open the rustgate-server README"
+  click c_rustgate_2d_tls href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-tls/README.md" "Open the rustgate-tls README"
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
-Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
+Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. Click a crate to open its README. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
 
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-tls`](../rustgate-tls/README.md)
 
@@ -91,12 +98,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-mqtt"]
@@ -146,6 +153,7 @@ flowchart LR
   c_m_20_lib_20_topic -.-> c_m_20_lib_20_error
   class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_error,c_m_20_lib_20_listener,c_m_20_lib_20_packet,c_m_20_lib_20_retain,c_m_20_lib_20_server,c_m_20_lib_20_session,c_m_20_lib_20_session__store,c_m_20_lib_20_topic,c_m_20_lib_20_metrics transports
   class c_m_20_lib_20_metrics gated
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
 Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
@@ -235,7 +243,7 @@ No functions: this module only declares types, constants or child modules.
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`new`](src/retain.rs) | method | `RetainStore` | pub(crate) | Build a fresh empty store, wrapped in `Arc` for cheap fan-out to per-connection session tasks. |
-| [`publish`](src/retain.rs) | method | `RetainStore` | pub(crate) | Record a PUBLISH against the store, honoring MQTT retain semantics: - `retain == false` → no-op, returns `RetainOutcome::Passthrough`. |
+| [`publish`](src/retain.rs) | method | `RetainStore` | pub(crate) | Record a PUBLISH against the store, honoring MQTT retain semantics: |
 | [`matching`](src/retain.rs) | method | `RetainStore` | pub(crate) | Return every retained `(topic, message)` pair whose `topic` matches `subscribe_filter` after both are translated into the same coordinate space by stripping `topic_prefix`. |
 
 </details>

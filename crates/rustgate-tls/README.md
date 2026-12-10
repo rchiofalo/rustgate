@@ -159,12 +159,12 @@ their natural context.
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_tls["rustgate-tls"]
@@ -179,9 +179,17 @@ flowchart LR
   class c_rustgate_2d_enrollment,c_rustgate_2d_federation,c_rustgate_2d_mqtt,c_rustgate_2d_websocket transports
   class c_rustgate_2d_core,c_rustgate_2d_tls foundation
   class c_rustgate_2d_tls focus
+  click c_rustgate_2d_admin href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-admin/README.md" "Open the rustgate-admin README"
+  click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
+  click c_rustgate_2d_enrollment href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-enrollment/README.md" "Open the rustgate-enrollment README"
+  click c_rustgate_2d_federation href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md" "Open the rustgate-federation README"
+  click c_rustgate_2d_mqtt href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-mqtt/README.md" "Open the rustgate-mqtt README"
+  click c_rustgate_2d_server href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-server/README.md" "Open the rustgate-server README"
+  click c_rustgate_2d_websocket href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-websocket/README.md" "Open the rustgate-websocket README"
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
-Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
+Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. Click a crate to open its README. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
 
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md)
 
@@ -191,12 +199,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-tls"]
@@ -249,6 +257,7 @@ flowchart LR
   c_m_20_lib_20_spiffe -.-> c_m_20_lib_20_cert__reloader
   class c_m_20_lib_20_,c_m_20_lib_20_cert__reloader,c_m_20_lib_20_config,c_m_20_lib_20_crl__store,c_m_20_lib_20_extract,c_m_20_lib_20_listener,c_m_20_lib_20_pem,c_m_20_lib_20_plaintext,c_m_20_lib_20_policy,c_m_20_lib_20_session,c_m_20_lib_20_verifier,c_m_20_lib_20_client__ocsp,c_m_20_lib_20_ocsp,c_m_20_lib_20_spiffe foundation
   class c_m_20_lib_20_client__ocsp,c_m_20_lib_20_ocsp,c_m_20_lib_20_spiffe gated
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
 Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
@@ -355,7 +364,7 @@ No functions: this module only declares types, constants or child modules.
 | [`attr_byte_cost`](src/extract.rs) | fn |  | private | Estimate the heap footprint of an attribute value for budget accounting. |
 | [`current_bag_bytes`](src/extract.rs) | fn |  | private | Sum the byte cost of an attribute map. |
 | [`insert_if_within_budget`](src/extract.rs) | fn |  | private | Insert an attribute iff it fits within `MAX_ATTR_BAG_BYTES`. |
-| [`canonicalize_spiffe_id`](src/extract.rs) | fn |  | private | Canonicalize a SPIFFE ID per the SPIFFE ID specspec. |
+| [`canonicalize_spiffe_id`](src/extract.rs) | fn |  | private | Canonicalize a SPIFFE ID per the SPIFFE ID spec. |
 | [`first_subject_attr`](src/extract.rs) | fn |  | private |  |
 | [`extract_cn`](src/extract.rs) | fn |  | private | Extract the Common Name (CN) from the certificate's subject. |
 | [`extract_groups`](src/extract.rs) | fn |  | private | Extract `groups` from the cert's OU fields. |

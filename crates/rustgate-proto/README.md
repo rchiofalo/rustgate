@@ -63,12 +63,12 @@ spoke.
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_proto["rustgate-proto"]
@@ -83,9 +83,17 @@ flowchart LR
   class c_rustgate_2d_federation,c_rustgate_2d_http,c_rustgate_2d_nats,c_rustgate_2d_proto transports
   class c_rustgate_2d_core,c_rustgate_2d_metrics,c_rustgate_2d_transport foundation
   class c_rustgate_2d_proto focus
+  click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
+  click c_rustgate_2d_federation href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md" "Open the rustgate-federation README"
+  click c_rustgate_2d_http href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-http/README.md" "Open the rustgate-http README"
+  click c_rustgate_2d_metrics href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-metrics/README.md" "Open the rustgate-metrics README"
+  click c_rustgate_2d_nats href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md" "Open the rustgate-nats README"
+  click c_rustgate_2d_server href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-server/README.md" "Open the rustgate-server README"
+  click c_rustgate_2d_transport href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-transport/README.md" "Open the rustgate-transport README"
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
-Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
+Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. Click a crate to open its README. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
 
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md)
 
@@ -95,12 +103,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-proto"]
@@ -154,6 +162,7 @@ flowchart LR
   c_m_20_lib_20_xml__full -.-> c_m_20_lib_20_error
   class c_m_20_lib_20_,c_m_20_lib_20_codec,c_m_20_lib_20_convert,c_m_20_lib_20_convert_3a__3a_proto__to__xml,c_m_20_lib_20_convert_3a__3a_timestamp,c_m_20_lib_20_convert_3a__3a_xml__to__proto,c_m_20_lib_20_error,c_m_20_lib_20_negotiate,c_m_20_lib_20_proto__codec,c_m_20_lib_20_xml__full,c_m_20_lib_20_tak__proto,c_m_20_lib_20_metrics transports
   class c_m_20_lib_20_metrics gated
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
 Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
@@ -268,7 +277,7 @@ No functions: this module only declares types, constants or child modules.
 | [`build_tak_response`](src/negotiate.rs) | fn |  | pub | Build a 0xBF-framed TakResponse (server's step-3 acknowledgement). |
 | [`parse_tak_request`](src/negotiate.rs) | fn |  | pub | Negotiate a protocol version from a TakControl request (step 2). |
 | [`require_version`](src/negotiate.rs) | fn |  | private | Validate a `uint32` TakControl version field, rejecting the proto3 unset/zero sentinel. |
-| [`negotiate_version`](src/negotiate.rs) | fn |  | private | Compute the highest mutually supported version from a client's min..max range and the server's `MIN_PROTO_VERSION`..=`MAX_PROTO_VERSION`. |
+| [`negotiate_version`](src/negotiate.rs) | fn |  | private | Compute the highest mutually supported version from a client's [min..max] range and the server's `MIN_PROTO_VERSION`..=`MAX_PROTO_VERSION`. |
 | [`read_tak_request`](src/negotiate.rs) | async fn |  | pub | Read and negotiate one TakRequest frame from an async reader. |
 | [`read_tak_request_with_timeout`](src/negotiate.rs) | async fn |  | pub | Variant of `read_tak_request` that takes an explicit timeout. |
 | [`read_tak_request_inner`](src/negotiate.rs) | async fn |  | private | Inner implementation of `read_tak_request` without the timeout wrapper. |
@@ -302,7 +311,7 @@ No functions: this module only declares types, constants or child modules.
 | [`validate_timestamp`](src/xml_full.rs) | fn |  | private | Validate that a CoT timestamp attribute parses as ISO 8601. |
 | [`parse_point_attrs`](src/xml_full.rs) | fn |  | private |  |
 | [`parse_f64`](src/xml_full.rs) | fn |  | private |  |
-| [`check_range`](src/xml_full.rs) | fn |  | private | Reject values outside `min, max` (inclusive) or non-finite. |
+| [`check_range`](src/xml_full.rs) | fn |  | private | Reject values outside `[min, max]` (inclusive) or non-finite. |
 | [`parse_known_start`](src/xml_full.rs) | fn |  | private | Parse a known detail child element that was a Start event (has children). |
 | [`parse_known_empty`](src/xml_full.rs) | fn |  | private | Parse a known detail child element that was an Empty event (self-closing). |
 | [`parse_contact`](src/xml_full.rs) | fn |  | private |  |

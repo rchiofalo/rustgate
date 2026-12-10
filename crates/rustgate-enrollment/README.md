@@ -62,12 +62,12 @@ mode `0o077` permissions gate, `Zeroizing<String>` return).
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_enrollment["rustgate-enrollment"]
@@ -80,9 +80,15 @@ flowchart LR
   class c_rustgate_2d_enrollment transports
   class c_rustgate_2d_core,c_rustgate_2d_resilience,c_rustgate_2d_tls foundation
   class c_rustgate_2d_enrollment focus
+  click c_rustgate_2d_admin href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-admin/README.md" "Open the rustgate-admin README"
+  click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
+  click c_rustgate_2d_resilience href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-resilience/README.md" "Open the rustgate-resilience README"
+  click c_rustgate_2d_server href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-server/README.md" "Open the rustgate-server README"
+  click c_rustgate_2d_tls href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-tls/README.md" "Open the rustgate-tls README"
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
-Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
+Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. Click a crate to open its README. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
 
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md), [`rustgate-tls`](../rustgate-tls/README.md)
 
@@ -92,12 +98,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-enrollment"]
@@ -199,6 +205,7 @@ flowchart LR
   c_m_20_lib_20_signing -.-> c_m_20_lib_20_mldsa
   class c_m_20_lib_20_,c_m_20_lib_20_auth,c_m_20_lib_20_ca__algorithm,c_m_20_lib_20_contacts,c_m_20_lib_20_datapackage,c_m_20_lib_20_error,c_m_20_lib_20_handlers,c_m_20_lib_20_handlers_3a__3a_api,c_m_20_lib_20_handlers_3a__3a_packages,c_m_20_lib_20_handlers_3a__3a_revoke,c_m_20_lib_20_handlers_3a__3a_sign,c_m_20_lib_20_handlers_3a__3a_util,c_m_20_lib_20_keypair,c_m_20_lib_20_mldsa,c_m_20_lib_20_pkcs12,c_m_20_lib_20_response,c_m_20_lib_20_revocation,c_m_20_lib_20_server,c_m_20_lib_20_signing,c_m_20_lib_20_cms__bag,c_m_20_lib_20_est transports
   class c_m_20_lib_20_cms__bag,c_m_20_lib_20_est gated
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
 Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
@@ -448,7 +455,7 @@ No functions: this module only declares types, constants or child modules.
 | [`der_push_length`](src/pkcs12.rs) | fn |  | private |  |
 | [`der_integer`](src/pkcs12.rs) | fn |  | private |  |
 | [`der_sequence`](src/pkcs12.rs) | fn |  | private | Build a SEQUENCE from pre-encoded inner data. |
-| [`der_context_0`](src/pkcs12.rs) | fn |  | private | Build a context-specific constructed `0` wrapper. |
+| [`der_context_0`](src/pkcs12.rs) | fn |  | private | Build a context-specific constructed `[0]` wrapper. |
 | [`build_single_cert_bag`](src/pkcs12.rs) | fn |  | private | Build a CertBag for a single X.509 certificate. |
 | [`build_safe_bag`](src/pkcs12.rs) | fn |  | private | Build a SafeBag wrapping a CertBag. |
 | [`build_cert_bag`](src/pkcs12.rs) | fn |  | private | Build SafeContents containing both client cert and CA cert bags. |

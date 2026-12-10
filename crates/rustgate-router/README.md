@@ -121,12 +121,12 @@ codec produces a `RoutableMessage`.
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_router["rustgate-router"]
@@ -154,9 +154,27 @@ flowchart LR
   class c_rustgate_2d_mavlink codecs
   class c_rustgate_2d_authz,c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_resilience,c_rustgate_2d_router,c_rustgate_2d_transport foundation
   class c_rustgate_2d_router focus
+  click c_rustgate_2d_admin href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-admin/README.md" "Open the rustgate-admin README"
+  click c_rustgate_2d_authz href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-authz/README.md" "Open the rustgate-authz README"
+  click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
+  click c_rustgate_2d_correlation href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-correlation/README.md" "Open the rustgate-correlation README"
+  click c_rustgate_2d_cot href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-cot/README.md" "Open the rustgate-cot README"
+  click c_rustgate_2d_dds href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-dds/README.md" "Open the rustgate-dds README"
+  click c_rustgate_2d_foundry href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-foundry/README.md" "Open the rustgate-foundry README"
+  click c_rustgate_2d_inference href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-inference/README.md" "Open the rustgate-inference README"
+  click c_rustgate_2d_lattice href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-lattice/README.md" "Open the rustgate-lattice README"
+  click c_rustgate_2d_mavlink href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-mavlink/README.md" "Open the rustgate-mavlink README"
+  click c_rustgate_2d_mqtt href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-mqtt/README.md" "Open the rustgate-mqtt README"
+  click c_rustgate_2d_nats href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md" "Open the rustgate-nats README"
+  click c_rustgate_2d_ogc_2d_sensorthings href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-ogc-sensorthings/README.md" "Open the rustgate-ogc-sensorthings README"
+  click c_rustgate_2d_resilience href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-resilience/README.md" "Open the rustgate-resilience README"
+  click c_rustgate_2d_server href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-server/README.md" "Open the rustgate-server README"
+  click c_rustgate_2d_transport href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-transport/README.md" "Open the rustgate-transport README"
+  click c_rustgate_2d_websocket href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-websocket/README.md" "Open the rustgate-websocket README"
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
-Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
+Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. Click a crate to open its README. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
 
 **Depends on:** [`rustgate-authz`](../rustgate-authz/README.md), [`rustgate-core`](../rustgate-core/README.md), [`rustgate-cot`](../rustgate-cot/README.md), [`rustgate-mavlink`](../rustgate-mavlink/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md)
 
@@ -166,12 +184,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-router"]
@@ -233,6 +251,7 @@ flowchart LR
   c_m_20_lib_20_router -.-> c_m_20_lib_20_store__forward
   class c_m_20_lib_20_,c_m_20_lib_20_acl,c_m_20_lib_20_cache,c_m_20_lib_20_dedup,c_m_20_lib_20_egress,c_m_20_lib_20_filter,c_m_20_lib_20_interceptor,c_m_20_lib_20_obligations,c_m_20_lib_20_quota,c_m_20_lib_20_repeater,c_m_20_lib_20_replay,c_m_20_lib_20_revocation__sweep,c_m_20_lib_20_router,c_m_20_lib_20_store__forward,c_m_20_lib_20_throttle,c_m_20_lib_20_cjadc2 foundation
   class c_m_20_lib_20_cjadc2 gated
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
 Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
@@ -622,7 +641,7 @@ No functions: this module only declares types, constants or child modules.
 | [`route_for_egress`](src/router.rs) | async method | `Router` | pub | Route a message and return the post-Send-PEP form suitable for fire-and-forget egress forwarding (NATS, federation, HTTP). |
 | [`prepare_egress_envelope_for_sink`](src/router.rs) | method | `Router` | pub | Render the per-sink egress envelope for an already-routed message. |
 | [`plan_cjadc2_routing`](src/router.rs) | method | `Router` | pub | CJADC2 multi-domain routing fan-out (closes #853). (`cfg(feature = "cjadc2")`) |
-| [`route_inner`](src/router.rs) | async method | `Router` | private | Inner routing logic, separated so `Self::route_for_egress` can attach a `#tracing::instrument` span at the entry boundary without bloating `route_inner`'s already-large body. |
+| [`route_inner`](src/router.rs) | async method | `Router` | private | Inner routing logic, separated so `Self::route_for_egress` can attach a `#[tracing::instrument]` span at the entry boundary without bloating `route_inner`'s already-large body. |
 | [`drain_offline_messages`](src/router.rs) | async method | `Router` | pub | Drain any messages persisted for this CN while it was disconnected. |
 | [`drain_offline_messages_for_identity`](src/router.rs) | async method | `Router` | pub | Tenant-aware drain (closes #859): drain only entries whose stored tenant tag matches the connecting client's tenant. |
 | [`drain_offline_messages_for_tenant`](src/router.rs) | async method | `Router` | private |  |

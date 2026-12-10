@@ -87,12 +87,12 @@ full CLI / TOML / env-var matrix.
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_server["rustgate-server"]
@@ -137,9 +137,44 @@ flowchart LR
   class c_rustgate_2d_asterix,c_rustgate_2d_dis,c_rustgate_2d_link16,c_rustgate_2d_mavlink,c_rustgate_2d_meshtastic,c_rustgate_2d_nffi,c_rustgate_2d_sapient,c_rustgate_2d_stanag4586,c_rustgate_2d_vmf codecs
   class c_rustgate_2d_archive,c_rustgate_2d_authz,c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_metrics,c_rustgate_2d_resilience,c_rustgate_2d_router,c_rustgate_2d_tls,c_rustgate_2d_transport foundation
   class c_rustgate_2d_server focus
+  click c_rustgate_2d_admin href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-admin/README.md" "Open the rustgate-admin README"
+  click c_rustgate_2d_archive href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-archive/README.md" "Open the rustgate-archive README"
+  click c_rustgate_2d_asterix href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-asterix/README.md" "Open the rustgate-asterix README"
+  click c_rustgate_2d_authz href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-authz/README.md" "Open the rustgate-authz README"
+  click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
+  click c_rustgate_2d_correlation href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-correlation/README.md" "Open the rustgate-correlation README"
+  click c_rustgate_2d_cot href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-cot/README.md" "Open the rustgate-cot README"
+  click c_rustgate_2d_dds href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-dds/README.md" "Open the rustgate-dds README"
+  click c_rustgate_2d_dis href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-dis/README.md" "Open the rustgate-dis README"
+  click c_rustgate_2d_enrollment href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-enrollment/README.md" "Open the rustgate-enrollment README"
+  click c_rustgate_2d_federation href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md" "Open the rustgate-federation README"
+  click c_rustgate_2d_foundry href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-foundry/README.md" "Open the rustgate-foundry README"
+  click c_rustgate_2d_guard href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-guard/README.md" "Open the rustgate-guard README"
+  click c_rustgate_2d_http href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-http/README.md" "Open the rustgate-http README"
+  click c_rustgate_2d_inference href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-inference/README.md" "Open the rustgate-inference README"
+  click c_rustgate_2d_lattice href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-lattice/README.md" "Open the rustgate-lattice README"
+  click c_rustgate_2d_link16 href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-link16/README.md" "Open the rustgate-link16 README"
+  click c_rustgate_2d_mavlink href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-mavlink/README.md" "Open the rustgate-mavlink README"
+  click c_rustgate_2d_meshtastic href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-meshtastic/README.md" "Open the rustgate-meshtastic README"
+  click c_rustgate_2d_metrics href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-metrics/README.md" "Open the rustgate-metrics README"
+  click c_rustgate_2d_missions href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-missions/README.md" "Open the rustgate-missions README"
+  click c_rustgate_2d_mqtt href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-mqtt/README.md" "Open the rustgate-mqtt README"
+  click c_rustgate_2d_nats href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md" "Open the rustgate-nats README"
+  click c_rustgate_2d_nffi href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nffi/README.md" "Open the rustgate-nffi README"
+  click c_rustgate_2d_ogc_2d_sensorthings href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-ogc-sensorthings/README.md" "Open the rustgate-ogc-sensorthings README"
+  click c_rustgate_2d_proto href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-proto/README.md" "Open the rustgate-proto README"
+  click c_rustgate_2d_resilience href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-resilience/README.md" "Open the rustgate-resilience README"
+  click c_rustgate_2d_router href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-router/README.md" "Open the rustgate-router README"
+  click c_rustgate_2d_sapient href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-sapient/README.md" "Open the rustgate-sapient README"
+  click c_rustgate_2d_stanag4586 href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-stanag4586/README.md" "Open the rustgate-stanag4586 README"
+  click c_rustgate_2d_tls href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-tls/README.md" "Open the rustgate-tls README"
+  click c_rustgate_2d_transport href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-transport/README.md" "Open the rustgate-transport README"
+  click c_rustgate_2d_vmf href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-vmf/README.md" "Open the rustgate-vmf README"
+  click c_rustgate_2d_websocket href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-websocket/README.md" "Open the rustgate-websocket README"
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
-Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
+Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. Click a crate to open its README. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
 
 **Depends on:** [`rustgate-admin`](../rustgate-admin/README.md), [`rustgate-archive`](../rustgate-archive/README.md), [`rustgate-asterix`](../rustgate-asterix/README.md), [`rustgate-authz`](../rustgate-authz/README.md), [`rustgate-core`](../rustgate-core/README.md), [`rustgate-correlation`](../rustgate-correlation/README.md), [`rustgate-cot`](../rustgate-cot/README.md), [`rustgate-dds`](../rustgate-dds/README.md), [`rustgate-dis`](../rustgate-dis/README.md), [`rustgate-enrollment`](../rustgate-enrollment/README.md), [`rustgate-federation`](../rustgate-federation/README.md), [`rustgate-foundry`](../rustgate-foundry/README.md), [`rustgate-guard`](../rustgate-guard/README.md), [`rustgate-http`](../rustgate-http/README.md), [`rustgate-inference`](../rustgate-inference/README.md), [`rustgate-lattice`](../rustgate-lattice/README.md), [`rustgate-link16`](../rustgate-link16/README.md), [`rustgate-mavlink`](../rustgate-mavlink/README.md), [`rustgate-meshtastic`](../rustgate-meshtastic/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md), [`rustgate-missions`](../rustgate-missions/README.md), [`rustgate-mqtt`](../rustgate-mqtt/README.md), [`rustgate-nats`](../rustgate-nats/README.md), [`rustgate-nffi`](../rustgate-nffi/README.md), [`rustgate-ogc-sensorthings`](../rustgate-ogc-sensorthings/README.md), [`rustgate-proto`](../rustgate-proto/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-sapient`](../rustgate-sapient/README.md), [`rustgate-stanag4586`](../rustgate-stanag4586/README.md), [`rustgate-tls`](../rustgate-tls/README.md), [`rustgate-transport`](../rustgate-transport/README.md), [`rustgate-vmf`](../rustgate-vmf/README.md), [`rustgate-websocket`](../rustgate-websocket/README.md)
 
@@ -149,12 +184,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_bin_20_rustgate_20_["rustgate-server"]
@@ -268,6 +303,7 @@ flowchart LR
   c_m_20_bin_20_rustgate_20_tactical__ingress -.-> c_m_20_bin_20_rustgate_20_cli
   class c_m_20_bin_20_rustgate_20_,c_m_20_bin_20_rustgate_20_audit,c_m_20_bin_20_rustgate_20_authz__reloader,c_m_20_bin_20_rustgate_20_cli,c_m_20_bin_20_rustgate_20_diagnostics,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_cert__info,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__cert__expiry,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__config,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_crl__info,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_dump__state,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_generate__config,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_migrate__config,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_test__connection,c_m_20_bin_20_rustgate_20_mavlink,c_m_20_bin_20_rustgate_20_session,c_m_20_bin_20_rustgate_20_setup,c_m_20_bin_20_rustgate_20_siem,c_m_20_bin_20_rustgate_20_siem_3a__3a_format,c_m_20_bin_20_rustgate_20_siem_3a__3a_layer,c_m_20_bin_20_rustgate_20_siem_3a__3a_redact,c_m_20_bin_20_rustgate_20_siem_3a__3a_transport,c_m_20_bin_20_rustgate_20_tactical__ingress,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_emit__schema,c_m_20_bin_20_rustgate_20_federation__reloader,c_m_20_bin_20_rustgate_20_guard,c_m_20_bin_20_rustgate_20_metrics,c_m_20_bin_20_rustgate_20_mgmt__api,c_m_20_bin_20_rustgate_20_otel,c_m_20_bin_20_rustgate_20_otel__metrics ops
   class c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_emit__schema,c_m_20_bin_20_rustgate_20_federation__reloader,c_m_20_bin_20_rustgate_20_guard,c_m_20_bin_20_rustgate_20_metrics,c_m_20_bin_20_rustgate_20_mgmt__api,c_m_20_bin_20_rustgate_20_otel,c_m_20_bin_20_rustgate_20_otel__metrics gated
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
 Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
@@ -467,7 +503,7 @@ No functions: this module only declares types, constants or child modules.
 | [`build_template_with_opts`](src/diagnostics/generate_config.rs) | fn |  | pub(crate) | Render the template under the supplied `BuildOpts`. |
 | [`section_for`](src/diagnostics/generate_config.rs) | fn |  | private | Return the section title when `field` opens a new section, else `None`. |
 | [`lookup_arg`](src/diagnostics/generate_config.rs) | fn |  | private | Find the clap `Arg` whose snake-case id matches `field`. |
-| [`to_kebab_case`](src/diagnostics/generate_config.rs) | fn |  | private | Convert a snake_case field name to the kebab-case TOML key that the `#serde(rename_all = "kebab-case")` on `ConfigFile` expects. |
+| [`to_kebab_case`](src/diagnostics/generate_config.rs) | fn |  | private | Convert a snake_case field name to the kebab-case TOML key that the `#[serde(rename_all = "kebab-case")]` on `ConfigFile` expects. |
 | [`render_field`](src/diagnostics/generate_config.rs) | fn |  | private | Emit one field block: a wrapped help comment, an `env:` line (if any), a `default:` line, and the `key = value` line (commented-out unless the field is required). |
 | [`effective_help`](src/diagnostics/generate_config.rs) | fn |  | private | Return the best help string we have for `arg`. |
 | [`wrap_comment`](src/diagnostics/generate_config.rs) | fn |  | private | Wrap `text` at `column` boundaries, respecting existing newlines. |
@@ -497,7 +533,7 @@ No functions: this module only declares types, constants or child modules.
 | [`apply`](src/diagnostics/migrate_config.rs) | trait method | `trait Migration` | private |  |
 | [`apply`](src/diagnostics/migrate_config.rs) | trait impl method | `Migration for MigratePreV08ToV08` | trait |  |
 | [`take_key`](src/diagnostics/migrate_config.rs) | fn |  | private | Remove a top-level key, returning the original `Item` if present. |
-| [`rename_key`](src/diagnostics/migrate_config.rs) | fn |  | private | Rename a top-level key in place, preserving: * the `Item` (i.e. the value plus any inline `# … # …` decor on the value side), * the *key's* leaf decor — the prefix and suffix attached to the original key token, which is where `toml_edit` files `# Operator note: this is the production cert` lines that sit above the renamed key. |
+| [`rename_key`](src/diagnostics/migrate_config.rs) | fn |  | private | Rename a top-level key in place, preserving: |
 | [`ensure_generation_banner`](src/diagnostics/migrate_config.rs) | fn |  | private | Stamp the document with `# Generated by rustgate migrate-config from <source>`. |
 | [`scrub_banner_lines`](src/diagnostics/migrate_config.rs) | fn |  | private | Drop any `# Generated by rustgate migrate-config …` and `# rustgate-version: …` lines from a comment block, preserving whatever else the operator wrote. |
 | [`log_actions`](src/diagnostics/migrate_config.rs) | fn |  | private | Surface every migration action on stderr so a wrapper that pipes stdout into `tee` or `diff` still sees the warnings. |

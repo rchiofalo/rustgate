@@ -78,12 +78,12 @@ both the Prometheus gauge AND the K8s readiness probe.
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_admin["rustgate-admin"]
@@ -103,9 +103,21 @@ flowchart LR
   class c_rustgate_2d_enrollment,c_rustgate_2d_federation,c_rustgate_2d_http,c_rustgate_2d_nats transports
   class c_rustgate_2d_archive,c_rustgate_2d_core,c_rustgate_2d_router,c_rustgate_2d_tls foundation
   class c_rustgate_2d_admin focus
+  click c_rustgate_2d_archive href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-archive/README.md" "Open the rustgate-archive README"
+  click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
+  click c_rustgate_2d_correlation href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-correlation/README.md" "Open the rustgate-correlation README"
+  click c_rustgate_2d_enrollment href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-enrollment/README.md" "Open the rustgate-enrollment README"
+  click c_rustgate_2d_federation href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md" "Open the rustgate-federation README"
+  click c_rustgate_2d_http href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-http/README.md" "Open the rustgate-http README"
+  click c_rustgate_2d_missions href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-missions/README.md" "Open the rustgate-missions README"
+  click c_rustgate_2d_nats href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md" "Open the rustgate-nats README"
+  click c_rustgate_2d_router href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-router/README.md" "Open the rustgate-router README"
+  click c_rustgate_2d_server href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-server/README.md" "Open the rustgate-server README"
+  click c_rustgate_2d_tls href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-tls/README.md" "Open the rustgate-tls README"
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
-Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
+Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. Click a crate to open its README. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
 
 **Depends on:** [`rustgate-archive`](../rustgate-archive/README.md), [`rustgate-core`](../rustgate-core/README.md), [`rustgate-correlation`](../rustgate-correlation/README.md), [`rustgate-enrollment`](../rustgate-enrollment/README.md), [`rustgate-federation`](../rustgate-federation/README.md), [`rustgate-http`](../rustgate-http/README.md), [`rustgate-missions`](../rustgate-missions/README.md), [`rustgate-nats`](../rustgate-nats/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-tls`](../rustgate-tls/README.md)
 
@@ -115,12 +127,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
+  classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
+  classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
+  classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
+  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-admin"]
@@ -162,6 +174,7 @@ flowchart LR
   c_m_20_lib_20_server -.-> c_m_20_lib_20_management__api
   class c_m_20_lib_20_,c_m_20_lib_20_acl__api,c_m_20_lib_20_acl__config,c_m_20_lib_20_acl__reloader,c_m_20_lib_20_error,c_m_20_lib_20_server,c_m_20_lib_20_correlation,c_m_20_lib_20_management__api,c_m_20_lib_20_marti__compat,c_m_20_lib_20_missions__api,c_m_20_lib_20_video ops
   class c_m_20_lib_20_correlation,c_m_20_lib_20_management__api,c_m_20_lib_20_marti__compat,c_m_20_lib_20_missions__api,c_m_20_lib_20_video gated
+  linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
 Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
@@ -282,18 +295,18 @@ No functions: this module only declares types, constants or child modules.
 | [`handle_request`](src/marti_compat.rs) | async fn |  | pub | Top-level dispatcher entrypoint registered against `/Marti/`. |
 | [`route`](src/marti_compat.rs) | async fn |  | private |  |
 | [`deny_unless_authorized`](src/marti_compat.rs) | fn |  | private | Authorization gate for the bearer-token-protected Marti routes. |
-| [`handle_tls_config`](src/marti_compat.rs) | fn |  | private | `GET /Marti/api/tls/config` Returns the CA cert + accepted ciphers + protocol versions so a TAK client can build its truststore during preflight. |
+| [`handle_tls_config`](src/marti_compat.rs) | fn |  | private | `GET /Marti/api/tls/config` |
 | [`advertised_tls`](src/marti_compat.rs) | fn |  | private | The cipher suites (IANA names) and TLS versions this process can negotiate: those of the process-default rustls provider, which the crypto policy installs at startup (#1834). |
-| [`handle_sign_client`](src/marti_compat.rs) | fn |  | private | `POST /Marti/api/tls/signClient/` ATAK posts a CSR (PEM) and expects a PKCS#12 (`.p12`) blob in response with the signed cert + chain. |
-| [`handle_missions`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/api/missions` Returns the lightweight package store inventory in the Marti envelope shape. |
-| [`handle_contacts`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/api/contacts/all` Returns connected clients in the ATAK-expected shape. |
-| [`handle_video`](src/marti_compat.rs) | fn |  | private | `GET /Marti/api/video` Returns the video stream catalog in the Marti `Feed` envelope. |
+| [`handle_sign_client`](src/marti_compat.rs) | fn |  | private | `POST /Marti/api/tls/signClient[/]` |
+| [`handle_missions`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/api/missions` |
+| [`handle_contacts`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/api/contacts/all` |
+| [`handle_video`](src/marti_compat.rs) | fn |  | private | `GET /Marti/api/video` |
 | [`infer_protocol`](src/marti_compat.rs) | fn |  | private | Best-effort scheme classifier for the `protocol` field on the video envelope. |
 | [`map_missions_error`](src/marti_compat.rs) | fn |  | private | Map a `MissionsError` onto the Marti sync HTTP status + message. |
 | [`query_param`](src/marti_compat.rs) | fn |  | private | Return the value of `key` from a `&`-joined query string, if present. |
-| [`handle_sync_search`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/sync/search` Re-emits the `PackageStore` inventory in the Marti sync `results` envelope. |
-| [`handle_sync_content`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/sync/content?hash={h}` Streams the raw ZIP body for a content-addressed package with `Content-Type: application/zip`. |
-| [`handle_sync_upload`](src/marti_compat.rs) | async fn |  | private | `POST /Marti/sync/{missionupload,upload}` Accepts either a `multipart/form-data` form (the canonical TAK client shape — the ZIP rides in a field named `assetfile`, falling back to `file`) or a raw `application/zip` body, and forwards it to `PackageStore::upload`. |
+| [`handle_sync_search`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/sync/search` |
+| [`handle_sync_content`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/sync/content?hash={h}` |
+| [`handle_sync_upload`](src/marti_compat.rs) | async fn |  | private | `POST /Marti/sync/{missionupload,upload}` |
 
 </details>
 

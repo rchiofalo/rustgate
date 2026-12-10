@@ -23,13 +23,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use syn::ext::IdentExt as _;
 use syn::visit::Visit;
 
 /// One module of a crate target.
 #[derive(Debug, Clone)]
 pub struct Module {
-    /// Path inside the target: `""` for the root, `a::b` below it.
+    /// Path inside the target: `""` for the root, `a::b` below it. Two
+    /// modules can share a path when `cfg` picks one of them.
     pub path: String,
+    /// Index of the module that declares this one, in the list `read`
+    /// returns; `None` for the root.
+    pub parent: Option<usize>,
     /// Source file, relative to the crate directory.
     pub file: PathBuf,
     /// `cfg` gates on the module and its parents, outermost first, other
@@ -77,7 +82,8 @@ pub fn read(crate_dir: &Path, root_file: &Path) -> Result<Vec<Module>> {
             inline: false,
         },
         "",
-        &[],
+        &cfg_gates(&file.attrs),
+        None,
         &mut found,
     )?;
     let known: BTreeSet<String> = found.iter().map(|(m, _)| m.path.clone()).collect();
@@ -120,6 +126,7 @@ fn walk(
     at: &Where<'_>,
     path: &str,
     cfg: &[String],
+    parent: Option<usize>,
     out: &mut Found,
 ) -> Result<()> {
     let mut paths = Paths::default();
@@ -138,9 +145,11 @@ fn walk(
         .strip_prefix(at.crate_dir)
         .unwrap_or(at.source)
         .to_path_buf();
+    let me = out.len();
     out.push((
         Module {
             path: path.to_string(),
+            parent,
             file,
             cfg: cfg.to_vec(),
             uses: BTreeSet::new(),
@@ -153,7 +162,8 @@ fn walk(
         if is_test(&m.attrs) {
             continue;
         }
-        let name = m.ident.to_string();
+        // `mod r#async;` lives in `async.rs`.
+        let name = m.ident.unraw().to_string();
         let child = if path.is_empty() {
             name.clone()
         } else {
@@ -173,6 +183,7 @@ fn walk(
                 },
                 &child,
                 &child_cfg,
+                Some(me),
                 out,
             )?;
             continue;
@@ -199,6 +210,11 @@ fn walk(
         let text = read_source(&file)?;
         let parsed =
             syn::parse_file(&text).with_context(|| format!("parsing {}", file.display()))?;
+        // A file can gate itself with an inner `#![cfg(...)]`.
+        if is_test(&parsed.attrs) {
+            continue;
+        }
+        let file_cfg = joined(&child_cfg, &cfg_gates(&parsed.attrs));
         let file_dir = file
             .parent()
             .map_or_else(|| children.clone(), Path::to_path_buf);
@@ -212,7 +228,8 @@ fn walk(
                 inline: false,
             },
             &child,
-            &child_cfg,
+            &file_cfg,
+            Some(me),
             out,
         )?;
     }
@@ -311,11 +328,20 @@ fn collect(item: &syn::Item, cfg: &[String], out: &mut Vec<Function>) {
                 );
             }
         }
-        // Functions inside `const _: () = { ... }` and similar blocks.
+        // Functions inside `const _: () = { ... }` blocks and `static`
+        // initialisers.
         syn::Item::Const(c) => {
             let gates = joined(cfg, &cfg_gates(&c.attrs));
             let mut inner = InnerItems::default();
             inner.visit_expr(&c.expr);
+            for item in inner.0 {
+                collect(&item, &gates, out);
+            }
+        }
+        syn::Item::Static(st) => {
+            let gates = joined(cfg, &cfg_gates(&st.attrs));
+            let mut inner = InnerItems::default();
+            inner.visit_expr(&st.expr);
             for item in inner.0 {
                 collect(&item, &gates, out);
             }
@@ -326,10 +352,10 @@ fn collect(item: &syn::Item, cfg: &[String], out: &mut Vec<Function>) {
             let name = m
                 .ident
                 .as_ref()
-                .map_or_else(|| "?".to_string(), ToString::to_string);
+                .map_or_else(|| "?".to_string(), |i| i.unraw().to_string());
             let gates = joined(cfg, &cfg_gates(&m.attrs));
             let mut found = Vec::new();
-            macro_fns(m.mac.tokens.clone(), &mut found);
+            macro_rules_fns(m.mac.tokens.clone(), &mut found);
             for (fname, vis) in found {
                 out.push(Function {
                     name: fname,
@@ -353,12 +379,19 @@ struct InnerItems(Vec<syn::Item>);
 
 impl<'ast> Visit<'ast> for InnerItems {
     fn visit_item(&mut self, item: &'ast syn::Item) {
+        if is_test(item_attrs(item)) {
+            return;
+        }
         match item {
             syn::Item::Fn(_)
             | syn::Item::Impl(_)
             | syn::Item::Trait(_)
             | syn::Item::ForeignMod(_)
-            | syn::Item::Const(_) => self.0.push(item.clone()),
+            | syn::Item::Const(_)
+            | syn::Item::Static(_) => self.0.push(item.clone()),
+            syn::Item::Macro(m) if m.mac.path.is_ident("macro_rules") => {
+                self.0.push(item.clone());
+            }
             // A module declared inside a function: look inside it too.
             _ => syn::visit::visit_item(self, item),
         }
@@ -406,7 +439,7 @@ fn push(
 ) -> Vec<String> {
     let gates = joined(enclosing_cfg, &cfg_gates(attrs));
     out.push(Function {
-        name: sig.ident.to_string(),
+        name: sig.ident.unraw().to_string(),
         kind,
         owner,
         visibility,
@@ -416,10 +449,27 @@ fn push(
     gates
 }
 
-/// `fn name` definitions inside a macro body, with the visibility written
-/// right before them. `$name` metavariables are skipped: they are not names.
-fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) {
+/// Functions a `macro_rules!` defines: those in each rule's expansion (the
+/// part after `=>`), not in the pattern it matches.
+fn macro_rules_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) {
     use proc_macro2::TokenTree;
+    let trees: Vec<TokenTree> = tokens.into_iter().collect();
+    for (i, tt) in trees.iter().enumerate() {
+        let is_arrow = matches!(
+            (tt, trees.get(i + 1)),
+            (TokenTree::Punct(eq), Some(TokenTree::Punct(gt))) if eq.as_char() == '=' && gt.as_char() == '>'
+        );
+        if is_arrow && let Some(TokenTree::Group(body)) = trees.get(i + 2) {
+            macro_fns(body.stream(), out);
+        }
+    }
+}
+
+/// `fn name` definitions inside a macro expansion, with the visibility
+/// written before them. `$name` metavariables are skipped, since they are
+/// not names, and so are functions marked as tests.
+fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) {
+    use proc_macro2::{Delimiter, TokenTree};
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (i, tt) in trees.iter().enumerate() {
         match tt {
@@ -442,24 +492,39 @@ fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) 
                         _ => break,
                     }
                 }
-                let vis = match (
+                let (vis, mut k) = match (
                     j.checked_sub(2).map(|k| &trees[k]),
                     j.checked_sub(1).map(|k| &trees[k]),
                 ) {
                     (Some(TokenTree::Ident(p)), Some(TokenTree::Group(g))) if p == "pub" => {
-                        format!("pub({})", g.stream())
+                        (format!("pub({})", g.stream()), j - 2)
                     }
-                    (_, Some(TokenTree::Ident(p))) if p == "pub" => "pub".to_string(),
-                    _ => "private".to_string(),
+                    (_, Some(TokenTree::Ident(p))) if p == "pub" => ("pub".to_string(), j - 1),
+                    _ => ("private".to_string(), j),
                 };
-                out.push((name.to_string(), vis));
+                // Attributes before it: `#[...]` pairs.
+                let mut test = false;
+                while k >= 2 {
+                    let (TokenTree::Punct(hash), TokenTree::Group(attr)) =
+                        (&trees[k - 2], &trees[k - 1])
+                    else {
+                        break;
+                    };
+                    if hash.as_char() != '#' || attr.delimiter() != Delimiter::Bracket {
+                        break;
+                    }
+                    test |= syn::parse2::<syn::Meta>(attr.stream()).is_ok_and(|m| meta_is_test(&m));
+                    k -= 2;
+                }
+                if !test {
+                    out.push((name.unraw().to_string(), vis));
+                }
             }
             _ => {}
         }
     }
 }
 
-/// An item's attributes, for the kinds that have any.
 fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
     match item {
         syn::Item::Const(i) => &i.attrs,
@@ -484,18 +549,26 @@ fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
 /// Test-only code: a `cfg` that requires `test`, or a test attribute such
 /// as `#[test]`, `#[tokio::test]` or `#[rstest]`.
 fn is_test(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|a| {
-        let last = a
-            .path()
-            .segments
-            .last()
-            .map(|s| s.ident.to_string())
-            .unwrap_or_default();
-        if matches!(last.as_str(), "test" | "rstest" | "bench" | "test_case") {
-            return true;
+    attrs.iter().any(|a| meta_is_test(&a.meta))
+}
+
+/// Whether one attribute marks test-only code.
+fn meta_is_test(meta: &syn::Meta) -> bool {
+    let last = meta
+        .path()
+        .segments
+        .last()
+        .map(|s| s.ident.to_string())
+        .unwrap_or_default();
+    if matches!(last.as_str(), "test" | "rstest" | "bench" | "test_case") {
+        return true;
+    }
+    match meta {
+        syn::Meta::List(list) if list.path.is_ident("cfg") => {
+            syn::parse2::<syn::Meta>(list.tokens.clone()).is_ok_and(|m| requires_test(&m))
         }
-        a.path().is_ident("cfg") && a.parse_args::<syn::Meta>().is_ok_and(|m| requires_test(&m))
-    })
+        _ => false,
+    }
 }
 
 /// Whether a `cfg` predicate can only hold under `test`.
@@ -584,7 +657,12 @@ fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
         else {
             continue;
         };
-        for line in s.value().lines() {
+        let value = s.value();
+        // A bare `///` is an empty doc attribute: a paragraph break too.
+        if value.trim().is_empty() && !lines.is_empty() {
+            return summary(&lines.join(" "));
+        }
+        for line in value.lines() {
             let line = line.trim();
             if line.is_empty() {
                 if !lines.is_empty() {
@@ -787,27 +865,80 @@ impl<'ast> Visit<'ast> for Paths {
     }
 
     fn visit_path(&mut self, p: &'ast syn::Path) {
-        self.0
-            .push(p.segments.iter().map(|s| s.ident.to_string()).collect());
+        // A one-segment path is a local name (a variable, a type in scope),
+        // never a module: `metrics` is not `self::metrics`.
+        if p.segments.len() > 1 {
+            self.0.push(
+                p.segments
+                    .iter()
+                    .map(|s| s.ident.unraw().to_string())
+                    .collect(),
+            );
+        }
         syn::visit::visit_path(self, p);
     }
+
+    fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        // Macro arguments are not parsed, so read paths from their tokens.
+        token_paths(m.tokens.clone(), &mut self.0);
+        syn::visit::visit_macro(self, m);
+    }
+}
+
+/// `a::b::c` chains of two or more names in a token stream.
+fn token_paths(tokens: proc_macro2::TokenStream, out: &mut Vec<Vec<String>>) {
+    use proc_macro2::{Spacing, TokenTree};
+    let trees: Vec<TokenTree> = tokens.into_iter().collect();
+    let mut chain: Vec<String> = Vec::new();
+    let mut i = 0;
+    let flush = |chain: &mut Vec<String>, out: &mut Vec<Vec<String>>| {
+        if chain.len() > 1 {
+            out.push(std::mem::take(chain));
+        } else {
+            chain.clear();
+        }
+    };
+    while i < trees.len() {
+        match &trees[i] {
+            TokenTree::Ident(id) => {
+                chain.push(id.unraw().to_string());
+                let colons = matches!(
+                    (trees.get(i + 1), trees.get(i + 2)),
+                    (Some(TokenTree::Punct(a)), Some(TokenTree::Punct(b)))
+                        if a.as_char() == ':' && a.spacing() == Spacing::Joint && b.as_char() == ':'
+                );
+                if colons {
+                    i += 3;
+                    continue;
+                }
+                flush(&mut chain, out);
+            }
+            TokenTree::Group(g) => {
+                flush(&mut chain, out);
+                token_paths(g.stream(), out);
+            }
+            _ => flush(&mut chain, out),
+        }
+        i += 1;
+    }
+    flush(&mut chain, out);
 }
 
 fn use_tree(tree: &syn::UseTree, prefix: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
     match tree {
         syn::UseTree::Path(p) => {
-            prefix.push(p.ident.to_string());
+            prefix.push(p.ident.unraw().to_string());
             use_tree(&p.tree, prefix, out);
             let _ = prefix.pop();
         }
         syn::UseTree::Name(n) => {
             let mut full = prefix.clone();
-            full.push(n.ident.to_string());
+            full.push(n.ident.unraw().to_string());
             out.push(full);
         }
         syn::UseTree::Rename(r) => {
             let mut full = prefix.clone();
-            full.push(r.ident.to_string());
+            full.push(r.ident.unraw().to_string());
             out.push(full);
         }
         syn::UseTree::Glob(_) => out.push(prefix.clone()),
@@ -977,6 +1108,80 @@ mod tests {
             summary("Borrow the table, e.g. for tests. More.").as_deref(),
             Some("Borrow the table, e.g. for tests.")
         );
+    }
+
+    #[test]
+    fn macros_list_only_expansion_functions_that_are_not_tests() {
+        let src = r#"
+            macro_rules! m {
+                (fn matcher_word $name:ident) => { fn real() {} #[test] fn a_test() {} #[cfg(test)] pub fn helper() {} };
+            }
+            fn outer() {
+                macro_rules! inner { () => { fn from_inner_macro() {} } }
+                #[cfg(test)]
+                mod t { fn in_test_mod() {} }
+            }
+            static S: fn() = { fn in_static() {} in_static };
+        "#;
+        assert_eq!(
+            names(src),
+            ["real", "outer", "from_inner_macro", "in_static"]
+        );
+    }
+
+    #[test]
+    fn an_empty_doc_line_ends_the_paragraph() {
+        let src = "/// `GET /x`\n///\n/// Returns the thing.\nfn handler() {}";
+        assert_eq!(functions(src)[0].doc.as_deref(), Some("`GET /x`"));
+    }
+
+    /// A crate on disk with the module layouts that need care.
+    fn crate_on_disk(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("xtask-modules-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for (path, text) in files {
+            let file = dir.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn modules_are_found_however_they_are_declared() {
+        let dir = crate_on_disk(
+            "layouts",
+            &[
+                (
+                    "src/lib.rs",
+                    "mod r#async;\n#[cfg(unix)] mod imp;\n#[cfg(not(unix))] #[path = \"win/imp.rs\"] mod imp;\nmod only_tests;\nmod gated;\npub fn root() { let metrics = 1; let _ = metrics; }\nmod metrics;\n",
+                ),
+                ("src/async.rs", "pub fn run() {}\n"),
+                ("src/imp.rs", "pub fn unix_impl() {}\n"),
+                ("src/win/imp.rs", "pub fn windows_impl() {}\n"),
+                ("src/only_tests.rs", "#![cfg(test)]\nfn helper() {}\n"),
+                (
+                    "src/gated.rs",
+                    "#![cfg(feature = \"x\")]\nfn g() { tracing::info!(\"{}\", crate::metrics::count()); }\n",
+                ),
+                ("src/metrics.rs", "pub fn count() -> u32 { 0 }\n"),
+            ],
+        );
+        let mods = read(&dir, &dir.join("src/lib.rs")).unwrap();
+        let paths: Vec<&str> = mods.iter().map(|m| m.path.as_str()).collect();
+        assert_eq!(paths, ["", "async", "imp", "imp", "gated", "metrics"]);
+        assert!(
+            mods.iter()
+                .all(|m| m.path.is_empty() || m.parent == Some(0))
+        );
+        let gated = &mods[4];
+        assert_eq!(gated.cfg, ["cfg(feature = \"x\")"]);
+        // Found inside a macro's arguments.
+        assert!(gated.uses.contains("metrics"));
+        // A local variable named like a module is not a use of it.
+        assert!(!mods[0].uses.contains("metrics"));
+        assert_eq!(mods[3].functions[0].name, "windows_impl");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
