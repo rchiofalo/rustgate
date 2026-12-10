@@ -188,11 +188,17 @@ ignore = [
     # requires ed25519-dalek 2 and so curve25519-dalek 4. The fix is in
     # curve25519-dalek 5.1, reachable only through ed25519-dalek 3 / nkeys 0.5.
     #
-    # Not reachable in our builds: 4.1.3 compiles the AVX-512 backend only
-    # under its `nightly` cfg, which its build.rs sets only for a nightly
-    # rustc. Release and CI builds use the pinned stable toolchain
-    # (rust-toolchain.toml, Dockerfile). async-nats only uses nkeys to sign
-    # the server's nonce with the configured seed.
+    # Not reachable in shipped builds: 4.1.3 compiles the AVX-512 backend
+    # only under its `nightly` cfg, which its build.rs sets only for a
+    # nightly rustc. Release and Docker builds use the pinned stable
+    # toolchain (rust-toolchain.toml, Dockerfile). The fuzz targets build
+    # with nightly and do compile it, but they are never shipped. async-nats
+    # only uses nkeys to sign the server's nonce with the configured seed,
+    # a fixed-base multiplication, not an attacker-chosen point.
+    #
+    # The Nightly cargo-audit step ignores this ID too, and its action
+    # closes any open `RUSTSEC-` issue for an ignored advisory, so this
+    # entry and its removal trigger are the tracking record.
     #
     # Removal trigger: drop this ignore when `cargo tree --workspace
     # --all-features -i curve25519-dalek@4.1.3` returns no entries.

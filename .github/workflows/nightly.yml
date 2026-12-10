@@ -34,7 +34,12 @@ jobs:
       - name: Audit dependencies for vulnerabilities
         uses: actions-rust-lang/audit@72c09e02f132669d52284a3323acdb503cfc1a24 # v1.2.7
         with:
-          ignore: RUSTSEC-2025-0134,RUSTSEC-2026-0049
+          # Keep in step with the vulnerability ignores in deny.toml, which
+          # record why each is accepted and when to remove it.
+          # RUSTSEC-2026-0620 (curve25519-dalek 4.1.3, via async-nats ->
+          # nkeys 0.4): no upgrade path yet, and the affected AVX-512
+          # backend is only compiled on a nightly rustc (#1828).
+          ignore: RUSTSEC-2026-0620
 
       - name: Check for outdated dependencies
         run: |
@@ -127,10 +132,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # nightly
 
       - name: Install protoc
-        run: |
-          if ! command -v protoc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+        run: bash scripts/install-protoc.sh
 
       - name: Install cargo-fuzz
         run: |
