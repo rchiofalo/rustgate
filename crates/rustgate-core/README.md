@@ -175,7 +175,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-263 functions in 27 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+277 functions in 27 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -429,11 +429,25 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>entity</code> (<code>src/entity.rs</code>): 18 functions</summary>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 32 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`as_str`](src/entity.rs) | method | `EntityKind` | pub | Stable lowercase ASCII tag for use as a Prometheus label value. |
+| [`as_str`](src/entity.rs) | method | `AttributeValue` | pub | The string payload, if this is `AttributeValue::Str`. |
+| [`as_int`](src/entity.rs) | method | `AttributeValue` | pub | The integer payload, if this is `AttributeValue::Int`. |
+| [`as_float`](src/entity.rs) | method | `AttributeValue` | pub | The float payload, if this is `AttributeValue::Float`. |
+| [`as_bool`](src/entity.rs) | method | `AttributeValue` | pub | The boolean payload, if this is `AttributeValue::Bool`. |
+| [`attr_str`](src/entity.rs) | method | `Entity` | pub | Look up a string attribute by its full key. |
+| [`attr_int`](src/entity.rs) | method | `Entity` | pub | Look up an integer attribute by its full key. |
+| [`attr_float`](src/entity.rs) | method | `Entity` | pub | Look up a float attribute by its full key. |
+| [`attr_bool`](src/entity.rs) | method | `Entity` | pub | Look up a boolean attribute by its full key. |
+| [`attr_namespace`](src/entity.rs) | method | `Entity` | pub | A view over the attributes a codec stores under `prefix` (e.g. `"dis."`), so lookups can name the key without repeating the codec's namespace. |
+| [`get`](src/entity.rs) | method | `AttributeNamespace` | pub | The raw value stored under `"{prefix}{key}"`, of any variant. |
+| [`str`](src/entity.rs) | method | `AttributeNamespace` | pub | String value under `"{prefix}{key}"`; see `Entity::attr_str`. |
+| [`int`](src/entity.rs) | method | `AttributeNamespace` | pub | Integer value under `"{prefix}{key}"`; see `Entity::attr_int`. |
+| [`float`](src/entity.rs) | method | `AttributeNamespace` | pub | Float value under `"{prefix}{key}"`; see `Entity::attr_float`. |
+| [`bool`](src/entity.rs) | method | `AttributeNamespace` | pub | Boolean value under `"{prefix}{key}"`; see `Entity::attr_bool`. |
 | [`validate`](src/entity.rs) | method | `Tasking` | pub | Validate that string fields fit within the documented byte caps. |
 | [`as_str`](src/entity.rs) | method | `TaskingState` | pub | Stable lowercase tag for Prometheus labels and `tracing` fields. |
 | [`as_str`](src/entity.rs) | method | `TaskingRole` | pub | Stable lowercase tag for Prometheus labels and `tracing` fields. |

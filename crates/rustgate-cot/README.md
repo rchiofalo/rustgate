@@ -137,7 +137,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-118 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+116 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 30 functions</summary>
@@ -240,7 +240,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 </details>
 
 <details>
-<summary><code>entity</code> (<code>src/entity.rs</code>): 19 functions</summary>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 17 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -259,8 +259,6 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`day_of_year`](src/entity.rs) | fn |  | private |  |
 | [`encode_cot`](src/entity.rs) | fn |  | private | Encode an `Entity` back into a minimal CoT XML payload. |
 | [`kind_to_event_type`](src/entity.rs) | fn |  | private | Render the `EntityKind` back to a CoT type string when the entity carries no `cot.event_type` carry-over (i.e. it was built programmatically rather than parsed from CoT). |
-| [`attr_str`](src/entity.rs) | fn |  | private | Look up a string attribute under the `cot.<key>` namespace. |
-| [`attr_float`](src/entity.rs) | fn |  | private | Look up a float attribute under the `cot.<key>` namespace. |
 | [`collect_detail_children`](src/entity.rs) | fn |  | private | Triples of `(detail_element, attribute_or_text_key, value_string)` extracted from the entity's attributes bag for `cot.detail.<elem>.<k>` keys. |
 | [`format_f64`](src/entity.rs) | fn |  | private | Render an `f64` with the `{}` formatter. |
 

@@ -225,18 +225,24 @@ fn k05_1_to_entity(header: &VmfHeader, body: &K051PositionReport) -> Entity {
 
 /// Encode a position-bearing [`Entity`] as a K05.1 wire frame.
 fn encode_k05_1_from_entity(entity: &Entity) -> Result<Bytes, VmfEntityError> {
+    let attrs = entity.attr_namespace(VMF_PREFIX);
     let position = entity
         .position
         .ok_or_else(|| VmfEntityError::UnsupportedEntityKind("entity has no Position".into()))?;
     let reporting_urn = parse_uid(&entity.uid)
-        .or_else(|| attr_int(entity, "reporting_urn").and_then(|v| u32::try_from(v).ok()))
+        .or_else(|| {
+            attrs
+                .int("reporting_urn")
+                .and_then(|v| u32::try_from(v).ok())
+        })
         .ok_or_else(|| {
             VmfEntityError::UnsupportedEntityKind(format!(
                 "entity uid `{}` does not match `vmf-<8 hex chars>`",
                 entity.uid
             ))
         })?;
-    let originator_urn = attr_int(entity, "originator_urn")
+    let originator_urn = attrs
+        .int("originator_urn")
         .and_then(|v| u32::try_from(v).ok())
         .unwrap_or(reporting_urn);
 
@@ -263,13 +269,17 @@ fn encode_k05_1_from_entity(entity: &Entity) -> Result<Bytes, VmfEntityError> {
     let header = VmfHeader {
         version: crate::header::VMF_HEADER_VERSION,
         originator_urn,
-        recipient_urn: attr_int(entity, "recipient_urn").and_then(|v| u32::try_from(v).ok()),
+        recipient_urn: attrs
+            .int("recipient_urn")
+            .and_then(|v| u32::try_from(v).ok()),
         message_id: Some(MessageId::K05_1),
-        classification: attr_int(entity, "classification")
+        classification: attrs
+            .int("classification")
             .and_then(|v| u8::try_from(v).ok())
             .map(Classification::from_raw)
             .unwrap_or(Classification::Unclassified),
-        dtg: attr_int(entity, "dtg_posix_seconds")
+        dtg: attrs
+            .int("dtg_posix_seconds")
             .and_then(|v| u64::try_from(v).ok())
             .map(Dtg::from_seconds),
     };
@@ -362,14 +372,6 @@ fn parse_uid(uid: &str) -> Option<u32> {
         return None;
     }
     u32::from_str_radix(rest, 16).ok()
-}
-
-/// Look up an integer attribute under the `vmf.<key>` namespace.
-fn attr_int(entity: &Entity, key: &str) -> Option<i64> {
-    match entity.attributes.get(&format!("{VMF_PREFIX}{key}")) {
-        Some(AttributeValue::Int(v)) => Some(*v),
-        _ => None,
-    }
 }
 
 /// Convert a wire-format DTG into a [`SystemTime`].

@@ -949,32 +949,34 @@ fn track_to_entity(namespace: &Option<String>, track: NffiTrack) -> Entity {
 /// does not surface — the round-trip discipline is documented on
 /// the `EntityCodec` trait.
 fn entity_to_document(entity: &Entity) -> Result<NffiDocument, NffiError> {
+    let attrs = entity.attr_namespace(NFFI_PREFIX);
     if entity.position.is_none() && entity.velocity.is_none() {
         return Err(NffiError::UnsupportedEntity(
             "entity has neither position nor kinematics — NFFI tracks are position-bearing"
                 .to_string(),
         ));
     }
-    let namespace = attr_str(entity, "namespace")
+    let namespace = attrs
+        .str("namespace")
         .map(str::to_owned)
         .or_else(|| Some(NFFI_NAMESPACE.to_string()));
 
     let unit_name = entity
         .callsign
         .clone()
-        .or_else(|| attr_str(entity, "unitName").map(str::to_owned));
-    let nationality = attr_str(entity, "nationality").map(str::to_owned);
+        .or_else(|| attrs.str("unitName").map(str::to_owned));
+    let nationality = attrs.str("nationality").map(str::to_owned);
     let sidc = entity
         .mil_std_2525_sidc
         .clone()
-        .or_else(|| attr_str(entity, "sidc").map(str::to_owned));
+        .or_else(|| attrs.str("sidc").map(str::to_owned));
 
     let kinematics = entity.velocity.map(|v| Kinematics {
         speed_m_s: v.speed_m_s,
         course_deg: v.course_deg,
-        accuracy_m: attr_float(entity, "kinematics.accuracy"),
+        accuracy_m: attrs.float("kinematics.accuracy"),
     });
-    let datetime_raw = attr_str(entity, "datetime").map(str::to_owned);
+    let datetime_raw = attrs.str("datetime").map(str::to_owned);
     let datetime = datetime_raw
         .as_deref()
         .and_then(parse_iso8601)
@@ -1037,22 +1039,6 @@ fn entity_to_document(entity: &Entity) -> Result<NffiDocument, NffiError> {
             unknown,
         }],
     })
-}
-
-fn attr_str<'a>(entity: &'a Entity, key: &str) -> Option<&'a str> {
-    let full = format!("{NFFI_PREFIX}{key}");
-    match entity.attributes.get(&full) {
-        Some(AttributeValue::Str(s)) => Some(s.as_str()),
-        _ => None,
-    }
-}
-
-fn attr_float(entity: &Entity, key: &str) -> Option<f64> {
-    let full = format!("{NFFI_PREFIX}{key}");
-    match entity.attributes.get(&full) {
-        Some(AttributeValue::Float(v)) => Some(*v),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

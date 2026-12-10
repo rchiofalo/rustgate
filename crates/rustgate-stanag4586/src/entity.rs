@@ -458,6 +458,7 @@ fn parse_uid(uid: &str) -> Option<u32> {
 /// crafted CoT event spoof `vehicle_id = 0` on a downstream
 /// STANAG-4586 sink.
 fn encode_vehicle_position(entity: &Entity) -> Result<Bytes, Stanag4586EntityError> {
+    let attrs = entity.attr_namespace(STANAG4586_PREFIX);
     let position = entity.position.ok_or_else(|| {
         Stanag4586EntityError::UnsupportedEntityKind("entity has no Position".into())
     })?;
@@ -473,7 +474,7 @@ fn encode_vehicle_position(entity: &Entity) -> Result<Bytes, Stanag4586EntityErr
     }
 
     let vehicle_id = parse_uid(&entity.uid)
-        .or_else(|| attr_int(entity, "vehicle_id").and_then(|v| u32::try_from(v).ok()))
+        .or_else(|| attrs.int("vehicle_id").and_then(|v| u32::try_from(v).ok()))
         .ok_or_else(|| {
             Stanag4586EntityError::UnsupportedEntityKind(format!(
                 "entity uid `{}` does not match `stanag4586-<vehicle_id>`",
@@ -482,7 +483,7 @@ fn encode_vehicle_position(entity: &Entity) -> Result<Bytes, Stanag4586EntityErr
         })?;
 
     let flight_state = recover_flight_state(entity);
-    let altitude_msl_m = attr_float(entity, "altitude_msl_m").map_or_else(
+    let altitude_msl_m = attrs.float("altitude_msl_m").map_or_else(
         || {
             position.hae_meters.map_or(
                 0.0_f32,
@@ -493,7 +494,8 @@ fn encode_vehicle_position(entity: &Entity) -> Result<Bytes, Stanag4586EntityErr
         },
         |v| if v.is_finite() { v as f32 } else { 0.0 },
     );
-    let ground_speed_mps = attr_float(entity, "ground_speed_mps")
+    let ground_speed_mps = attrs
+        .float("ground_speed_mps")
         .map(|v| if v.is_finite() { v as f32 } else { 0.0 })
         .unwrap_or_else(|| {
             entity
@@ -507,7 +509,8 @@ fn encode_vehicle_position(entity: &Entity) -> Result<Bytes, Stanag4586EntityErr
                 })
                 .unwrap_or(0.0)
         });
-    let heading_deg = attr_float(entity, "heading_deg")
+    let heading_deg = attrs
+        .float("heading_deg")
         .map(|v| if v.is_finite() { v as f32 } else { 0.0 })
         .unwrap_or_else(|| {
             entity
@@ -521,7 +524,8 @@ fn encode_vehicle_position(entity: &Entity) -> Result<Bytes, Stanag4586EntityErr
                 })
                 .unwrap_or(0.0)
         });
-    let timestamp_unix_ms = attr_int(entity, "timestamp_unix_ms")
+    let timestamp_unix_ms = attrs
+        .int("timestamp_unix_ms")
         .and_then(|v| u64::try_from(v).ok())
         .unwrap_or_else(|| systemtime_to_unix_ms(entity.timestamp));
 
@@ -547,27 +551,12 @@ fn encode_vehicle_position(entity: &Entity) -> Result<Bytes, Stanag4586EntityErr
 /// default to `FlightState::Other(0)` so the wire frame is
 /// well-formed.
 fn recover_flight_state(entity: &Entity) -> FlightState {
-    attr_int(entity, "flight_state.byte")
+    let attrs = entity.attr_namespace(STANAG4586_PREFIX);
+    attrs
+        .int("flight_state.byte")
         .and_then(|v| u8::try_from(v).ok())
         .map(FlightState::from_byte)
         .unwrap_or(FlightState::Other(0))
-}
-
-/// Look up an integer attribute under the `stanag4586.<key>`
-/// namespace.
-fn attr_int(entity: &Entity, key: &str) -> Option<i64> {
-    match entity.attributes.get(&format!("{STANAG4586_PREFIX}{key}")) {
-        Some(AttributeValue::Int(v)) => Some(*v),
-        _ => None,
-    }
-}
-
-/// Look up a float attribute under the `stanag4586.<key>` namespace.
-fn attr_float(entity: &Entity, key: &str) -> Option<f64> {
-    match entity.attributes.get(&format!("{STANAG4586_PREFIX}{key}")) {
-        Some(AttributeValue::Float(v)) => Some(*v),
-        _ => None,
-    }
 }
 
 /// Returns `true` for STANAG-4586 message-ID values this codec maps
