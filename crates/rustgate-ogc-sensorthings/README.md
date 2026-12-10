@@ -177,13 +177,14 @@ PR both merged, #869 closes.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_ogc_2d_sensorthings["rustgate-ogc-sensorthings"]
   c_rustgate_2d_server["rustgate-server"] -.-> c_rustgate_2d_ogc_2d_sensorthings
   c_rustgate_2d_ogc_2d_sensorthings --> c_rustgate_2d_core["rustgate-core"]
@@ -204,12 +205,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-ogc-sensorthings"]
@@ -259,7 +260,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-40 functions in 9 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+40 functions in 9 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -273,14 +274,14 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/client.rs#L75) | trait impl method | `Debug for SensorThingsClient` | trait |  |
-| [`new`](src/client.rs#L98) | method | `SensorThingsClient` | pub | Construct a client for the given configuration. The reqwest |
-| [`from_parts`](src/client.rs#L129) | method | `SensorThingsClient` | pub | Construct a client from already-built parts. Useful in tests |
-| [`with_bearer`](src/client.rs#L149) | method | `SensorThingsClient` | pub | Replace the bearer token. Returns a new client; the old one |
-| [`build_url`](src/client.rs#L158) | method | `SensorThingsClient` | pub(crate) | Compose the polling URL for a given datastream id, page |
-| [`poll`](src/client.rs#L190) | async method | `SensorThingsClient` | pub | Issue one poll for the given datastream. Returns the parsed |
-| [`is_transient_status`](src/client.rs#L275) | method | `SensorThingsClient` | pub | HTTP status helper — `true` when the previous poll failed |
-| [`would_exceed_limit`](src/client.rs#L288) | fn |  | private | Whether appending `incoming` bytes to an already-`accumulated` buffer would |
+| [`fmt`](src/client.rs) | trait impl method | `Debug for SensorThingsClient` | trait |  |
+| [`new`](src/client.rs) | method | `SensorThingsClient` | pub | Construct a client for the given configuration. |
+| [`from_parts`](src/client.rs) | method | `SensorThingsClient` | pub | Construct a client from already-built parts. |
+| [`with_bearer`](src/client.rs) | method | `SensorThingsClient` | pub | Replace the bearer token. |
+| [`build_url`](src/client.rs) | method | `SensorThingsClient` | pub(crate) | Compose the polling URL for a given datastream id, page size, and `since` cursor. |
+| [`poll`](src/client.rs) | async method | `SensorThingsClient` | pub | Issue one poll for the given datastream. |
+| [`is_transient_status`](src/client.rs) | method | `SensorThingsClient` | pub | HTTP status helper — `true` when the previous poll failed with a transient HTTP status. |
+| [`would_exceed_limit`](src/client.rs) | fn |  | private | Whether appending `incoming` bytes to an already-`accumulated` buffer would push it past `limit`. |
 
 </details>
 
@@ -289,17 +290,17 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`to_entity_kind`](src/config.rs#L247) | method | `EntityKindTag` | pub | Project the configuration tag onto the canonical |
-| [`validate`](src/config.rs#L270) | method | `SensorThingsConfig` | pub | Validate the configuration's runtime invariants. Returns the |
-| [`effective_poll_interval`](src/config.rs#L359) | method | `SensorThingsConfig` | pub | Resolve the polling interval for a particular subscription — |
-| [`effective_request_timeout`](src/config.rs#L367) | method | `SensorThingsConfig` | pub | Resolve the per-request timeout — currently only the |
-| [`effective_page_size`](src/config.rs#L372) | method | `SensorThingsConfig` | pub | Resolve the page size for a particular subscription. |
-| [`normalised_endpoint`](src/config.rs#L379) | method | `SensorThingsConfig` | pub | Normalise the endpoint by stripping a trailing slash, so the |
-| [`default_poll_interval_secs`](src/config.rs#L384) | fn |  | private |  |
-| [`default_request_timeout_secs`](src/config.rs#L388) | fn |  | private |  |
-| [`default_expand_location`](src/config.rs#L392) | fn |  | private |  |
-| [`default_mqtt_keepalive_secs`](src/config.rs#L397) | fn |  | private | (`cfg(feature = "mqtt-push")`) |
-| [`default_page_size_opt`](src/config.rs#L401) | fn |  | private |  |
+| [`to_entity_kind`](src/config.rs) | method | `EntityKindTag` | pub | Project the configuration tag onto the canonical `rustgate_core::entity::EntityKind`. |
+| [`validate`](src/config.rs) | method | `SensorThingsConfig` | pub | Validate the configuration's runtime invariants. |
+| [`effective_poll_interval`](src/config.rs) | method | `SensorThingsConfig` | pub | Resolve the polling interval for a particular subscription — the per-subscription override when present, otherwise the top-level value. |
+| [`effective_request_timeout`](src/config.rs) | method | `SensorThingsConfig` | pub | Resolve the per-request timeout — currently only the top-level value, but exposed as a method so a future per-subscription override is a non-breaking change. |
+| [`effective_page_size`](src/config.rs) | method | `SensorThingsConfig` | pub | Resolve the page size for a particular subscription. |
+| [`normalised_endpoint`](src/config.rs) | method | `SensorThingsConfig` | pub | Normalise the endpoint by stripping a trailing slash, so the polling client can append `/Datastreams(N)/Observations` uniformly. |
+| [`default_poll_interval_secs`](src/config.rs) | fn |  | private |  |
+| [`default_request_timeout_secs`](src/config.rs) | fn |  | private |  |
+| [`default_expand_location`](src/config.rs) | fn |  | private |  |
+| [`default_mqtt_keepalive_secs`](src/config.rs) | fn |  | private | (`cfg(feature = "mqtt-push")`) |
+| [`default_page_size_opt`](src/config.rs) | fn |  | private |  |
 
 </details>
 
@@ -308,7 +309,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`is_transient`](src/error.rs#L116) | method | `SensorThingsError` | pub | Returns `true` when the variant represents a transport-level |
+| [`is_transient`](src/error.rs) | method | `SensorThingsError` | pub | Returns `true` when the variant represents a transport-level failure that benefits from backoff + retry. |
 
 </details>
 
@@ -317,11 +318,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`observation_to_entity`](src/mapper.rs#L67) | fn |  | pub | Project an [`Observation`] onto a canonical |
-| [`project_result`](src/mapper.rs#L117) | fn |  | private | Project the `result` field onto the attribute bag. Scalars carry |
-| [`project_datastream`](src/mapper.rs#L169) | fn |  | private | Project the expanded `Datastream` onto the entity. The |
-| [`project_thing`](src/mapper.rs#L215) | fn |  | private | Project the expanded `Thing` onto the entity. The `Thing.@iot.id` |
-| [`location_to_position`](src/mapper.rs#L253) | fn |  | private | Project the first `Location` document onto an |
+| [`observation_to_entity`](src/mapper.rs) | fn |  | pub | Project an `Observation` onto a canonical `Entity` with the configured `EntityKind`. |
+| [`project_result`](src/mapper.rs) | fn |  | private | Project the `result` field onto the attribute bag. |
+| [`project_datastream`](src/mapper.rs) | fn |  | private | Project the expanded `Datastream` onto the entity. |
+| [`project_thing`](src/mapper.rs) | fn |  | private | Project the expanded `Thing` onto the entity. |
+| [`location_to_position`](src/mapper.rs) | fn |  | private | Project the first `Location` document onto an `rustgate_core::entity::Position` when its `location` payload is a GeoJSON `Point` shape with valid coordinates. |
 
 </details>
 
@@ -330,13 +331,13 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`spawn_mqtt_push_task`](src/mqtt_push.rs#L89) | fn |  | pub | Spawn the MQTT push subscriber as a managed subsystem. |
-| [`observation_topic_for`](src/mqtt_push.rs#L129) | fn |  | pub | Compose the SensorThings MQTT topic for a single subscription. |
-| [`parse_broker_uri`](src/mqtt_push.rs#L142) | fn |  | pub | Parse the configured broker URI. |
-| [`parse_port`](src/mqtt_push.rs#L229) | fn |  | private |  |
-| [`datastream_id_from_topic`](src/mqtt_push.rs#L243) | fn |  | pub | Extract the numeric `<id>` from a SensorThings MQTT observation |
-| [`run_subscriber`](src/mqtt_push.rs#L254) | async fn |  | private | Drive the subscriber: subscribe to every configured topic, then |
-| [`handle_publish`](src/mqtt_push.rs#L331) | async fn |  | private | Decode one inbound PUBLISH frame and route the resulting |
+| [`spawn_mqtt_push_task`](src/mqtt_push.rs) | fn |  | pub | Spawn the MQTT push subscriber as a managed subsystem. |
+| [`observation_topic_for`](src/mqtt_push.rs) | fn |  | pub | Compose the SensorThings MQTT topic for a single subscription. |
+| [`parse_broker_uri`](src/mqtt_push.rs) | fn |  | pub | Parse the configured broker URI. |
+| [`parse_port`](src/mqtt_push.rs) | fn |  | private |  |
+| [`datastream_id_from_topic`](src/mqtt_push.rs) | fn |  | pub | Extract the numeric `<id>` from a SensorThings MQTT observation topic of the form `v1.0/Datastreams(<id>)/Observations`. |
+| [`run_subscriber`](src/mqtt_push.rs) | async fn |  | private | Drive the subscriber: subscribe to every configured topic, then loop on the rumqttc event stream until shutdown is requested. |
+| [`handle_publish`](src/mqtt_push.rs) | async fn |  | private | Decode one inbound PUBLISH frame and route the resulting observation through the same path the polling task uses. |
 
 </details>
 
@@ -352,12 +353,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`spawn_polling_task`](src/wiring.rs#L105) | fn |  | pub | Spawn one polling task per configured subscription. |
-| [`run_supervisor`](src/wiring.rs#L118) | async fn |  | private |  |
-| [`run_subscription`](src/wiring.rs#L159) | async fn |  | private |  |
-| [`poll_once`](src/wiring.rs#L238) | async fn |  | pub(crate) | Drive one polling round. Returns the maximum `phenomenonTime` |
-| [`max_parseable_cursor`](src/wiring.rs#L286) | fn |  | private | Return the maximum *parseable* RFC 3339 `phenomenonTime` across a page, |
-| [`observation_to_message`](src/wiring.rs#L304) | fn |  | private | Project an [`Observation`] onto a [`RoutableMessage`]. |
+| [`spawn_polling_task`](src/wiring.rs) | fn |  | pub | Spawn one polling task per configured subscription. |
+| [`run_supervisor`](src/wiring.rs) | async fn |  | private |  |
+| [`run_subscription`](src/wiring.rs) | async fn |  | private |  |
+| [`poll_once`](src/wiring.rs) | async fn |  | pub(crate) | Drive one polling round. |
+| [`max_parseable_cursor`](src/wiring.rs) | fn |  | private | Return the maximum *parseable* RFC 3339 `phenomenonTime` across a page, in its original string form, for use as the next poll cursor. |
+| [`observation_to_message`](src/wiring.rs) | fn |  | private | Project an `Observation` onto a `RoutableMessage`. |
 
 </details>
 
@@ -366,8 +367,8 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`observation_to_message_for_test`](src/wiring.rs#L364) | fn |  | pub | Public-test-only wrapper around the private |
-| [`decode_entity_payload`](src/wiring.rs#L375) | fn |  | pub | Decode the `Entity` payload from a [`RoutableMessage`] the |
+| [`observation_to_message_for_test`](src/wiring.rs) | fn |  | pub | Public-test-only wrapper around the private `observation_to_message`. |
+| [`decode_entity_payload`](src/wiring.rs) | fn |  | pub | Decode the `Entity` payload from a `RoutableMessage` the wiring emitted. |
 
 </details>
 <!-- END GENERATED -->

@@ -121,13 +121,14 @@ codec produces a `RoutableMessage`.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_router["rustgate-router"]
   c_rustgate_2d_admin["rustgate-admin"] --> c_rustgate_2d_router
   c_rustgate_2d_correlation["rustgate-correlation"] --> c_rustgate_2d_router
@@ -165,12 +166,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-router"]
@@ -238,7 +239,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-336 functions in 16 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+336 functions in 16 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -252,20 +253,20 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/acl.rs#L55) | method | `GroupAcl` | pub | Create a new ACL with explicit allow lists for senders and receivers. |
-| [`with_deny`](src/acl.rs#L74) | method | `GroupAcl` | pub | Create a new ACL with both allow and deny lists. |
-| [`can_send`](src/acl.rs#L112) | method | `GroupAcl` | pub | Returns `true` if `cn` is permitted to send to this group. |
-| [`can_receive`](src/acl.rs#L137) | method | `GroupAcl` | pub | Returns `true` if `cn` is permitted to receive from this group. |
-| [`senders`](src/acl.rs#L149) | method | `GroupAcl` | pub | CNs in the sender allow list. |
-| [`receivers`](src/acl.rs#L154) | method | `GroupAcl` | pub | CNs in the receiver allow list. |
-| [`deny_senders`](src/acl.rs#L159) | method | `GroupAcl` | pub | CNs in the sender deny list. |
-| [`deny_receivers`](src/acl.rs#L164) | method | `GroupAcl` | pub | CNs in the receiver deny list. |
-| [`new`](src/acl.rs#L188) | method | `GroupAclPolicy` | pub | Create a policy from a map of group ACLs. |
-| [`is_send_authorized`](src/acl.rs#L199) | method | `GroupAclPolicy` | pub | Returns `true` if `cn` is authorized to send to `group`. |
-| [`is_receive_authorized`](src/acl.rs#L213) | method | `GroupAclPolicy` | pub | Returns `true` if `cn` is authorized to receive from `group`. |
-| [`is_empty`](src/acl.rs#L221) | method | `GroupAclPolicy` | pub | Returns `true` if no group ACLs are defined (fully open mode). |
-| [`len`](src/acl.rs#L226) | method | `GroupAclPolicy` | pub | Number of groups with ACL entries. |
-| [`groups`](src/acl.rs#L234) | method | `GroupAclPolicy` | pub | Read-only access to the underlying group map. |
+| [`new`](src/acl.rs) | method | `GroupAcl` | pub | Create a new ACL with explicit allow lists for senders and receivers. |
+| [`with_deny`](src/acl.rs) | method | `GroupAcl` | pub | Create a new ACL with both allow and deny lists. |
+| [`can_send`](src/acl.rs) | method | `GroupAcl` | pub | Returns `true` if `cn` is permitted to send to this group. |
+| [`can_receive`](src/acl.rs) | method | `GroupAcl` | pub | Returns `true` if `cn` is permitted to receive from this group. |
+| [`senders`](src/acl.rs) | method | `GroupAcl` | pub | CNs in the sender allow list. |
+| [`receivers`](src/acl.rs) | method | `GroupAcl` | pub | CNs in the receiver allow list. |
+| [`deny_senders`](src/acl.rs) | method | `GroupAcl` | pub | CNs in the sender deny list. |
+| [`deny_receivers`](src/acl.rs) | method | `GroupAcl` | pub | CNs in the receiver deny list. |
+| [`new`](src/acl.rs) | method | `GroupAclPolicy` | pub | Create a policy from a map of group ACLs. |
+| [`is_send_authorized`](src/acl.rs) | method | `GroupAclPolicy` | pub | Returns `true` if `cn` is authorized to send to `group`. |
+| [`is_receive_authorized`](src/acl.rs) | method | `GroupAclPolicy` | pub | Returns `true` if `cn` is authorized to receive from `group`. |
+| [`is_empty`](src/acl.rs) | method | `GroupAclPolicy` | pub | Returns `true` if no group ACLs are defined (fully open mode). |
+| [`len`](src/acl.rs) | method | `GroupAclPolicy` | pub | Number of groups with ACL entries. |
+| [`groups`](src/acl.rs) | method | `GroupAclPolicy` | pub | Read-only access to the underlying group map. |
 
 </details>
 
@@ -274,21 +275,21 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/cache.rs#L141) | trait impl method | `Debug for PositionCache` | trait |  |
-| [`is_expired`](src/cache.rs#L160) | fn |  | pub(crate) | Check if a message has expired based on its TTL. |
-| [`default`](src/cache.rs#L172) | trait impl method | `Default for PositionCache` | trait |  |
-| [`new`](src/cache.rs#L183) | method | `PositionCache` | pub |  |
-| [`with_max_entries`](src/cache.rs#L188) | method | `PositionCache` | pub | Create a position cache with a custom maximum entry count. |
-| [`set_on_size`](src/cache.rs#L200) | method | `PositionCache` | pub | Install (or replace) a callback that fires whenever the entry count |
-| [`notify_size`](src/cache.rs#L204) | method | `PositionCache` | private |  |
-| [`store`](src/cache.rs#L217) | method | `PositionCache` | pub | Store a position report, replacing any previous entry for this CN. |
-| [`get_all`](src/cache.rs#L257) | method | `PositionCache` | pub | Get all cached position reports for replay to a new session. |
-| [`remove`](src/cache.rs#L266) | method | `PositionCache` | pub | Remove the cached position for a CN (e.g., on disconnect). |
-| [`sweep`](src/cache.rs#L280) | method | `PositionCache` | pub | Remove all expired entries from the cache. |
-| [`len`](src/cache.rs#L292) | method | `PositionCache` | pub | Number of cached positions (including expired entries not yet swept). |
-| [`is_empty`](src/cache.rs#L297) | method | `PositionCache` | pub | Check if cache is empty. |
-| [`start_sweep_task`](src/cache.rs#L305) | method | `PositionCache` | pub | Spawn a background task that periodically sweeps expired entries. |
-| [`start_sweep_task_with_interval`](src/cache.rs#L313) | method | `PositionCache` | pub | Spawn a background task with a custom sweep interval. |
+| [`fmt`](src/cache.rs) | trait impl method | `Debug for PositionCache` | trait |  |
+| [`is_expired`](src/cache.rs) | fn |  | pub(crate) | Check if a message has expired based on its TTL. |
+| [`default`](src/cache.rs) | trait impl method | `Default for PositionCache` | trait |  |
+| [`new`](src/cache.rs) | method | `PositionCache` | pub |  |
+| [`with_max_entries`](src/cache.rs) | method | `PositionCache` | pub | Create a position cache with a custom maximum entry count. |
+| [`set_on_size`](src/cache.rs) | method | `PositionCache` | pub | Install (or replace) a callback that fires whenever the entry count changes. |
+| [`notify_size`](src/cache.rs) | method | `PositionCache` | private |  |
+| [`store`](src/cache.rs) | method | `PositionCache` | pub | Store a position report, replacing any previous entry for this CN. |
+| [`get_all`](src/cache.rs) | method | `PositionCache` | pub | Get all cached position reports for replay to a new session. |
+| [`remove`](src/cache.rs) | method | `PositionCache` | pub | Remove the cached position for a CN (e.g., on disconnect). |
+| [`sweep`](src/cache.rs) | method | `PositionCache` | pub | Remove all expired entries from the cache. |
+| [`len`](src/cache.rs) | method | `PositionCache` | pub | Number of cached positions (including expired entries not yet swept). |
+| [`is_empty`](src/cache.rs) | method | `PositionCache` | pub | Check if cache is empty. |
+| [`start_sweep_task`](src/cache.rs) | method | `PositionCache` | pub | Spawn a background task that periodically sweeps expired entries. |
+| [`start_sweep_task_with_interval`](src/cache.rs) | method | `PositionCache` | pub | Spawn a background task with a custom sweep interval. |
 
 </details>
 
@@ -297,7 +298,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`plan_routing_fanout`](src/cjadc2.rs#L125) | fn |  | pub | Plan the CJADC2 fan-out for a single routing decision. |
+| [`plan_routing_fanout`](src/cjadc2.rs) | fn |  | pub | Plan the CJADC2 fan-out for a single routing decision. |
 
 </details>
 
@@ -306,28 +307,28 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/dedup.rs#L162) | trait impl method | `Debug for DedupCache` | trait |  |
-| [`new`](src/dedup.rs#L180) | method | `DedupCache` | pub | Create a new dedup cache with the given dedup window and capacity. |
-| [`from_secs`](src/dedup.rs#L196) | method | `DedupCache` | pub | Construct from a window in seconds. Returns `None` when `secs == 0` |
-| [`with_cross_tenant`](src/dedup.rs#L217) | method | `DedupCache` | pub | Opt into cross-tenant deduplication. |
-| [`is_cross_tenant`](src/dedup.rs#L224) | method | `DedupCache` | pub | Whether this cache folds the tenant into the key (`false`) or |
-| [`set_on_duplicate`](src/dedup.rs#L229) | method | `DedupCache` | pub | Install a callback fired once per suppressed duplicate. |
-| [`set_on_insert`](src/dedup.rs#L235) | method | `DedupCache` | pub | Install a callback fired after each fresh insert, receiving the |
-| [`hits`](src/dedup.rs#L240) | method | `DedupCache` | pub | Total number of duplicates suppressed since startup. |
-| [`misses`](src/dedup.rs#L247) | method | `DedupCache` | pub | Total number of non-duplicate lookups since startup — fresh |
-| [`evictions`](src/dedup.rs#L254) | method | `DedupCache` | pub | Total number of capacity-driven LRU evictions since startup. |
-| [`len`](src/dedup.rs#L259) | method | `DedupCache` | pub | Number of currently tracked entries. |
-| [`capacity`](src/dedup.rs#L266) | method | `DedupCache` | pub | Maximum tracked entries before LRU eviction kicks in. Constant |
-| [`is_empty`](src/dedup.rs#L271) | method | `DedupCache` | pub | Whether the cache currently has no tracked entries. |
-| [`window`](src/dedup.rs#L276) | method | `DedupCache` | pub | Configured deduplication window. |
-| [`stats`](src/dedup.rs#L284) | method | `DedupCache` | pub | Snapshot of all stats fields surfaced by the management REST |
-| [`check_and_insert`](src/dedup.rs#L323) | method | `DedupCache` | pub | Check whether the CoT preimage |
-| [`check_message`](src/dedup.rs#L355) | method | `DedupCache` | pub | Check whether the given [`RoutableMessage`] is a duplicate within |
-| [`check_payload`](src/dedup.rs#L401) | method | `DedupCache` | pub | Convenience wrapper for callers that have only the raw payload |
-| [`lookup_or_insert`](src/dedup.rs#L412) | method | `DedupCache` | private | Shared lookup-or-insert hot path used by every key-shape entry |
-| [`build_cot_key`](src/dedup.rs#L479) | fn |  | private | Build the 32-byte cache key for a CoT XML payload. |
-| [`build_non_cot_key`](src/dedup.rs#L521) | fn |  | private | Build the 32-byte cache key for a non-CoT payload. |
-| [`window_truncated_millis`](src/dedup.rs#L563) | fn |  | private | Truncate a wall-clock `received_at` timestamp to the configured |
+| [`fmt`](src/dedup.rs) | trait impl method | `Debug for DedupCache` | trait |  |
+| [`new`](src/dedup.rs) | method | `DedupCache` | pub | Create a new dedup cache with the given dedup window and capacity. |
+| [`from_secs`](src/dedup.rs) | method | `DedupCache` | pub | Construct from a window in seconds. |
+| [`with_cross_tenant`](src/dedup.rs) | method | `DedupCache` | pub | Opt into cross-tenant deduplication. |
+| [`is_cross_tenant`](src/dedup.rs) | method | `DedupCache` | pub | Whether this cache folds the tenant into the key (`false`) or forces it to empty (`true`). |
+| [`set_on_duplicate`](src/dedup.rs) | method | `DedupCache` | pub | Install a callback fired once per suppressed duplicate. |
+| [`set_on_insert`](src/dedup.rs) | method | `DedupCache` | pub | Install a callback fired after each fresh insert, receiving the current cache size. |
+| [`hits`](src/dedup.rs) | method | `DedupCache` | pub | Total number of duplicates suppressed since startup. |
+| [`misses`](src/dedup.rs) | method | `DedupCache` | pub | Total number of non-duplicate lookups since startup — fresh inserts plus expired-entry refreshes. |
+| [`evictions`](src/dedup.rs) | method | `DedupCache` | pub | Total number of capacity-driven LRU evictions since startup. |
+| [`len`](src/dedup.rs) | method | `DedupCache` | pub | Number of currently tracked entries. |
+| [`capacity`](src/dedup.rs) | method | `DedupCache` | pub | Maximum tracked entries before LRU eviction kicks in. |
+| [`is_empty`](src/dedup.rs) | method | `DedupCache` | pub | Whether the cache currently has no tracked entries. |
+| [`window`](src/dedup.rs) | method | `DedupCache` | pub | Configured deduplication window. |
+| [`stats`](src/dedup.rs) | method | `DedupCache` | pub | Snapshot of all stats fields surfaced by the management REST API. |
+| [`check_and_insert`](src/dedup.rs) | method | `DedupCache` | pub | Check whether the CoT preimage `SHA-256(b"cot" \|\| 0x00 \|\| tenant \|\| 0x00 \|\| uid \|\| 0x00 \|\| payload)` was already seen within the configured window. |
+| [`check_message`](src/dedup.rs) | method | `DedupCache` | pub | Check whether the given `RoutableMessage` is a duplicate within the configured window. |
+| [`check_payload`](src/dedup.rs) | method | `DedupCache` | pub | Convenience wrapper for callers that have only the raw payload and the sender's tenant. |
+| [`lookup_or_insert`](src/dedup.rs) | method | `DedupCache` | private | Shared lookup-or-insert hot path used by every key-shape entry point. |
+| [`build_cot_key`](src/dedup.rs) | fn |  | private | Build the 32-byte cache key for a CoT XML payload. |
+| [`build_non_cot_key`](src/dedup.rs) | fn |  | private | Build the 32-byte cache key for a non-CoT payload. |
+| [`window_truncated_millis`](src/dedup.rs) | fn |  | private | Truncate a wall-clock `received_at` timestamp to the configured dedup window. |
 
 </details>
 
@@ -336,12 +337,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`sink_label`](src/egress.rs#L125) | method | `RecipientClass` | pub | Small fixed-vocabulary sink label used for the |
-| [`recipient_label`](src/egress.rs#L144) | method | `RecipientClass` | private | Render a single human-readable recipient label suitable for the |
-| [`prepare_egress_envelope`](src/egress.rs#L282) | fn |  | pub(crate) | Render the post-Send-PEP egress envelope for a given sink class. |
-| [`fold_multicast`](src/egress.rs#L411) | fn |  | private |  |
-| [`fold_single`](src/egress.rs#L444) | fn |  | private |  |
-| [`evaluate_send`](src/egress.rs#L475) | trait method | `trait EnvelopeEvaluator` | pub(crate) |  |
+| [`sink_label`](src/egress.rs) | method | `RecipientClass` | pub | Small fixed-vocabulary sink label used for the `egress.obligation.applied` audit event's `sink` field and for any future Prometheus counters keyed on the sink class. |
+| [`recipient_label`](src/egress.rs) | method | `RecipientClass` | private | Render a single human-readable recipient label suitable for the `recipient_class` field of the `egress.obligation.applied` audit event. |
+| [`prepare_egress_envelope`](src/egress.rs) | fn |  | pub(crate) | Render the post-Send-PEP egress envelope for a given sink class. |
+| [`fold_multicast`](src/egress.rs) | fn |  | private |  |
+| [`fold_single`](src/egress.rs) | fn |  | private |  |
+| [`evaluate_send`](src/egress.rs) | trait method | `trait EnvelopeEvaluator` | pub(crate) |  |
 
 </details>
 
@@ -350,17 +351,17 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`contains`](src/filter.rs#L39) | method | `GeoBounds` | pub | Check if a lat/lon point falls within this bounding box. |
-| [`new`](src/filter.rs#L46) | method | `MessageFilter` | pub | Create a new empty filter (allows everything). |
-| [`with_type_prefixes`](src/filter.rs#L55) | method | `MessageFilter` | pub | Add allowed CoT type prefixes. |
-| [`with_geo_bounds`](src/filter.rs#L61) | method | `MessageFilter` | pub | Set a geographic bounding box filter. |
-| [`matches`](src/filter.rs#L69) | method | `MessageFilter` | pub | Check if a message passes this filter. |
-| [`matches_type`](src/filter.rs#L80) | method | `MessageFilter` | private | Check type prefix filter. |
-| [`matches_message_type`](src/filter.rs#L98) | method | `MessageFilter` | private | Fallback type matching using the parsed MessageType enum. |
-| [`matches_geo`](src/filter.rs#L109) | method | `MessageFilter` | private | Check geographic bounding box filter. |
-| [`extract_cot_type`](src/filter.rs#L129) | fn |  | private | Extract the CoT event type attribute from XML payload. |
-| [`extract_point`](src/filter.rs#L147) | fn |  | private | Extract lat/lon from CoT XML `<point>` element. |
-| [`extract_attr`](src/filter.rs#L167) | fn |  | private | Extract a numeric attribute value from an XML tag string. |
+| [`contains`](src/filter.rs) | method | `GeoBounds` | pub | Check if a lat/lon point falls within this bounding box. |
+| [`new`](src/filter.rs) | method | `MessageFilter` | pub | Create a new empty filter (allows everything). |
+| [`with_type_prefixes`](src/filter.rs) | method | `MessageFilter` | pub | Add allowed CoT type prefixes. |
+| [`with_geo_bounds`](src/filter.rs) | method | `MessageFilter` | pub | Set a geographic bounding box filter. |
+| [`matches`](src/filter.rs) | method | `MessageFilter` | pub | Check if a message passes this filter. |
+| [`matches_type`](src/filter.rs) | method | `MessageFilter` | private | Check type prefix filter. |
+| [`matches_message_type`](src/filter.rs) | method | `MessageFilter` | private | Fallback type matching using the parsed MessageType enum. |
+| [`matches_geo`](src/filter.rs) | method | `MessageFilter` | private | Check geographic bounding box filter. |
+| [`extract_cot_type`](src/filter.rs) | fn |  | private | Extract the CoT event type attribute from XML payload. |
+| [`extract_point`](src/filter.rs) | fn |  | private | Extract lat/lon from CoT XML `<point>` element. |
+| [`extract_attr`](src/filter.rs) | fn |  | private | Extract a numeric attribute value from an XML tag string. |
 
 </details>
 
@@ -369,7 +370,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/interceptor.rs#L107) | method | `InterceptorContext` | pub | Construct a context for a borrowed message. Public so |
+| [`new`](src/interceptor.rs) | method | `InterceptorContext` | pub | Construct a context for a borrowed message. |
 
 </details>
 
@@ -378,35 +379,35 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/obligations.rs#L192) | trait impl method | `Debug for ObligationRateLimiter` | trait |  |
-| [`new`](src/obligations.rs#L213) | method | `ObligationRateLimiter` | pub | Create a rate limiter with the given per-minute audit cap per |
-| [`with_on_unknown`](src/obligations.rs#L226) | method | `ObligationRateLimiter` | pub | Builder-style installer for the metric callback. Wired once at |
-| [`set_on_unknown`](src/obligations.rs#L234) | method | `ObligationRateLimiter` | pub | Replace the metric callback after construction. Used by setup |
-| [`with_on_failure`](src/obligations.rs#L246) | method | `ObligationRateLimiter` | pub | Builder-style installer for the per-failure metric callback. |
-| [`set_on_failure`](src/obligations.rs#L252) | method | `ObligationRateLimiter` | pub | Replace the per-failure metric callback after construction. |
-| [`observe_failure`](src/obligations.rs#L261) | method | `ObligationRateLimiter` | pub(crate) | Notify the per-failure callback (if installed) with the |
-| [`audit_per_min`](src/obligations.rs#L269) | method | `ObligationRateLimiter` | pub | Configured audit-emission cap per minute per |
-| [`forget_policy`](src/obligations.rs#L279) | method | `ObligationRateLimiter` | pub | Drop the audit-rate-limiter entries owned by `policy_id`. Called |
-| [`observe_unknown`](src/obligations.rs#L292) | method | `ObligationRateLimiter` | private | Increment the metric counter (always) and return `true` when the |
-| [`bucket_for`](src/obligations.rs#L310) | method | `ObligationRateLimiter` | private | Lazily acquire (or create) the per-`(policy_id, variant)` |
-| [`default`](src/obligations.rs#L327) | trait impl method | `Default for ObligationRateLimiter` | trait |  |
-| [`obligations_mutate_payload`](src/obligations.rs#L423) | fn |  | pub(crate) | Return `true` when the obligation slice contains at least one |
-| [`apply_obligations`](src/obligations.rs#L483) | fn |  | pub | Apply every data-plane obligation in `obligations` to `msg` in place. |
-| [`apply_obligations_with_limiter`](src/obligations.rs#L515) | fn |  | pub | Production entrypoint that threads the policy id and an optional |
-| [`apply_mask_point`](src/obligations.rs#L700) | fn |  | private | Zero CoT `<point>` coordinates on `msg.payload` with fail-closed |
-| [`apply_mask_payload`](src/obligations.rs#L816) | fn |  | private | Replace the payload body with empty bytes and coerce the message type |
-| [`apply_mask_command`](src/obligations.rs#L836) | fn |  | private | `MaskCommand` (ADR 0020 §7, ADR 0040): withhold a MAVLink frame that is |
-| [`handle_cdi_helper_result`](src/obligations.rs#L870) | fn |  | private | Refs #857 — common recovery path for the cross-domain inspection |
-| [`is_mavlink`](src/obligations.rs#L924) | fn |  | private | Whether `msg` came from the MAVLink listener. |
-| [`apply_mavlink_position`](src/obligations.rs#L936) | fn |  | private | Position obligations (`MaskPoint`, `DegradePosition`) on a MAVLink |
-| [`apply_mavlink_strip_pii`](src/obligations.rs#L961) | fn |  | private | `StripPii` on a MAVLink frame (ADR 0040): a frame that may carry an |
-| [`note_withheld`](src/obligations.rs#L979) | fn |  | private | Record the first withheld-frame error from a MAVLink obligation step. |
-| [`is_known_obligation`](src/obligations.rs#L988) | fn |  | private | Whether `obligation` is a variant this build actuates. Used to skip |
-| [`withhold_mavlink_frame`](src/obligations.rs#L1008) | fn |  | private | Audit a MAVLink frame an obligation withholds, and return the error |
-| [`audit_cdi_non_xml`](src/obligations.rs#L1034) | fn |  | private | Audit a non-XML pass-through for a CDI obligation. The CDI helpers |
-| [`apply_strip_pii`](src/obligations.rs#L1057) | fn |  | private | Refs #857 — apply [`Obligation::StripPii`] via |
-| [`apply_degrade_position`](src/obligations.rs#L1077) | fn |  | private | Refs #857 — apply [`Obligation::DegradePosition`] via |
-| [`apply_inject_marking`](src/obligations.rs#L1098) | fn |  | private | Refs #857 — apply [`Obligation::InjectMarking`] via |
+| [`fmt`](src/obligations.rs) | trait impl method | `Debug for ObligationRateLimiter` | trait |  |
+| [`new`](src/obligations.rs) | method | `ObligationRateLimiter` | pub | Create a rate limiter with the given per-minute audit cap per `(policy_id, variant)` pair. |
+| [`with_on_unknown`](src/obligations.rs) | method | `ObligationRateLimiter` | pub | Builder-style installer for the metric callback. |
+| [`set_on_unknown`](src/obligations.rs) | method | `ObligationRateLimiter` | pub | Replace the metric callback after construction. |
+| [`with_on_failure`](src/obligations.rs) | method | `ObligationRateLimiter` | pub | Builder-style installer for the per-failure metric callback. |
+| [`set_on_failure`](src/obligations.rs) | method | `ObligationRateLimiter` | pub | Replace the per-failure metric callback after construction. |
+| [`observe_failure`](src/obligations.rs) | method | `ObligationRateLimiter` | pub(crate) | Notify the per-failure callback (if installed) with the documented stable `reason` token. |
+| [`audit_per_min`](src/obligations.rs) | method | `ObligationRateLimiter` | pub | Configured audit-emission cap per minute per `(policy_id, variant)` pair. |
+| [`forget_policy`](src/obligations.rs) | method | `ObligationRateLimiter` | pub | Drop the audit-rate-limiter entries owned by `policy_id`. |
+| [`observe_unknown`](src/obligations.rs) | method | `ObligationRateLimiter` | private | Increment the metric counter (always) and return `true` when the audit log emission is allowed by the per-key token bucket. |
+| [`bucket_for`](src/obligations.rs) | method | `ObligationRateLimiter` | private | Lazily acquire (or create) the per-`(policy_id, variant)` bucket. |
+| [`default`](src/obligations.rs) | trait impl method | `Default for ObligationRateLimiter` | trait |  |
+| [`obligations_mutate_payload`](src/obligations.rs) | fn |  | pub(crate) | Return `true` when the obligation slice contains at least one variant that mutates the wire payload. |
+| [`apply_obligations`](src/obligations.rs) | fn |  | pub | Apply every data-plane obligation in `obligations` to `msg` in place. |
+| [`apply_obligations_with_limiter`](src/obligations.rs) | fn |  | pub | Production entrypoint that threads the policy id and an optional per-`(policy_id, variant)` rate limiter through to the unknown-variant audit and metric path (issue #769). |
+| [`apply_mask_point`](src/obligations.rs) | fn |  | private | Zero CoT `<point>` coordinates on `msg.payload` with fail-closed recovery on XML-intent parse errors. |
+| [`apply_mask_payload`](src/obligations.rs) | fn |  | private | Replace the payload body with empty bytes and coerce the message type to `other:masked`. |
+| [`apply_mask_command`](src/obligations.rs) | fn |  | private | `MaskCommand` (ADR 0020 §7, ADR 0040): withhold a MAVLink frame that is a command or vehicle input, so a recipient that relays frames to a vehicle cannot command it or feed it data. |
+| [`handle_cdi_helper_result`](src/obligations.rs) | fn |  | private | Refs #857 — common recovery path for the cross-domain inspection helpers. |
+| [`is_mavlink`](src/obligations.rs) | fn |  | private | Whether `msg` came from the MAVLink listener. |
+| [`apply_mavlink_position`](src/obligations.rs) | fn |  | private | Position obligations (`MaskPoint`, `DegradePosition`) on a MAVLink frame, failing closed (ADR 0040). |
+| [`apply_mavlink_strip_pii`](src/obligations.rs) | fn |  | private | `StripPii` on a MAVLink frame (ADR 0040): a frame that may carry an identity, a credential or free text cannot be stripped field by field, so it is withheld; classified telemetry forwards. |
+| [`note_withheld`](src/obligations.rs) | fn |  | private | Record the first withheld-frame error from a MAVLink obligation step. |
+| [`is_known_obligation`](src/obligations.rs) | fn |  | private | Whether `obligation` is a variant this build actuates. |
+| [`withhold_mavlink_frame`](src/obligations.rs) | fn |  | private | Audit a MAVLink frame an obligation withholds, and return the error that makes the caller drop this recipient's copy (ADR 0040). |
+| [`audit_cdi_non_xml`](src/obligations.rs) | fn |  | private | Audit a non-XML pass-through for a CDI obligation. |
+| [`apply_strip_pii`](src/obligations.rs) | fn |  | private | Refs #857 — apply `Obligation::StripPii` via `rustgate_cot::cdi::strip_pii`. |
+| [`apply_degrade_position`](src/obligations.rs) | fn |  | private | Refs #857 — apply `Obligation::DegradePosition` via `rustgate_cot::cdi::degrade_position`. |
+| [`apply_inject_marking`](src/obligations.rs) | fn |  | private | Refs #857 — apply `Obligation::InjectMarking` via `rustgate_cot::cdi::inject_marking`. |
 
 </details>
 
@@ -415,31 +416,31 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/quota.rs#L144) | trait impl method | `Debug for TenantQuotaTracker` | trait |  |
-| [`new`](src/quota.rs#L158) | method | `TenantQuotaTracker` | pub | Create a new tracker with the given configuration. |
-| [`set_on_throughput_rejection`](src/quota.rs#L171) | method | `TenantQuotaTracker` | pub | Install (or replace) the per-tenant throughput-rejection |
-| [`set_on_throughput_consumed`](src/quota.rs#L178) | method | `TenantQuotaTracker` | pub | Install (or replace) the per-tenant throughput-consumed |
-| [`quota_for`](src/quota.rs#L183) | method | `TenantQuotaTracker` | pub | Look up the quota for a tenant, falling back to the default. |
-| [`check_and_record_connection`](src/quota.rs#L196) | method | `TenantQuotaTracker` | pub | Atomically check whether a new connection is within quota AND |
-| [`cas_increment`](src/quota.rs#L226) | method | `TenantQuotaTracker` | private | CAS loop: atomically increment if below `max`. |
-| [`record_connect_inner`](src/quota.rs#L243) | method | `TenantQuotaTracker` | private | Record a new connection for `tenant`. Increments the active |
-| [`record_disconnect`](src/quota.rs#L269) | method | `TenantQuotaTracker` | pub | Record a disconnection for `tenant`. Decrements the active |
-| [`prune_if_idle`](src/quota.rs#L303) | method | `TenantQuotaTracker` | private | Remove `tenant`'s entries once it has neither active connections nor |
-| [`active_connections`](src/quota.rs#L319) | method | `TenantQuotaTracker` | pub | Current active connection count for a tenant. |
-| [`try_reserve_bytes`](src/quota.rs#L340) | method | `TenantQuotaTracker` | pub | Attempt to reserve `bytes` worth of egress queue capacity for |
-| [`try_add_bytes`](src/quota.rs#L385) | method | `TenantQuotaTracker` | private | CAS loop: atomically add `n` to `counter` if the result would stay |
-| [`release_bytes`](src/quota.rs#L403) | method | `TenantQuotaTracker` | private | Release `bytes` of previously reserved egress queue capacity for |
-| [`queued_bytes`](src/quota.rs#L428) | method | `TenantQuotaTracker` | pub | Current queued-byte reservation for a tenant. |
-| [`load_config`](src/quota.rs#L441) | method | `TenantQuotaTracker` | pub | Load a `QuotaConfig` from a JSON file path. |
-| [`throughput_bucket_for`](src/quota.rs#L462) | method | `TenantQuotaTracker` | private | Lazily fetch (or create) the per-tenant aggregate-throughput |
-| [`try_acquire_tenant_tokens`](src/quota.rs#L510) | method | `TenantQuotaTracker` | pub | Attempt to charge `tokens` (bytes) against the per-tenant |
-| [`tenant_throughput_available`](src/quota.rs#L566) | method | `TenantQuotaTracker` | pub | Snapshot the current per-tenant aggregate throughput-bucket |
-| [`fmt`](src/quota.rs#L591) | trait impl method | `Display for TenantThroughputRejection` | trait |  |
-| [`new`](src/quota.rs#L625) | method | `TenantBytePermit` | private |  |
-| [`bytes`](src/quota.rs#L634) | method | `TenantBytePermit` | pub | Number of bytes reserved by this permit. |
-| [`tenant`](src/quota.rs#L639) | method | `TenantBytePermit` | pub | Tenant key this permit belongs to. |
-| [`fmt`](src/quota.rs#L645) | trait impl method | `Debug for TenantBytePermit` | trait |  |
-| [`drop`](src/quota.rs#L654) | trait impl method | `Drop for TenantBytePermit` | trait |  |
+| [`fmt`](src/quota.rs) | trait impl method | `Debug for TenantQuotaTracker` | trait |  |
+| [`new`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Create a new tracker with the given configuration. |
+| [`set_on_throughput_rejection`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Install (or replace) the per-tenant throughput-rejection metrics callback (issue #883 sub-item 4). |
+| [`set_on_throughput_consumed`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Install (or replace) the per-tenant throughput-consumed metrics callback (issue #883 sub-item 4). |
+| [`quota_for`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Look up the quota for a tenant, falling back to the default. |
+| [`check_and_record_connection`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Atomically check whether a new connection is within quota AND increment the counter if so. |
+| [`cas_increment`](src/quota.rs) | method | `TenantQuotaTracker` | private | CAS loop: atomically increment if below `max`. |
+| [`record_connect_inner`](src/quota.rs) | method | `TenantQuotaTracker` | private | Record a new connection for `tenant`. |
+| [`record_disconnect`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Record a disconnection for `tenant`. |
+| [`prune_if_idle`](src/quota.rs) | method | `TenantQuotaTracker` | private | Remove `tenant`'s entries once it has neither active connections nor reserved egress bytes, keeping the `counters` and throughput-bucket maps bounded by actively-used tenants (#1617). |
+| [`active_connections`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Current active connection count for a tenant. |
+| [`try_reserve_bytes`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Attempt to reserve `bytes` worth of egress queue capacity for `tenant`. |
+| [`try_add_bytes`](src/quota.rs) | method | `TenantQuotaTracker` | private | CAS loop: atomically add `n` to `counter` if the result would stay at or below `max` (treating `max == 0` as unlimited). |
+| [`release_bytes`](src/quota.rs) | method | `TenantQuotaTracker` | private | Release `bytes` of previously reserved egress queue capacity for `tenant`. |
+| [`queued_bytes`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Current queued-byte reservation for a tenant. |
+| [`load_config`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Load a `QuotaConfig` from a JSON file path. |
+| [`throughput_bucket_for`](src/quota.rs) | method | `TenantQuotaTracker` | private | Lazily fetch (or create) the per-tenant aggregate-throughput bucket (issue #883 sub-item 4). |
+| [`try_acquire_tenant_tokens`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Attempt to charge `tokens` (bytes) against the per-tenant aggregate-throughput bucket (issue #883 sub-item 4). |
+| [`tenant_throughput_available`](src/quota.rs) | method | `TenantQuotaTracker` | pub | Snapshot the current per-tenant aggregate throughput-bucket level (in bytes). |
+| [`fmt`](src/quota.rs) | trait impl method | `Display for TenantThroughputRejection` | trait |  |
+| [`new`](src/quota.rs) | method | `TenantBytePermit` | private |  |
+| [`bytes`](src/quota.rs) | method | `TenantBytePermit` | pub | Number of bytes reserved by this permit. |
+| [`tenant`](src/quota.rs) | method | `TenantBytePermit` | pub | Tenant key this permit belongs to. |
+| [`fmt`](src/quota.rs) | trait impl method | `Debug for TenantBytePermit` | trait |  |
+| [`drop`](src/quota.rs) | trait impl method | `Drop for TenantBytePermit` | trait |  |
 
 </details>
 
@@ -448,19 +449,19 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`default`](src/repeater.rs#L41) | trait impl method | `Default for EmergencyRepeater` | trait |  |
-| [`new`](src/repeater.rs#L51) | method | `EmergencyRepeater` | pub |  |
-| [`with_intervals`](src/repeater.rs#L56) | method | `EmergencyRepeater` | pub | Create a repeater with custom intervals. |
-| [`repeat_interval`](src/repeater.rs#L65) | method | `EmergencyRepeater` | pub | The configured repeat interval. |
-| [`process`](src/repeater.rs#L72) | async method | `EmergencyRepeater` | pub | Process an incoming message — cache if emergency, remove if cancel. |
-| [`active_events`](src/repeater.rs#L102) | async method | `EmergencyRepeater` | pub | Get all active (non-stale) emergency events for replay. |
-| [`sweep`](src/repeater.rs#L114) | async method | `EmergencyRepeater` | pub | Remove stale emergency events older than the stale delay. |
-| [`len`](src/repeater.rs#L125) | async method | `EmergencyRepeater` | pub | Number of active cached emergencies. |
-| [`is_empty`](src/repeater.rs#L130) | async method | `EmergencyRepeater` | pub | Check if no emergencies are cached. |
-| [`start_repeat_task`](src/repeater.rs#L138) | method | `EmergencyRepeater` | pub | Spawn a background re-broadcast task. |
-| [`is_fresh`](src/repeater.rs#L183) | fn |  | private | Decide whether a cached emergency received at `received_at` is still |
-| [`extract_uid`](src/repeater.rs#L190) | fn |  | private | Extract the `uid` attribute from a CoT `<event>` element. |
-| [`is_cancel_event`](src/repeater.rs#L204) | fn |  | private | Check if a CoT event is an emergency cancel. |
+| [`default`](src/repeater.rs) | trait impl method | `Default for EmergencyRepeater` | trait |  |
+| [`new`](src/repeater.rs) | method | `EmergencyRepeater` | pub |  |
+| [`with_intervals`](src/repeater.rs) | method | `EmergencyRepeater` | pub | Create a repeater with custom intervals. |
+| [`repeat_interval`](src/repeater.rs) | method | `EmergencyRepeater` | pub | The configured repeat interval. |
+| [`process`](src/repeater.rs) | async method | `EmergencyRepeater` | pub | Process an incoming message — cache if emergency, remove if cancel. |
+| [`active_events`](src/repeater.rs) | async method | `EmergencyRepeater` | pub | Get all active (non-stale) emergency events for replay. |
+| [`sweep`](src/repeater.rs) | async method | `EmergencyRepeater` | pub | Remove stale emergency events older than the stale delay. |
+| [`len`](src/repeater.rs) | async method | `EmergencyRepeater` | pub | Number of active cached emergencies. |
+| [`is_empty`](src/repeater.rs) | async method | `EmergencyRepeater` | pub | Check if no emergencies are cached. |
+| [`start_repeat_task`](src/repeater.rs) | method | `EmergencyRepeater` | pub | Spawn a background re-broadcast task. |
+| [`is_fresh`](src/repeater.rs) | fn |  | private | Decide whether a cached emergency received at `received_at` is still fresh relative to `now`. |
+| [`extract_uid`](src/repeater.rs) | fn |  | private | Extract the `uid` attribute from a CoT `<event>` element. |
+| [`is_cancel_event`](src/repeater.rs) | fn |  | private | Check if a CoT event is an emergency cancel. |
 
 </details>
 
@@ -469,15 +470,15 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/replay.rs#L49) | method | `ReplayFilter` | pub | Create a new replay filter with the default window (300 seconds). |
-| [`with_window`](src/replay.rs#L54) | method | `ReplayFilter` | pub | Create a new replay filter with the given window duration. |
-| [`from_secs`](src/replay.rs#L67) | method | `ReplayFilter` | pub | Create a new replay filter from a window specified in seconds. |
-| [`is_replay`](src/replay.rs#L90) | method | `ReplayFilter` | pub | Check whether a payload is a replay of a previously seen message. |
-| [`len`](src/replay.rs#L133) | method | `ReplayFilter` | pub | Number of entries currently tracked. |
-| [`is_empty`](src/replay.rs#L138) | method | `ReplayFilter` | pub | Whether the filter is empty. |
-| [`default`](src/replay.rs#L144) | trait impl method | `Default for ReplayFilter` | trait |  |
-| [`message_key`](src/replay.rs#L158) | fn |  | private | Extract a hash key from a CoT XML payload. |
-| [`extract_xml_attr`](src/replay.rs#L173) | fn |  | pub(crate) | Extract the value of an XML attribute from raw bytes. |
+| [`new`](src/replay.rs) | method | `ReplayFilter` | pub | Create a new replay filter with the default window (300 seconds). |
+| [`with_window`](src/replay.rs) | method | `ReplayFilter` | pub | Create a new replay filter with the given window duration. |
+| [`from_secs`](src/replay.rs) | method | `ReplayFilter` | pub | Create a new replay filter from a window specified in seconds. |
+| [`is_replay`](src/replay.rs) | method | `ReplayFilter` | pub | Check whether a payload is a replay of a previously seen message. |
+| [`len`](src/replay.rs) | method | `ReplayFilter` | pub | Number of entries currently tracked. |
+| [`is_empty`](src/replay.rs) | method | `ReplayFilter` | pub | Whether the filter is empty. |
+| [`default`](src/replay.rs) | trait impl method | `Default for ReplayFilter` | trait |  |
+| [`message_key`](src/replay.rs) | fn |  | private | Extract a hash key from a CoT XML payload. |
+| [`extract_xml_attr`](src/replay.rs) | fn |  | pub(crate) | Extract the value of an XML attribute from raw bytes. |
 
 </details>
 
@@ -486,16 +487,16 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`as_str`](src/revocation_sweep.rs#L55) | method | `EvictReason` | pub | Stable token used in the `session.evicted` audit event. |
-| [`decide`](src/revocation_sweep.rs#L69) | fn |  | pub | Decide whether one session must be evicted. |
-| [`new`](src/revocation_sweep.rs#L99) | method | `ClockGuard` | pub | A guard with the given tolerance. |
-| [`check`](src/revocation_sweep.rs#L109) | method | `ClockGuard` | pub | Record a tick at `(mono, wall)`. Returns `Err(drift_secs)` when the |
-| [`signed_secs`](src/revocation_sweep.rs#L128) | fn |  | private |  |
-| [`unix_now`](src/revocation_sweep.rs#L134) | fn |  | private | Current wall-clock time in Unix seconds, or `None` before the epoch (a |
-| [`fmt`](src/revocation_sweep.rs#L151) | trait impl method | `Debug for RevocationSweeper` | trait |  |
-| [`new`](src/revocation_sweep.rs#L164) | method | `RevocationSweeper` | pub | A sweeper over `router`'s sessions. With `revoked = None` (no |
-| [`sweep_once`](src/revocation_sweep.rs#L175) | async method | `RevocationSweeper` | pub | Run one sweep and return the sessions newly asked to disconnect. A |
-| [`spawn`](src/revocation_sweep.rs#L230) | method | `RevocationSweeper` | pub | Run [`sweep_once`](Self::sweep_once) every `interval` until stopped. |
+| [`as_str`](src/revocation_sweep.rs) | method | `EvictReason` | pub | Stable token used in the `session.evicted` audit event. |
+| [`decide`](src/revocation_sweep.rs) | fn |  | pub | Decide whether one session must be evicted. |
+| [`new`](src/revocation_sweep.rs) | method | `ClockGuard` | pub | A guard with the given tolerance. |
+| [`check`](src/revocation_sweep.rs) | method | `ClockGuard` | pub | Record a tick at `(mono, wall)`. |
+| [`signed_secs`](src/revocation_sweep.rs) | fn |  | private |  |
+| [`unix_now`](src/revocation_sweep.rs) | fn |  | private | Current wall-clock time in Unix seconds, or `None` before the epoch (a clock that far off is not trusted for expiry). |
+| [`fmt`](src/revocation_sweep.rs) | trait impl method | `Debug for RevocationSweeper` | trait |  |
+| [`new`](src/revocation_sweep.rs) | method | `RevocationSweeper` | pub | A sweeper over `router`'s sessions. |
+| [`sweep_once`](src/revocation_sweep.rs) | async method | `RevocationSweeper` | pub | Run one sweep and return the sessions newly asked to disconnect. |
+| [`spawn`](src/revocation_sweep.rs) | method | `RevocationSweeper` | pub | Run `sweep_once` every `interval` until stopped. |
 
 </details>
 
@@ -504,140 +505,140 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/router.rs#L369) | method | `AuthzEvalGuard` | private | Acquire the gauge slot. Loads the callback once, emits `+1` if |
-| [`drop`](src/router.rs#L383) | trait impl method | `Drop for AuthzEvalGuard` | trait |  |
-| [`obligation_kind_label`](src/router.rs#L396) | fn |  | pub(crate) | Map an [`Obligation`] variant to the small fixed-vocabulary label |
-| [`extract_cot_uid`](src/router.rs#L472) | fn |  | private | Best-effort extraction of a CoT `uid="..."` attribute from a payload |
-| [`is_withheld`](src/router.rs#L497) | fn |  | private | Emit one structured access-log event for a routed message. Cheap when |
-| [`obligation_drop_reason`](src/router.rs#L504) | fn |  | private | `message.dropped` / metric reason for an obligation error. Withheld |
-| [`emit_access`](src/router.rs#L512) | fn |  | private |  |
-| [`destination_kind`](src/router.rs#L546) | fn |  | private | Static label for a [`Destination`] used in tracing spans. |
-| [`new`](src/router.rs#L578) | method | `RoutedMessage` | pub | Wrap an `Arc<RoutableMessage>` without any admission permit. |
-| [`with_permit`](src/router.rs#L587) | method | `RoutedMessage` | pub | Wrap an `Arc<RoutableMessage>` with a shared backpressure permit. |
-| [`with_permits`](src/router.rs#L598) | method | `RoutedMessage` | pub | Wrap an `Arc<RoutableMessage>` with optional shared global and |
-| [`inner`](src/router.rs#L611) | method | `RoutedMessage` | pub | Borrow the underlying `Arc<RoutableMessage>`. |
-| [`with_obligations`](src/router.rs#L652) | method | `RoutedMessage` | pub(crate) | Return a copy of this envelope with authz obligations applied to |
-| [`deref`](src/router.rs#L680) | trait impl method | `Deref for RoutedMessage` | trait |  |
-| [`from`](src/router.rs#L686) | trait impl method | `From<Arc<RoutableMessage>> for RoutedMessage` | trait |  |
-| [`message`](src/router.rs#L725) | method | `PendingDelivery` | pub | Borrow the underlying [`RoutableMessage`] without consuming. |
-| [`into_parts`](src/router.rs#L735) | method | `PendingDelivery` | pub | Consume the pending delivery, returning the envelope and a |
-| [`emit_on_delivered`](src/router.rs#L764) | method | `PendingAudit` | pub | Emit the `authz.classified_delivery` audit record. Must be |
-| [`fmt`](src/router.rs#L818) | trait impl method | `Debug for ClassifiedAuditCtx` | trait |  |
-| [`new`](src/router.rs#L865) | method | `SessionHandle` | pub | Create a new session handle with dual priority channels. |
-| [`request_evict`](src/router.rs#L885) | method | `SessionHandle` | pub | Ask this session's I/O loop to disconnect. Safe to call at any time: |
-| [`evict_signal`](src/router.rs#L890) | method | `SessionHandle` | pub | The eviction signal the session's I/O loop waits on. |
-| [`subject_hash`](src/router.rs#L896) | method | `SessionHandle` | pub | Precomputed authz subject hash suitable for |
-| [`with_drop_threshold`](src/router.rs#L904) | method | `SessionHandle` | pub | Create a session handle with a custom circuit breaker threshold. |
-| [`is_priority`](src/router.rs#L924) | method | `SessionHandle` | private | Returns `true` if the message type is high-priority (Position or Alert). |
-| [`send`](src/router.rs#L942) | async method | `SessionHandle` | pub | Send a `RoutedMessage` envelope to this session. |
-| [`try_send`](src/router.rs#L975) | method | `SessionHandle` | pub | Non-blocking send attempt, useful when holding a lock that cannot |
-| [`record_failure`](src/router.rs#L1018) | method | `SessionHandle` | private | Record a send failure and trip the circuit breaker if threshold exceeded. |
-| [`is_alive`](src/router.rs#L1035) | method | `SessionHandle` | pub | Returns `true` if the circuit breaker has not tripped. |
-| [`is_closed`](src/router.rs#L1043) | method | `SessionHandle` | pub | Returns `true` if the underlying channel receivers have been |
-| [`default`](src/router.rs#L1106) | trait impl method | `Default for State` | trait |  |
-| [`remove_from_groups`](src/router.rs#L1120) | method | `State` | private |  |
-| [`decrement_cn_count`](src/router.rs#L1134) | method | `State` | private | Decrement the per-CN group count, removing the entry when it hits 0. |
-| [`default`](src/router.rs#L1188) | trait impl method | `Default for PositionReplayLimitConfig` | trait |  |
-| [`new`](src/router.rs#L1202) | method | `PositionReplayLimitConfig` | pub | Build the config from CLI knobs. A `rate_per_sec` of zero is |
-| [`fmt`](src/router.rs#L1418) | trait impl method | `Debug for Router` | trait |  |
-| [`default`](src/router.rs#L1497) | trait impl method | `Default for Router` | trait |  |
-| [`new`](src/router.rs#L1537) | method | `Router` | pub | Create a new router with default group limits. |
-| [`with_require_classification_marking`](src/router.rs#L1548) | method | `Router` | pub | Builder: enable mandatory CAPCO classification marking on |
-| [`require_classification_marking`](src/router.rs#L1554) | method | `Router` | pub | Returns whether this router enforces the mandatory-marking rule. |
-| [`with_limits`](src/router.rs#L1562) | method | `Router` | pub | Create a new router with custom group limits. |
-| [`with_backpressure`](src/router.rs#L1609) | method | `Router` | pub | Attach a global admission-control gate to the router. |
-| [`backpressure`](src/router.rs#L1615) | method | `Router` | pub | Reference to the router's admission-control gate, if any. |
-| [`with_acl`](src/router.rs#L1623) | method | `Router` | pub | Create a new router with a group access control policy. |
-| [`with_client_queue`](src/router.rs#L1665) | method | `Router` | pub | Attach an optional client store-and-forward queue. Builder-style: |
-| [`client_queue`](src/router.rs#L1671) | method | `Router` | pub | Access the attached client store-and-forward queue, if any. |
-| [`with_limits_and_acl`](src/router.rs#L1676) | method | `Router` | pub | Create a router with custom group limits and access control policy. |
-| [`swap_acl`](src/router.rs#L1727) | method | `Router` | pub | Atomically replace the group access control policy. |
-| [`acl_snapshot`](src/router.rs#L1736) | method | `Router` | pub | Snapshot the current group access control policy. |
-| [`with_authz`](src/router.rs#L1748) | method | `Router` | pub | Attach an RBAC/ABAC [`PolicyEngine`] to the router. |
-| [`swap_authz`](src/router.rs#L1760) | method | `Router` | pub | Atomically replace the installed policy engine. |
-| [`clear_authz`](src/router.rs#L1773) | method | `Router` | pub | Remove the installed policy engine, reverting to ACL-only mode. |
-| [`authz_snapshot`](src/router.rs#L1784) | method | `Router` | pub | Snapshot the current policy engine, if any. |
-| [`with_authz_observer`](src/router.rs#L1793) | method | `Router` | pub | Attach an observer invoked after every authz evaluation. |
-| [`set_authz_observer`](src/router.rs#L1799) | method | `Router` | pub | Atomically replace the authz observer. |
-| [`authz_evaluate_send_with_classification`](src/router.rs#L1823) | method | `Router` | private | Send-PEP entry point. Evaluates the installed engine for an |
-| [`authz_evaluate_receive_with_classification`](src/router.rs#L1843) | method | `Router` | private | Receive-PEP entry. Forwards the optional |
-| [`authz_evaluate_inner`](src/router.rs#L1871) | method | `Router` | private | Shared instrumentation for the Send and Receive PEP entry |
-| [`audit_classified_receive`](src/router.rs#L1943) | method | `Router` | private | Emit one `authz.classified_delivery` audit record when the |
-| [`cache`](src/router.rs#L1970) | method | `Router` | pub | Access the position cache for SA replay. |
-| [`set_dedup`](src/router.rs#L1979) | method | `Router` | pub | Install (or replace) the cross-path deduplication cache. |
-| [`dedup_stats`](src/router.rs#L1985) | method | `Router` | pub | Snapshot of dedup cache statistics, returning `(hits, len)` if |
-| [`dedup_full_stats`](src/router.rs#L1998) | method | `Router` | pub | Full snapshot of dedup-cache statistics for the |
-| [`dedup_window_seconds`](src/router.rs#L2013) | method | `Router` | pub | Configured deduplication window, in whole seconds, when a dedup |
-| [`with_multicast_config`](src/router.rs#L2022) | method | `Router` | pub | Attach a multicast configuration for SA event routing. |
-| [`set_multicast_config`](src/router.rs#L2028) | method | `Router` | pub | Atomically replace the multicast configuration. |
-| [`set_on_multicast_oversize_dropped`](src/router.rs#L2041) | method | `Router` | pub | Install (or replace) the callback fired once per multicast |
-| [`set_on_fanout`](src/router.rs#L2056) | method | `Router` | pub | Install (or replace) the per-fanout observer. |
-| [`set_on_dropped`](src/router.rs#L2067) | method | `Router` | pub | Install (or replace) the per-recipient drop observer. |
-| [`set_on_fanout_by_tenant`](src/router.rs#L2074) | method | `Router` | pub | Install (or replace) the per-tenant fan-out observer (closes |
-| [`set_on_dropped_by_tenant`](src/router.rs#L2080) | method | `Router` | pub | Install (or replace) the per-tenant drop observer (closes |
-| [`set_on_pep_decision`](src/router.rs#L2093) | method | `Router` | pub | Install (or replace) the per-PEP-decision observer. |
-| [`set_on_obligation_applied`](src/router.rs#L2105) | method | `Router` | pub | Install (or replace) the per-obligation-applied observer. |
-| [`set_on_authz_in_flight_changed`](src/router.rs#L2127) | method | `Router` | pub | Install (or replace) the in-flight authz-evaluation observer. |
-| [`set_on_message_delivered`](src/router.rs#L2144) | method | `Router` | pub | Install (or replace) the per-recipient delivery audit observer. |
-| [`set_on_message_dropped`](src/router.rs#L2158) | method | `Router` | pub | Install (or replace) the per-recipient delivery-drop audit |
-| [`with_entity_codec_registry`](src/router.rs#L2179) | method | `Router` | pub | Attach an [`EntityCodecRegistry`] for protocol-agnostic entity |
-| [`entity_codec_registry`](src/router.rs#L2188) | method | `Router` | pub | Borrow the installed [`EntityCodecRegistry`], if any. Surfaced |
-| [`classify_entity_kind`](src/router.rs#L2201) | method | `Router` | private | Internal hot-path helper — look up |
-| [`set_on_multicast_forward`](src/router.rs#L2230) | method | `Router` | pub | Install (or replace) the multicast-egress forwarding callback. |
-| [`set_on_routed`](src/router.rs#L2245) | method | `Router` | pub | Install (or replace) the generic post-route observation callback. |
-| [`set_on_egress_guard`](src/router.rs#L2265) | method | `Router` | pub | Install (or replace) the cross-domain egress guard (issue #1457). |
-| [`with_interceptor`](src/router.rs#L2299) | method | `Router` | pub | Append an interceptor to the router's pre-routing chain. |
-| [`replace_interceptors`](src/router.rs#L2312) | method | `Router` | pub | Atomically replace the entire interceptor chain. Hot- |
-| [`set_on_interceptor_verdict`](src/router.rs#L2325) | method | `Router` | pub | Install (or replace) the per-interceptor-verdict observer. |
-| [`set_on_routed_by_kind`](src/router.rs#L2338) | method | `Router` | pub | Install (or replace) the per-kind routed-message observer. |
-| [`emit_routed_by_kind`](src/router.rs#L2346) | method | `Router` | private | Internal helper — invoke the per-kind routed observation |
-| [`emit_interceptor_verdict`](src/router.rs#L2361) | method | `Router` | private | Internal helper — invoke the per-interceptor-verdict callback |
-| [`emit_fanout`](src/router.rs#L2372) | method | `Router` | private | Internal helper — invoke the fanout callback if installed. |
-| [`emit_dropped`](src/router.rs#L2380) | method | `Router` | private | Internal helper — invoke the drop callback if installed. |
-| [`emit_fanout_by_tenant`](src/router.rs#L2394) | method | `Router` | private | Closes #859. Fire only the per-tenant fanout callback. The |
-| [`emit_dropped_by_tenant`](src/router.rs#L2412) | method | `Router` | private | Closes #859. Fire only the per-tenant dropped callback. The |
-| [`emit_pep_decision`](src/router.rs#L2423) | method | `Router` | private | Internal helper — invoke the PEP-decision callback if |
-| [`emit_obligations_applied`](src/router.rs#L2435) | method | `Router` | private | Internal helper — invoke the obligation-applied callback for |
-| [`emit_message_delivered`](src/router.rs#L2463) | method | `Router` | private | Internal helper — invoke the per-recipient delivery callback if |
-| [`emit_message_dropped`](src/router.rs#L2491) | method | `Router` | private | Internal helper — invoke the per-recipient delivery-drop |
-| [`with_quota_tracker`](src/router.rs#L2505) | method | `Router` | pub | Attach a per-tenant quota tracker to the router. |
-| [`with_max_sessions`](src/router.rs#L2515) | method | `Router` | pub | Override the global concurrent-session cap (default |
-| [`swap_quota_tracker`](src/router.rs#L2523) | method | `Router` | pub | Atomically replace the installed quota tracker. |
-| [`with_allow_unknown_obligations`](src/router.rs#L2539) | method | `Router` | pub | Override the router's [`UnknownObligationPolicy`] at |
-| [`unknown_obligation_policy`](src/router.rs#L2549) | method | `Router` | pub | Return the router's configured [`UnknownObligationPolicy`]. |
-| [`with_obligation_rate_limiter`](src/router.rs#L2565) | method | `Router` | pub | Override the router's [`ObligationRateLimiter`] at construction |
-| [`obligation_rate_limiter`](src/router.rs#L2571) | method | `Router` | pub | Borrow the router's [`ObligationRateLimiter`]. |
-| [`with_position_replay_limit`](src/router.rs#L2579) | method | `Router` | pub | Set the per-CN [`PositionReplayLimitConfig`] used by |
-| [`position_replay_limit_config`](src/router.rs#L2585) | method | `Router` | pub | Return the router's configured per-CN replay rate limit. |
-| [`replay_bucket_for`](src/router.rs#L2600) | method | `Router` | private | Lazily acquire (or create) the per-CN replay [`TokenBucket`]. |
-| [`drop_replay_bucket`](src/router.rs#L2619) | method | `Router` | private | Drop the rate-limiter bucket entry for `cn`, if any. Called from |
-| [`quota_tracker`](src/router.rs#L2632) | method | `Router` | pub | Snapshot the current quota tracker, if any. |
-| [`session_handles`](src/router.rs#L2640) | async method | `Router` | pub | Snapshot every live session (cloned handles), including one that a |
-| [`register`](src/router.rs#L2657) | async method | `Router` | pub | Register a session with the router. |
-| [`unregister`](src/router.rs#L2758) | async method | `Router` | pub | Remove a session only if its ID matches the currently registered one. |
-| [`join_group`](src/router.rs#L2802) | async method | `Router` | pub | Dynamically add a session to a group. |
-| [`leave_group`](src/router.rs#L2855) | async method | `Router` | pub | Dynamically remove a session from a group. |
-| [`route`](src/router.rs#L2891) | async method | `Router` | pub | Route a message to its destination (direct, group, or broadcast). |
-| [`route_for_egress`](src/router.rs#L2952) | async method | `Router` | pub | Route a message and return the post-Send-PEP form suitable for |
-| [`prepare_egress_envelope_for_sink`](src/router.rs#L3247) | method | `Router` | pub | Render the per-sink egress envelope for an already-routed message. |
-| [`plan_cjadc2_routing`](src/router.rs#L3286) | method | `Router` | pub | CJADC2 multi-domain routing fan-out (closes #853). (`cfg(feature = "cjadc2")`) |
-| [`route_inner`](src/router.rs#L3311) | async method | `Router` | private | Inner routing logic, separated so [`Self::route_for_egress`] can |
-| [`drain_offline_messages`](src/router.rs#L3797) | async method | `Router` | pub | Drain any messages persisted for this CN while it was |
-| [`drain_offline_messages_for_identity`](src/router.rs#L3809) | async method | `Router` | pub | Tenant-aware drain (closes #859): drain only entries whose |
-| [`drain_offline_messages_for_tenant`](src/router.rs#L3817) | async method | `Router` | private |  |
-| [`filter_offline_messages`](src/router.rs#L3877) | method | `Router` | pub | Filter drained offline messages through the current ACL and authz |
-| [`replay_positions`](src/router.rs#L4129) | async method | `Router` | pub | Replay cached positions to a newly connected session. |
-| [`session_count`](src/router.rs#L4302) | async method | `Router` | pub | Returns the number of currently registered sessions. |
-| [`disconnect_client`](src/router.rs#L4323) | async method | `Router` | pub | Force-disconnect a single client by CN. |
-| [`close_all_session_senders`](src/router.rs#L4350) | async method | `Router` | pub | Close all outbound session channels so writer tasks observe `None` |
-| [`connected_clients`](src/router.rs#L4369) | async method | `Router` | pub | Return a snapshot of all connected client identities. |
-| [`send_to_session`](src/router.rs#L4395) | async method | `Router` | private | Deliver a message to a specific session by CN. |
-| [`persist_for_offline`](src/router.rs#L4603) | method | `Router` | private | Persist a message for later delivery to `cn`, if a client queue |
-| [`send_to_group`](src/router.rs#L4629) | async method | `Router` | private | Deliver a group message and return the number of recipients |
-| [`send_to_all`](src/router.rs#L4857) | async method | `Router` | private | Broadcast to all connected sessions (except sender). |
-| [`send_to_multicast`](src/router.rs#L5001) | async method | `Router` | private | Send a message to multiple groups simultaneously, returning |
-| [`send_to_group_excluding`](src/router.rs#L5023) | async method | `Router` | private | Deliver to a single group but skip CNs already present in |
-| [`evaluate_send`](src/router.rs#L5294) | trait impl method | `EnvelopeEvaluator for Router` | trait |  |
+| [`new`](src/router.rs) | method | `AuthzEvalGuard` | private | Acquire the gauge slot. |
+| [`drop`](src/router.rs) | trait impl method | `Drop for AuthzEvalGuard` | trait |  |
+| [`obligation_kind_label`](src/router.rs) | fn |  | pub(crate) | Map an `Obligation` variant to the small fixed-vocabulary label used by the `rustgate_obligation_applied_total{kind}` counter. |
+| [`extract_cot_uid`](src/router.rs) | fn |  | private | Best-effort extraction of a CoT `uid="..."` attribute from a payload without doing a full XML parse. |
+| [`is_withheld`](src/router.rs) | fn |  | private | Emit one structured access-log event for a routed message. |
+| [`obligation_drop_reason`](src/router.rs) | fn |  | private | `message.dropped` / metric reason for an obligation error. |
+| [`emit_access`](src/router.rs) | fn |  | private |  |
+| [`destination_kind`](src/router.rs) | fn |  | private | Static label for a `Destination` used in tracing spans. |
+| [`new`](src/router.rs) | method | `RoutedMessage` | pub | Wrap an `Arc<RoutableMessage>` without any admission permit. |
+| [`with_permit`](src/router.rs) | method | `RoutedMessage` | pub | Wrap an `Arc<RoutableMessage>` with a shared backpressure permit. |
+| [`with_permits`](src/router.rs) | method | `RoutedMessage` | pub | Wrap an `Arc<RoutableMessage>` with optional shared global and per-tenant admission permits. |
+| [`inner`](src/router.rs) | method | `RoutedMessage` | pub | Borrow the underlying `Arc<RoutableMessage>`. |
+| [`with_obligations`](src/router.rs) | method | `RoutedMessage` | pub(crate) | Return a copy of this envelope with authz obligations applied to its payload. |
+| [`deref`](src/router.rs) | trait impl method | `Deref for RoutedMessage` | trait |  |
+| [`from`](src/router.rs) | trait impl method | `From<Arc<RoutableMessage>> for RoutedMessage` | trait |  |
+| [`message`](src/router.rs) | method | `PendingDelivery` | pub | Borrow the underlying `RoutableMessage` without consuming. |
+| [`into_parts`](src/router.rs) | method | `PendingDelivery` | pub | Consume the pending delivery, returning the envelope and a deferred-audit handle. |
+| [`emit_on_delivered`](src/router.rs) | method | `PendingAudit` | pub | Emit the `authz.classified_delivery` audit record. |
+| [`fmt`](src/router.rs) | trait impl method | `Debug for ClassifiedAuditCtx` | trait |  |
+| [`new`](src/router.rs) | method | `SessionHandle` | pub | Create a new session handle with dual priority channels. |
+| [`request_evict`](src/router.rs) | method | `SessionHandle` | pub | Ask this session's I/O loop to disconnect. |
+| [`evict_signal`](src/router.rs) | method | `SessionHandle` | pub | The eviction signal the session's I/O loop waits on. |
+| [`subject_hash`](src/router.rs) | method | `SessionHandle` | pub | Precomputed authz subject hash suitable for `rustgate_authz::Subject::with_hash` on the PEP hot path. |
+| [`with_drop_threshold`](src/router.rs) | method | `SessionHandle` | pub | Create a session handle with a custom circuit breaker threshold. |
+| [`is_priority`](src/router.rs) | method | `SessionHandle` | private | Returns `true` if the message type is high-priority (Position or Alert). |
+| [`send`](src/router.rs) | async method | `SessionHandle` | pub | Send a `RoutedMessage` envelope to this session. |
+| [`try_send`](src/router.rs) | method | `SessionHandle` | pub | Non-blocking send attempt, useful when holding a lock that cannot be kept across `.await` points. |
+| [`record_failure`](src/router.rs) | method | `SessionHandle` | private | Record a send failure and trip the circuit breaker if threshold exceeded. |
+| [`is_alive`](src/router.rs) | method | `SessionHandle` | pub | Returns `true` if the circuit breaker has not tripped. |
+| [`is_closed`](src/router.rs) | method | `SessionHandle` | pub | Returns `true` if the underlying channel receivers have been dropped, indicating the session write loop has exited. |
+| [`default`](src/router.rs) | trait impl method | `Default for State` | trait |  |
+| [`remove_from_groups`](src/router.rs) | method | `State` | private |  |
+| [`decrement_cn_count`](src/router.rs) | method | `State` | private | Decrement the per-CN group count, removing the entry when it hits 0. |
+| [`default`](src/router.rs) | trait impl method | `Default for PositionReplayLimitConfig` | trait |  |
+| [`new`](src/router.rs) | method | `PositionReplayLimitConfig` | pub | Build the config from CLI knobs. |
+| [`fmt`](src/router.rs) | trait impl method | `Debug for Router` | trait |  |
+| [`default`](src/router.rs) | trait impl method | `Default for Router` | trait |  |
+| [`new`](src/router.rs) | method | `Router` | pub | Create a new router with default group limits. |
+| [`with_require_classification_marking`](src/router.rs) | method | `Router` | pub | Builder: enable mandatory CAPCO classification marking on inbound messages. |
+| [`require_classification_marking`](src/router.rs) | method | `Router` | pub | Returns whether this router enforces the mandatory-marking rule. |
+| [`with_limits`](src/router.rs) | method | `Router` | pub | Create a new router with custom group limits. |
+| [`with_backpressure`](src/router.rs) | method | `Router` | pub | Attach a global admission-control gate to the router. |
+| [`backpressure`](src/router.rs) | method | `Router` | pub | Reference to the router's admission-control gate, if any. |
+| [`with_acl`](src/router.rs) | method | `Router` | pub | Create a new router with a group access control policy. |
+| [`with_client_queue`](src/router.rs) | method | `Router` | pub | Attach an optional client store-and-forward queue. |
+| [`client_queue`](src/router.rs) | method | `Router` | pub | Access the attached client store-and-forward queue, if any. |
+| [`with_limits_and_acl`](src/router.rs) | method | `Router` | pub | Create a router with custom group limits and access control policy. |
+| [`swap_acl`](src/router.rs) | method | `Router` | pub | Atomically replace the group access control policy. |
+| [`acl_snapshot`](src/router.rs) | method | `Router` | pub | Snapshot the current group access control policy. |
+| [`with_authz`](src/router.rs) | method | `Router` | pub | Attach an RBAC/ABAC `PolicyEngine` to the router. |
+| [`swap_authz`](src/router.rs) | method | `Router` | pub | Atomically replace the installed policy engine. |
+| [`clear_authz`](src/router.rs) | method | `Router` | pub | Remove the installed policy engine, reverting to ACL-only mode. |
+| [`authz_snapshot`](src/router.rs) | method | `Router` | pub | Snapshot the current policy engine, if any. |
+| [`with_authz_observer`](src/router.rs) | method | `Router` | pub | Attach an observer invoked after every authz evaluation. |
+| [`set_authz_observer`](src/router.rs) | method | `Router` | pub | Atomically replace the authz observer. |
+| [`authz_evaluate_send_with_classification`](src/router.rs) | method | `Router` | private | Send-PEP entry point. |
+| [`authz_evaluate_receive_with_classification`](src/router.rs) | method | `Router` | private | Receive-PEP entry. |
+| [`authz_evaluate_inner`](src/router.rs) | method | `Router` | private | Shared instrumentation for the Send and Receive PEP entry points. |
+| [`audit_classified_receive`](src/router.rs) | method | `Router` | private | Emit one `authz.classified_delivery` audit record when the recipient's Receive decision carried a `Obligation::TagClassified`. |
+| [`cache`](src/router.rs) | method | `Router` | pub | Access the position cache for SA replay. |
+| [`set_dedup`](src/router.rs) | method | `Router` | pub | Install (or replace) the cross-path deduplication cache. |
+| [`dedup_stats`](src/router.rs) | method | `Router` | pub | Snapshot of dedup cache statistics, returning `(hits, len)` if enabled. |
+| [`dedup_full_stats`](src/router.rs) | method | `Router` | pub | Full snapshot of dedup-cache statistics for the `/api/v1/dedup/stats` management endpoint. |
+| [`dedup_window_seconds`](src/router.rs) | method | `Router` | pub | Configured deduplication window, in whole seconds, when a dedup cache is installed. |
+| [`with_multicast_config`](src/router.rs) | method | `Router` | pub | Attach a multicast configuration for SA event routing. |
+| [`set_multicast_config`](src/router.rs) | method | `Router` | pub | Atomically replace the multicast configuration. |
+| [`set_on_multicast_oversize_dropped`](src/router.rs) | method | `Router` | pub | Install (or replace) the callback fired once per multicast message dropped because the destination group list exceeded `MAX_MULTICAST_GROUPS` (private). |
+| [`set_on_fanout`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-fanout observer. |
+| [`set_on_dropped`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-recipient drop observer. |
+| [`set_on_fanout_by_tenant`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-tenant fan-out observer (closes #859). |
+| [`set_on_dropped_by_tenant`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-tenant drop observer (closes #859). |
+| [`set_on_pep_decision`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-PEP-decision observer. |
+| [`set_on_obligation_applied`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-obligation-applied observer. |
+| [`set_on_authz_in_flight_changed`](src/router.rs) | method | `Router` | pub | Install (or replace) the in-flight authz-evaluation observer. |
+| [`set_on_message_delivered`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-recipient delivery audit observer. |
+| [`set_on_message_dropped`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-recipient delivery-drop audit observer. |
+| [`with_entity_codec_registry`](src/router.rs) | method | `Router` | pub | Attach an `EntityCodecRegistry` for protocol-agnostic entity surfacing on the dispatch path. |
+| [`entity_codec_registry`](src/router.rs) | method | `Router` | pub | Borrow the installed `EntityCodecRegistry`, if any. |
+| [`classify_entity_kind`](src/router.rs) | method | `Router` | private | Internal hot-path helper — look up `metadata.source_protocol` in the installed registry and return the canonical `rustgate_core::entity::EntityKind::as_str` tag, or `None` either when no registry is installed, no codec is registered for the protocol, or the codec rejected the payload. |
+| [`set_on_multicast_forward`](src/router.rs) | method | `Router` | pub | Install (or replace) the multicast-egress forwarding callback. |
+| [`set_on_routed`](src/router.rs) | method | `Router` | pub | Install (or replace) the generic post-route observation callback. |
+| [`set_on_egress_guard`](src/router.rs) | method | `Router` | pub | Install (or replace) the cross-domain egress guard (issue #1457). |
+| [`with_interceptor`](src/router.rs) | method | `Router` | pub | Append an interceptor to the router's pre-routing chain. |
+| [`replace_interceptors`](src/router.rs) | method | `Router` | pub | Atomically replace the entire interceptor chain. |
+| [`set_on_interceptor_verdict`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-interceptor-verdict observer. |
+| [`set_on_routed_by_kind`](src/router.rs) | method | `Router` | pub | Install (or replace) the per-kind routed-message observer. |
+| [`emit_routed_by_kind`](src/router.rs) | method | `Router` | private | Internal helper — invoke the per-kind routed observation callback if installed. |
+| [`emit_interceptor_verdict`](src/router.rs) | method | `Router` | private | Internal helper — invoke the per-interceptor-verdict callback if installed. |
+| [`emit_fanout`](src/router.rs) | method | `Router` | private | Internal helper — invoke the fanout callback if installed. |
+| [`emit_dropped`](src/router.rs) | method | `Router` | private | Internal helper — invoke the drop callback if installed. |
+| [`emit_fanout_by_tenant`](src/router.rs) | method | `Router` | private | Closes #859. |
+| [`emit_dropped_by_tenant`](src/router.rs) | method | `Router` | private | Closes #859. |
+| [`emit_pep_decision`](src/router.rs) | method | `Router` | private | Internal helper — invoke the PEP-decision callback if installed. |
+| [`emit_obligations_applied`](src/router.rs) | method | `Router` | private | Internal helper — invoke the obligation-applied callback for each obligation in `obligations`. |
+| [`emit_message_delivered`](src/router.rs) | method | `Router` | private | Internal helper — invoke the per-recipient delivery callback if installed. |
+| [`emit_message_dropped`](src/router.rs) | method | `Router` | private | Internal helper — invoke the per-recipient delivery-drop callback if installed. |
+| [`with_quota_tracker`](src/router.rs) | method | `Router` | pub | Attach a per-tenant quota tracker to the router. |
+| [`with_max_sessions`](src/router.rs) | method | `Router` | pub | Override the global concurrent-session cap (default `DEFAULT_MAX_SESSIONS`). |
+| [`swap_quota_tracker`](src/router.rs) | method | `Router` | pub | Atomically replace the installed quota tracker. |
+| [`with_allow_unknown_obligations`](src/router.rs) | method | `Router` | pub | Override the router's `UnknownObligationPolicy` at construction time. |
+| [`unknown_obligation_policy`](src/router.rs) | method | `Router` | pub | Return the router's configured `UnknownObligationPolicy`. |
+| [`with_obligation_rate_limiter`](src/router.rs) | method | `Router` | pub | Override the router's `ObligationRateLimiter` at construction time (issue #769). |
+| [`obligation_rate_limiter`](src/router.rs) | method | `Router` | pub | Borrow the router's `ObligationRateLimiter`. |
+| [`with_position_replay_limit`](src/router.rs) | method | `Router` | pub | Set the per-CN `PositionReplayLimitConfig` used by `Router::replay_positions` (issue #724). |
+| [`position_replay_limit_config`](src/router.rs) | method | `Router` | pub | Return the router's configured per-CN replay rate limit. |
+| [`replay_bucket_for`](src/router.rs) | method | `Router` | private | Lazily acquire (or create) the per-CN replay `TokenBucket`. |
+| [`drop_replay_bucket`](src/router.rs) | method | `Router` | private | Drop the rate-limiter bucket entry for `cn`, if any. |
+| [`quota_tracker`](src/router.rs) | method | `Router` | pub | Snapshot the current quota tracker, if any. |
+| [`session_handles`](src/router.rs) | async method | `Router` | pub | Snapshot every live session (cloned handles), including one that a newer session for the same CN displaced but that has not disconnected yet. |
+| [`register`](src/router.rs) | async method | `Router` | pub | Register a session with the router. |
+| [`unregister`](src/router.rs) | async method | `Router` | pub | Remove a session only if its ID matches the currently registered one. |
+| [`join_group`](src/router.rs) | async method | `Router` | pub | Dynamically add a session to a group. |
+| [`leave_group`](src/router.rs) | async method | `Router` | pub | Dynamically remove a session from a group. |
+| [`route`](src/router.rs) | async method | `Router` | pub | Route a message to its destination (direct, group, or broadcast). |
+| [`route_for_egress`](src/router.rs) | async method | `Router` | pub | Route a message and return the post-Send-PEP form suitable for fire-and-forget egress forwarding (NATS, federation, HTTP). |
+| [`prepare_egress_envelope_for_sink`](src/router.rs) | method | `Router` | pub | Render the per-sink egress envelope for an already-routed message. |
+| [`plan_cjadc2_routing`](src/router.rs) | method | `Router` | pub | CJADC2 multi-domain routing fan-out (closes #853). (`cfg(feature = "cjadc2")`) |
+| [`route_inner`](src/router.rs) | async method | `Router` | private | Inner routing logic, separated so `Self::route_for_egress` can attach a `#tracing::instrument` span at the entry boundary without bloating `route_inner`'s already-large body. |
+| [`drain_offline_messages`](src/router.rs) | async method | `Router` | pub | Drain any messages persisted for this CN while it was disconnected. |
+| [`drain_offline_messages_for_identity`](src/router.rs) | async method | `Router` | pub | Tenant-aware drain (closes #859): drain only entries whose stored tenant tag matches the connecting client's tenant. |
+| [`drain_offline_messages_for_tenant`](src/router.rs) | async method | `Router` | private |  |
+| [`filter_offline_messages`](src/router.rs) | method | `Router` | pub | Filter drained offline messages through the current ACL and authz policies, re-checking authorization at delivery time to prevent stale permissions from the time of storage. |
+| [`replay_positions`](src/router.rs) | async method | `Router` | pub | Replay cached positions to a newly connected session. |
+| [`session_count`](src/router.rs) | async method | `Router` | pub | Returns the number of currently registered sessions. |
+| [`disconnect_client`](src/router.rs) | async method | `Router` | pub | Force-disconnect a single client by CN. |
+| [`close_all_session_senders`](src/router.rs) | async method | `Router` | pub | Close all outbound session channels so writer tasks observe `None` after draining whatever is already queued. |
+| [`connected_clients`](src/router.rs) | async method | `Router` | pub | Return a snapshot of all connected client identities. |
+| [`send_to_session`](src/router.rs) | async method | `Router` | private | Deliver a message to a specific session by CN. |
+| [`persist_for_offline`](src/router.rs) | method | `Router` | private | Persist a message for later delivery to `cn`, if a client queue is attached. |
+| [`send_to_group`](src/router.rs) | async method | `Router` | private | Deliver a group message and return the number of recipients the router successfully reached. |
+| [`send_to_all`](src/router.rs) | async method | `Router` | private | Broadcast to all connected sessions (except sender). |
+| [`send_to_multicast`](src/router.rs) | async method | `Router` | private | Send a message to multiple groups simultaneously, returning the unique recipient count after de-duplication. |
+| [`send_to_group_excluding`](src/router.rs) | async method | `Router` | private | Deliver to a single group but skip CNs already present in `delivered`. |
+| [`evaluate_send`](src/router.rs) | trait impl method | `EnvelopeEvaluator for Router` | trait |  |
 
 </details>
 
@@ -646,43 +647,43 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`map_hmac_error`](src/store_forward.rs#L88) | fn |  | private | Map an [`HmacError`] from the shared helper into a |
-| [`compute_hmac`](src/store_forward.rs#L100) | fn |  | private | Compute an HMAC-SHA256 tag over `data` using the given key. |
-| [`new`](src/store_forward.rs#L166) | method | `PerCnIndex` | private |  |
-| [`new`](src/store_forward.rs#L193) | method | `Inner` | private |  |
-| [`fmt`](src/store_forward.rs#L256) | trait impl method | `Debug for ClientQueue` | trait |  |
-| [`open`](src/store_forward.rs#L298) | method | `ClientQueue` | pub | Open or create a client queue rooted at `dir`. The database file |
-| [`open_with_hmac_key`](src/store_forward.rs#L316) | method | `ClientQueue` | pub | Open or create a client queue with an explicit HMAC key. |
-| [`open_with_wipe`](src/store_forward.rs#L534) | method | `ClientQueue` | pub | Open a client queue, wiping any pre-existing on-disk entries |
-| [`path`](src/store_forward.rs#L618) | method | `ClientQueue` | pub | Path of the backing database file. |
-| [`max_bytes`](src/store_forward.rs#L623) | method | `ClientQueue` | pub | Configured global byte cap. |
-| [`enqueue`](src/store_forward.rs#L645) | method | `ClientQueue` | pub | Submit `msg` to the async writer for durable persistence to the |
-| [`set_on_drain_observation`](src/store_forward.rs#L685) | method | `ClientQueue` | pub | Install a callback to be invoked once per drained message with |
-| [`enqueues_total`](src/store_forward.rs#L690) | method | `ClientQueue` | pub | Total messages successfully submitted to the async writer. |
-| [`writer_drops_total`](src/store_forward.rs#L696) | method | `ClientQueue` | pub | Total messages dropped because the async writer channel was |
-| [`expired_total`](src/store_forward.rs#L702) | method | `ClientQueue` | pub | Total messages skipped during drain because their TTL had |
-| [`tampered_total`](src/store_forward.rs#L708) | method | `ClientQueue` | pub | Total messages discarded during drain because their HMAC tag |
-| [`skipped_unsupported_total`](src/store_forward.rs#L714) | method | `ClientQueue` | pub | Total queue entries skipped on reopen because their destination |
-| [`drain`](src/store_forward.rs#L743) | method | `ClientQueue` | pub | Drain every queued message for `cn` in FIFO order, removing them |
-| [`drain_for_tenant`](src/store_forward.rs#L756) | method | `ClientQueue` | pub | Drain every queued message for `cn` whose stored tenant tag |
-| [`stats`](src/store_forward.rs#L1013) | method | `ClientQueue` | pub | Return a stats snapshot for a single CN. |
-| [`drops_total`](src/store_forward.rs#L1027) | method | `ClientQueue` | pub | Total number of messages dropped so far due to cap eviction or |
-| [`drains_total`](src/store_forward.rs#L1033) | method | `ClientQueue` | pub | Total number of [`Self::drain`] calls that returned at least one |
-| [`total_bytes`](src/store_forward.rs#L1038) | method | `ClientQueue` | pub | Total bytes currently stored across all CNs. |
-| [`snapshot`](src/store_forward.rs#L1044) | method | `ClientQueue` | pub | Return a snapshot of every CN that currently has at least one |
-| [`put_str`](src/store_forward.rs#L1099) | fn |  | private |  |
-| [`get_str`](src/store_forward.rs#L1105) | fn |  | private |  |
-| [`put_identity`](src/store_forward.rs#L1118) | fn |  | private |  |
-| [`get_identity`](src/store_forward.rs#L1127) | fn |  | private |  |
-| [`encode`](src/store_forward.rs#L1146) | fn |  | pub | Encode a [`RoutableMessage`] together with its admission timestamp |
-| [`decode`](src/store_forward.rs#L1241) | fn |  | pub | Decode an envelope produced by [`encode`]. Accepts both v2 |
-| [`unix_now_ms`](src/store_forward.rs#L1367) | fn |  | private | Current Unix milliseconds (saturating to 0 on clocks before the |
-| [`peek_dest_cn`](src/store_forward.rs#L1393) | fn |  | private | Extract just the destination CN from an encoded envelope without |
-| [`msg_expired`](src/store_forward.rs#L1417) | fn |  | private | Returns `true` if `msg` carries a TTL that has elapsed since its |
-| [`verify_hmac_envelope`](src/store_forward.rs#L1432) | fn |  | private | Verify the HMAC tag appended to a stored envelope and return the |
-| [`fill_random`](src/store_forward.rs#L1449) | fn |  | private | Fill `dest` with cryptographically secure random bytes. |
-| [`spawn_writer_task`](src/store_forward.rs#L1462) | fn |  | private | Spawn the background writer task that services an async queue of |
-| [`persist_one`](src/store_forward.rs#L1493) | fn |  | private | Synchronous durable write path executed inside `spawn_blocking`. |
+| [`map_hmac_error`](src/store_forward.rs) | fn |  | private | Map an `HmacError` from the shared helper into a `StoreForwardError`. |
+| [`compute_hmac`](src/store_forward.rs) | fn |  | private | Compute an HMAC-SHA256 tag over `data` using the given key. |
+| [`new`](src/store_forward.rs) | method | `PerCnIndex` | private |  |
+| [`new`](src/store_forward.rs) | method | `Inner` | private |  |
+| [`fmt`](src/store_forward.rs) | trait impl method | `Debug for ClientQueue` | trait |  |
+| [`open`](src/store_forward.rs) | method | `ClientQueue` | pub | Open or create a client queue rooted at `dir`. |
+| [`open_with_hmac_key`](src/store_forward.rs) | method | `ClientQueue` | pub | Open or create a client queue with an explicit HMAC key. |
+| [`open_with_wipe`](src/store_forward.rs) | method | `ClientQueue` | pub | Open a client queue, wiping any pre-existing on-disk entries before continuing with the regular `Self::open` flow. |
+| [`path`](src/store_forward.rs) | method | `ClientQueue` | pub | Path of the backing database file. |
+| [`max_bytes`](src/store_forward.rs) | method | `ClientQueue` | pub | Configured global byte cap. |
+| [`enqueue`](src/store_forward.rs) | method | `ClientQueue` | pub | Submit `msg` to the async writer for durable persistence to the on-disk queue. |
+| [`set_on_drain_observation`](src/store_forward.rs) | method | `ClientQueue` | pub | Install a callback to be invoked once per drained message with the dwell time (fractional seconds) the message spent in the offline queue. |
+| [`enqueues_total`](src/store_forward.rs) | method | `ClientQueue` | pub | Total messages successfully submitted to the async writer. |
+| [`writer_drops_total`](src/store_forward.rs) | method | `ClientQueue` | pub | Total messages dropped because the async writer channel was full or closed. |
+| [`expired_total`](src/store_forward.rs) | method | `ClientQueue` | pub | Total messages skipped during drain because their TTL had expired before the client reconnected. |
+| [`tampered_total`](src/store_forward.rs) | method | `ClientQueue` | pub | Total messages discarded during drain because their HMAC tag did not match, indicating tampering or a key mismatch. |
+| [`skipped_unsupported_total`](src/store_forward.rs) | method | `ClientQueue` | pub | Total queue entries skipped on reopen because their destination was not a direct-addressed CN (broadcast/group). |
+| [`drain`](src/store_forward.rs) | method | `ClientQueue` | pub | Drain every queued message for `cn` in FIFO order, removing them from durable storage. |
+| [`drain_for_tenant`](src/store_forward.rs) | method | `ClientQueue` | pub | Drain every queued message for `cn` whose stored tenant tag matches `tenant` (or has no tenant — legacy entries pre-#859). |
+| [`stats`](src/store_forward.rs) | method | `ClientQueue` | pub | Return a stats snapshot for a single CN. |
+| [`drops_total`](src/store_forward.rs) | method | `ClientQueue` | pub | Total number of messages dropped so far due to cap eviction or oversized messages. |
+| [`drains_total`](src/store_forward.rs) | method | `ClientQueue` | pub | Total number of `Self::drain` calls that returned at least one message. |
+| [`total_bytes`](src/store_forward.rs) | method | `ClientQueue` | pub | Total bytes currently stored across all CNs. |
+| [`snapshot`](src/store_forward.rs) | method | `ClientQueue` | pub | Return a snapshot of every CN that currently has at least one queued message along with its stats. |
+| [`put_str`](src/store_forward.rs) | fn |  | private |  |
+| [`get_str`](src/store_forward.rs) | fn |  | private |  |
+| [`put_identity`](src/store_forward.rs) | fn |  | private |  |
+| [`get_identity`](src/store_forward.rs) | fn |  | private |  |
+| [`encode`](src/store_forward.rs) | fn |  | pub | Encode a `RoutableMessage` together with its admission timestamp to the on-disk envelope format. |
+| [`decode`](src/store_forward.rs) | fn |  | pub | Decode an envelope produced by `encode`. |
+| [`unix_now_ms`](src/store_forward.rs) | fn |  | private | Current Unix milliseconds (saturating to 0 on clocks before the epoch). |
+| [`peek_dest_cn`](src/store_forward.rs) | fn |  | private | Extract just the destination CN from an encoded envelope without allocating the full message. |
+| [`msg_expired`](src/store_forward.rs) | fn |  | private | Returns `true` if `msg` carries a TTL that has elapsed since its `received_at` timestamp. |
+| [`verify_hmac_envelope`](src/store_forward.rs) | fn |  | private | Verify the HMAC tag appended to a stored envelope and return the message bytes (without the trailing tag) on success. |
+| [`fill_random`](src/store_forward.rs) | fn |  | private | Fill `dest` with cryptographically secure random bytes. |
+| [`spawn_writer_task`](src/store_forward.rs) | fn |  | private | Spawn the background writer task that services an async queue of pending enqueues. |
+| [`persist_one`](src/store_forward.rs) | fn |  | private | Synchronous durable write path executed inside `spawn_blocking`. |
 
 </details>
 
@@ -691,15 +692,15 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`pack`](src/throttle.rs#L34) | fn |  | private | Pack token count (×100) and timestamp offset into a single u64. |
-| [`unpack`](src/throttle.rs#L39) | fn |  | private | Unpack the u64 into (tokens_x100, ts_offset_ms). |
-| [`new`](src/throttle.rs#L53) | method | `ClientThrottle` | pub | Create a new throttle. |
-| [`allow`](src/throttle.rs#L69) | method | `ClientThrottle` | pub | Check whether a single message is allowed. |
-| [`available`](src/throttle.rs#L112) | method | `ClientThrottle` | pub | Current number of available tokens (approximate, for diagnostics). |
-| [`rate`](src/throttle.rs#L122) | method | `ClientThrottle` | pub | Configured refill rate in messages per second. |
-| [`new`](src/throttle.rs#L138) | method | `ThrottleConfig` | pub | Create a new throttle config. |
-| [`build`](src/throttle.rs#L143) | method | `ThrottleConfig` | pub | Build a [`ClientThrottle`] from this configuration. |
-| [`default`](src/throttle.rs#L149) | trait impl method | `Default for ThrottleConfig` | trait |  |
+| [`pack`](src/throttle.rs) | fn |  | private | Pack token count (×100) and timestamp offset into a single u64. |
+| [`unpack`](src/throttle.rs) | fn |  | private | Unpack the u64 into (tokens_x100, ts_offset_ms). |
+| [`new`](src/throttle.rs) | method | `ClientThrottle` | pub | Create a new throttle. |
+| [`allow`](src/throttle.rs) | method | `ClientThrottle` | pub | Check whether a single message is allowed. |
+| [`available`](src/throttle.rs) | method | `ClientThrottle` | pub | Current number of available tokens (approximate, for diagnostics). |
+| [`rate`](src/throttle.rs) | method | `ClientThrottle` | pub | Configured refill rate in messages per second. |
+| [`new`](src/throttle.rs) | method | `ThrottleConfig` | pub | Create a new throttle config. |
+| [`build`](src/throttle.rs) | method | `ThrottleConfig` | pub | Build a `ClientThrottle` from this configuration. |
+| [`default`](src/throttle.rs) | trait impl method | `Default for ThrottleConfig` | trait |  |
 
 </details>
 <!-- END GENERATED -->

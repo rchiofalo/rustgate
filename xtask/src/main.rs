@@ -48,11 +48,18 @@ fn run() -> Result<ExitCode> {
 
     let root_readme = ws.root.join("README.md");
     let text = read(&root_readme)?;
-    let new = render::splice(&text, &render::workspace_block(&ws)).with_context(|| {
-        format!("README.md has no generated block ({MD_BEGIN} ... {MD_END}) under ## Architecture")
-    })?;
-    render::validate(&new)
+    let block = render::workspace_block(&ws);
+    // Only the generated block is checked: hand-written diagrams elsewhere
+    // in the README are not this tool's to judge.
+    render::validate(&block)
         .map_err(|e| anyhow::anyhow!("README.md: generated diagram is malformed: {e}"))?;
+    let new = render::splice(&text, &block)
+        .map_err(|e| anyhow::anyhow!("README.md: {e}"))?
+        .with_context(|| {
+            format!(
+                "README.md has no generated block ({MD_BEGIN} ... {MD_END}) under ## Architecture"
+            )
+        })?;
     update(&ws, &root_readme, &text, &new, check, &mut stale)?;
 
     for c in ws.crates.values() {
@@ -70,6 +77,7 @@ fn run() -> Result<ExitCode> {
         })?;
         // A README without a block gets one appended, like every other.
         let new = render::splice(&text, &block)
+            .map_err(|e| anyhow::anyhow!("{}: {e}", ws.relative(&c.readme).display()))?
             .unwrap_or_else(|| format!("{}\n\n{block}\n", text.trim_end()));
         update(&ws, &c.readme, &text, &new, check, &mut stale)?;
     }
@@ -89,8 +97,12 @@ fn run() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// A README's text, with Windows line endings read as `\n` so a checkout
+/// with `core.autocrlf` does not look stale.
 fn read(path: &Path) -> Result<String> {
-    std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(text.replace("\r\n", "\n"))
 }
 
 fn update(

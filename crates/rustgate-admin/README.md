@@ -78,13 +78,14 @@ both the Prometheus gauge AND the K8s readiness probe.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_admin["rustgate-admin"]
   c_rustgate_2d_server["rustgate-server"] --> c_rustgate_2d_admin
   c_rustgate_2d_admin -.-> c_rustgate_2d_archive["rustgate-archive"]
@@ -114,12 +115,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-admin"]
@@ -167,7 +168,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-121 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+121 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -181,23 +182,23 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/acl_api.rs#L61) | trait impl method | `Debug for AclApiState` | trait |  |
-| [`internal_error_response`](src/acl_api.rs#L76) | fn |  | private |  |
-| [`json_ok`](src/acl_api.rs#L82) | fn |  | private |  |
-| [`json_error`](src/acl_api.rs#L91) | fn |  | private |  |
-| [`build_policy`](src/acl_api.rs#L104) | fn |  | private | Convert an in-memory [`GroupAclFile`] into a runtime [`rustgate_router::GroupAclPolicy`]. |
-| [`install_current`](src/acl_api.rs#L133) | fn |  | private | Atomically install the current in-memory file as the router policy. |
-| [`valid_group_id`](src/acl_api.rs#L200) | fn |  | private | Validate a group identifier against a strict allow list of characters. |
-| [`validate_bearer_token_length`](src/acl_api.rs#L234) | fn |  | pub | Validate that a bearer token's length is within acceptable bounds. |
-| [`auth_ok`](src/acl_api.rs#L250) | fn |  | private | Constant-time check of the supplied bearer token against the configured one. |
-| [`handle_request`](src/acl_api.rs#L266) | fn |  | pub | Handle an ACL API request. |
-| [`route`](src/acl_api.rs#L283) | fn |  | private |  |
-| [`persist_current`](src/acl_api.rs#L314) | fn |  | private | Atomically persist the in-memory ACL state to disk. |
-| [`persist_and_sync_hash`](src/acl_api.rs#L348) | fn |  | private | Persist the current in-memory ACL and, if a reloader is wired in, |
-| [`list_groups`](src/acl_api.rs#L364) | fn |  | private |  |
-| [`put_group`](src/acl_api.rs#L371) | fn |  | private |  |
-| [`delete_group`](src/acl_api.rs#L403) | fn |  | private |  |
-| [`reload`](src/acl_api.rs#L430) | fn |  | private |  |
+| [`fmt`](src/acl_api.rs) | trait impl method | `Debug for AclApiState` | trait |  |
+| [`internal_error_response`](src/acl_api.rs) | fn |  | private |  |
+| [`json_ok`](src/acl_api.rs) | fn |  | private |  |
+| [`json_error`](src/acl_api.rs) | fn |  | private |  |
+| [`build_policy`](src/acl_api.rs) | fn |  | private | Convert an in-memory `GroupAclFile` into a runtime `rustgate_router::GroupAclPolicy`. |
+| [`install_current`](src/acl_api.rs) | fn |  | private | Atomically install the current in-memory file as the router policy. |
+| [`valid_group_id`](src/acl_api.rs) | fn |  | private | Validate a group identifier against a strict allow list of characters. |
+| [`validate_bearer_token_length`](src/acl_api.rs) | fn |  | pub | Validate that a bearer token's length is within acceptable bounds. |
+| [`auth_ok`](src/acl_api.rs) | fn |  | private | Constant-time check of the supplied bearer token against the configured one. |
+| [`handle_request`](src/acl_api.rs) | fn |  | pub | Handle an ACL API request. |
+| [`route`](src/acl_api.rs) | fn |  | private |  |
+| [`persist_current`](src/acl_api.rs) | fn |  | private | Atomically persist the in-memory ACL state to disk. |
+| [`persist_and_sync_hash`](src/acl_api.rs) | fn |  | private | Persist the current in-memory ACL and, if a reloader is wired in, update its stored SHA-256 hash so the next background poll does not re-detect the same change. |
+| [`list_groups`](src/acl_api.rs) | fn |  | private |  |
+| [`put_group`](src/acl_api.rs) | fn |  | private |  |
+| [`delete_group`](src/acl_api.rs) | fn |  | private |  |
+| [`reload`](src/acl_api.rs) | fn |  | private |  |
 
 </details>
 
@@ -206,7 +207,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`validate_operator_policy`](src/acl_config.rs#L49) | method | `GroupAclFile` | pub | Reject policy files that key a group on a reserved-sentinel |
+| [`validate_operator_policy`](src/acl_config.rs) | method | `GroupAclFile` | pub | Reject policy files that key a group on a reserved-sentinel identifier (anything matching `__*__`). |
 
 </details>
 
@@ -215,11 +216,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/acl_reloader.rs#L44) | method | `AclReloader` | pub | Create a new ACL reloader for the given file and router. |
-| [`reload`](src/acl_reloader.rs#L63) | method | `AclReloader` | pub | Re-read the ACL file, parse it, and swap the router's policy if the |
-| [`spawn_watcher`](src/acl_reloader.rs#L171) | method | `AclReloader` | pub | Spawn a background task that polls the ACL file at the given interval |
-| [`set_hash`](src/acl_reloader.rs#L215) | method | `AclReloader` | pub | Overwrite the reloader's stored hash. |
-| [`compute_hash`](src/acl_reloader.rs#L222) | method | `AclReloader` | pub | SHA-256 digest of the file bytes. |
+| [`new`](src/acl_reloader.rs) | method | `AclReloader` | pub | Create a new ACL reloader for the given file and router. |
+| [`reload`](src/acl_reloader.rs) | method | `AclReloader` | pub | Re-read the ACL file, parse it, and swap the router's policy if the file content has changed. |
+| [`spawn_watcher`](src/acl_reloader.rs) | method | `AclReloader` | pub | Spawn a background task that polls the ACL file at the given interval and reloads when changes are detected. |
+| [`set_hash`](src/acl_reloader.rs) | method | `AclReloader` | pub | Overwrite the reloader's stored hash. |
+| [`compute_hash`](src/acl_reloader.rs) | method | `AclReloader` | pub | SHA-256 digest of the file bytes. |
 
 </details>
 
@@ -228,7 +229,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`handler`](src/correlation.rs#L31) | fn |  | pub | Build the hyper request handler closure for |
+| [`handler`](src/correlation.rs) | fn |  | pub | Build the hyper request handler closure for `GET /api/correlation/fused-entities`. |
 
 </details>
 
@@ -244,24 +245,24 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/management_api.rs#L245) | trait impl method | `Debug for Providers` | trait |  |
-| [`fmt`](src/management_api.rs#L281) | trait impl method | `Debug for ManagementApiState` | trait |  |
-| [`internal_error_response`](src/management_api.rs#L299) | fn |  | private |  |
-| [`json_ok`](src/management_api.rs#L305) | fn |  | private |  |
-| [`json_status`](src/management_api.rs#L314) | fn |  | private |  |
-| [`json_error`](src/management_api.rs#L323) | fn |  | private |  |
-| [`auth_ok`](src/management_api.rs#L336) | fn |  | private | Constant-time bearer-token check. Same shape as |
-| [`handles_path`](src/management_api.rs#L370) | fn |  | pub | Returns `true` when `path` is a route this handler owns. |
-| [`handle_request`](src/management_api.rs#L387) | async fn |  | pub | Top-level dispatch entrypoint. Returns `None` when `path` falls |
-| [`route`](src/management_api.rs#L402) | async fn |  | private |  |
-| [`config_handler`](src/management_api.rs#L446) | fn |  | private |  |
-| [`config_reload_handler`](src/management_api.rs#L462) | fn |  | private | `POST /api/config/reload` — fire the shared reload `Notify`. The |
-| [`clients_handler`](src/management_api.rs#L474) | async fn |  | private |  |
-| [`client_detail_handler`](src/management_api.rs#L485) | async fn |  | private |  |
-| [`metrics_summary_handler`](src/management_api.rs#L498) | async fn |  | private |  |
-| [`store_forward_handler`](src/management_api.rs#L509) | fn |  | private |  |
-| [`audit_verify_handler`](src/management_api.rs#L524) | fn |  | private |  |
-| [`version_handler`](src/management_api.rs#L555) | fn |  | private |  |
+| [`fmt`](src/management_api.rs) | trait impl method | `Debug for Providers` | trait |  |
+| [`fmt`](src/management_api.rs) | trait impl method | `Debug for ManagementApiState` | trait |  |
+| [`internal_error_response`](src/management_api.rs) | fn |  | private |  |
+| [`json_ok`](src/management_api.rs) | fn |  | private |  |
+| [`json_status`](src/management_api.rs) | fn |  | private |  |
+| [`json_error`](src/management_api.rs) | fn |  | private |  |
+| [`auth_ok`](src/management_api.rs) | fn |  | private | Constant-time bearer-token check. |
+| [`handles_path`](src/management_api.rs) | fn |  | pub | Returns `true` when `path` is a route this handler owns. |
+| [`handle_request`](src/management_api.rs) | async fn |  | pub | Top-level dispatch entrypoint. |
+| [`route`](src/management_api.rs) | async fn |  | private |  |
+| [`config_handler`](src/management_api.rs) | fn |  | private |  |
+| [`config_reload_handler`](src/management_api.rs) | fn |  | private | `POST /api/config/reload` — fire the shared reload `Notify`. |
+| [`clients_handler`](src/management_api.rs) | async fn |  | private |  |
+| [`client_detail_handler`](src/management_api.rs) | async fn |  | private |  |
+| [`metrics_summary_handler`](src/management_api.rs) | async fn |  | private |  |
+| [`store_forward_handler`](src/management_api.rs) | fn |  | private |  |
+| [`audit_verify_handler`](src/management_api.rs) | fn |  | private |  |
+| [`version_handler`](src/management_api.rs) | fn |  | private |  |
 
 </details>
 
@@ -270,29 +271,29 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/marti_compat.rs#L120) | trait impl method | `Debug for MartiCompatState` | trait |  |
-| [`empty`](src/marti_compat.rs#L136) | method | `MartiCompatState` | pub | Construct a fully-empty state. Operators populate fields via the |
-| [`default`](src/marti_compat.rs#L149) | trait impl method | `Default for MartiCompatState` | trait |  |
-| [`internal_error_response`](src/marti_compat.rs#L179) | fn |  | private |  |
-| [`json_response`](src/marti_compat.rs#L185) | fn |  | private |  |
-| [`json_error`](src/marti_compat.rs#L193) | fn |  | private |  |
-| [`unavailable`](src/marti_compat.rs#L198) | fn |  | private |  |
-| [`bearer_ok`](src/marti_compat.rs#L205) | fn |  | private | Constant-time bearer-token comparison. Mirrors |
-| [`handle_request`](src/marti_compat.rs#L220) | async fn |  | pub | Top-level dispatcher entrypoint registered against `/Marti/`. |
-| [`route`](src/marti_compat.rs#L235) | async fn |  | private |  |
-| [`deny_unless_authorized`](src/marti_compat.rs#L320) | fn |  | private | Authorization gate for the bearer-token-protected Marti routes. |
-| [`handle_tls_config`](src/marti_compat.rs#L343) | fn |  | private | `GET /Marti/api/tls/config` |
-| [`advertised_tls`](src/marti_compat.rs#L381) | fn |  | private | The cipher suites (IANA names) and TLS versions this process can |
-| [`handle_sign_client`](src/marti_compat.rs#L425) | fn |  | private | `POST /Marti/api/tls/signClient[/]` |
-| [`handle_missions`](src/marti_compat.rs#L491) | async fn |  | private | `GET /Marti/api/missions` |
-| [`handle_contacts`](src/marti_compat.rs#L529) | async fn |  | private | `GET /Marti/api/contacts/all` |
-| [`handle_video`](src/marti_compat.rs#L565) | fn |  | private | `GET /Marti/api/video` |
-| [`infer_protocol`](src/marti_compat.rs#L608) | fn |  | private | Best-effort scheme classifier for the `protocol` field on the video |
-| [`map_missions_error`](src/marti_compat.rs#L623) | fn |  | private | Map a [`MissionsError`] onto the Marti sync HTTP status + message. |
-| [`query_param`](src/marti_compat.rs#L643) | fn |  | private | Return the value of `key` from a `&`-joined query string, if present. |
-| [`handle_sync_search`](src/marti_compat.rs#L656) | async fn |  | private | `GET /Marti/sync/search` |
-| [`handle_sync_content`](src/marti_compat.rs#L698) | async fn |  | private | `GET /Marti/sync/content?hash={h}` |
-| [`handle_sync_upload`](src/marti_compat.rs#L735) | async fn |  | private | `POST /Marti/sync/{missionupload,upload}` |
+| [`fmt`](src/marti_compat.rs) | trait impl method | `Debug for MartiCompatState` | trait |  |
+| [`empty`](src/marti_compat.rs) | method | `MartiCompatState` | pub | Construct a fully-empty state. |
+| [`default`](src/marti_compat.rs) | trait impl method | `Default for MartiCompatState` | trait |  |
+| [`internal_error_response`](src/marti_compat.rs) | fn |  | private |  |
+| [`json_response`](src/marti_compat.rs) | fn |  | private |  |
+| [`json_error`](src/marti_compat.rs) | fn |  | private |  |
+| [`unavailable`](src/marti_compat.rs) | fn |  | private |  |
+| [`bearer_ok`](src/marti_compat.rs) | fn |  | private | Constant-time bearer-token comparison. |
+| [`handle_request`](src/marti_compat.rs) | async fn |  | pub | Top-level dispatcher entrypoint registered against `/Marti/`. |
+| [`route`](src/marti_compat.rs) | async fn |  | private |  |
+| [`deny_unless_authorized`](src/marti_compat.rs) | fn |  | private | Authorization gate for the bearer-token-protected Marti routes. |
+| [`handle_tls_config`](src/marti_compat.rs) | fn |  | private | `GET /Marti/api/tls/config` Returns the CA cert + accepted ciphers + protocol versions so a TAK client can build its truststore during preflight. |
+| [`advertised_tls`](src/marti_compat.rs) | fn |  | private | The cipher suites (IANA names) and TLS versions this process can negotiate: those of the process-default rustls provider, which the crypto policy installs at startup (#1834). |
+| [`handle_sign_client`](src/marti_compat.rs) | fn |  | private | `POST /Marti/api/tls/signClient/` ATAK posts a CSR (PEM) and expects a PKCS#12 (`.p12`) blob in response with the signed cert + chain. |
+| [`handle_missions`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/api/missions` Returns the lightweight package store inventory in the Marti envelope shape. |
+| [`handle_contacts`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/api/contacts/all` Returns connected clients in the ATAK-expected shape. |
+| [`handle_video`](src/marti_compat.rs) | fn |  | private | `GET /Marti/api/video` Returns the video stream catalog in the Marti `Feed` envelope. |
+| [`infer_protocol`](src/marti_compat.rs) | fn |  | private | Best-effort scheme classifier for the `protocol` field on the video envelope. |
+| [`map_missions_error`](src/marti_compat.rs) | fn |  | private | Map a `MissionsError` onto the Marti sync HTTP status + message. |
+| [`query_param`](src/marti_compat.rs) | fn |  | private | Return the value of `key` from a `&`-joined query string, if present. |
+| [`handle_sync_search`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/sync/search` Re-emits the `PackageStore` inventory in the Marti sync `results` envelope. |
+| [`handle_sync_content`](src/marti_compat.rs) | async fn |  | private | `GET /Marti/sync/content?hash={h}` Streams the raw ZIP body for a content-addressed package with `Content-Type: application/zip`. |
+| [`handle_sync_upload`](src/marti_compat.rs) | async fn |  | private | `POST /Marti/sync/{missionupload,upload}` Accepts either a `multipart/form-data` form (the canonical TAK client shape — the ZIP rides in a field named `assetfile`, falling back to `file`) or a raw `application/zip` body, and forwards it to `PackageStore::upload`. |
 
 </details>
 
@@ -301,20 +302,20 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/missions_api.rs#L74) | trait impl method | `Debug for MissionsApiState` | trait |  |
-| [`internal_error_response`](src/missions_api.rs#L89) | fn |  | private |  |
-| [`json_ok`](src/missions_api.rs#L95) | fn |  | private |  |
-| [`json_error`](src/missions_api.rs#L104) | fn |  | private |  |
-| [`auth_ok`](src/missions_api.rs#L113) | fn |  | private |  |
-| [`map_error`](src/missions_api.rs#L126) | fn |  | private | Map a [`MissionsError`] to an HTTP status code and a client-safe |
-| [`handle_request`](src/missions_api.rs#L172) | async fn |  | pub | Top-level dispatch entrypoint registered with the admin server's |
-| [`route`](src/missions_api.rs#L197) | async fn |  | private |  |
-| [`list_packages`](src/missions_api.rs#L213) | async fn |  | private |  |
-| [`upload_package`](src/missions_api.rs#L224) | async fn |  | private |  |
-| [`download_package`](src/missions_api.rs#L288) | async fn |  | private |  |
-| [`delete_package`](src/missions_api.rs#L307) | async fn |  | private |  |
-| [`locate_manifest_window`](src/missions_api.rs#L338) | fn |  | private | Best-effort search for a manifest XML window inside a ZIP body. |
-| [`find_subslice`](src/missions_api.rs#L351) | fn |  | private | Linear search for `needle` inside `haystack`. The byte volumes |
+| [`fmt`](src/missions_api.rs) | trait impl method | `Debug for MissionsApiState` | trait |  |
+| [`internal_error_response`](src/missions_api.rs) | fn |  | private |  |
+| [`json_ok`](src/missions_api.rs) | fn |  | private |  |
+| [`json_error`](src/missions_api.rs) | fn |  | private |  |
+| [`auth_ok`](src/missions_api.rs) | fn |  | private |  |
+| [`map_error`](src/missions_api.rs) | fn |  | private | Map a `MissionsError` to an HTTP status code and a client-safe error string. |
+| [`handle_request`](src/missions_api.rs) | async fn |  | pub | Top-level dispatch entrypoint registered with the admin server's `/api/packages/` routing slot. |
+| [`route`](src/missions_api.rs) | async fn |  | private |  |
+| [`list_packages`](src/missions_api.rs) | async fn |  | private |  |
+| [`upload_package`](src/missions_api.rs) | async fn |  | private |  |
+| [`download_package`](src/missions_api.rs) | async fn |  | private |  |
+| [`delete_package`](src/missions_api.rs) | async fn |  | private |  |
+| [`locate_manifest_window`](src/missions_api.rs) | fn |  | private | Best-effort search for a manifest XML window inside a ZIP body. |
+| [`find_subslice`](src/missions_api.rs) | fn |  | private | Linear search for `needle` inside `haystack`. |
 
 </details>
 
@@ -323,41 +324,41 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`init`](src/server.rs#L154) | fn |  | pub | Register the admin-owned Prometheus metrics with the default registry. |
-| [`register_metrics`](src/server.rs#L161) | fn |  | pub | Register admin metrics with the given Prometheus registry. Useful for |
-| [`cert_expiry_seconds`](src/server.rs#L178) | fn |  | pub | Returns the server-cert expiry gauge. Updated as a side effect of |
-| [`internal_error_response`](src/server.rs#L188) | fn |  | private | Fallback response when `Response::builder()` unexpectedly fails. |
-| [`new`](src/server.rs#L219) | method | `HealthState` | pub | Create a new `HealthState`. All flags start as `false`; callers |
-| [`set_live`](src/server.rs#L228) | method | `HealthState` | pub | Mark the process as live. Idempotent. |
-| [`set_ready`](src/server.rs#L233) | method | `HealthState` | pub | Mark the instance as ready (or not) to serve traffic. |
-| [`set_started`](src/server.rs#L246) | method | `HealthState` | pub | Mark initial startup as complete. One-shot — typically called once |
-| [`mark_started`](src/server.rs#L256) | method | `HealthState` | pub | One-shot transition of the `started` flag from `false` to `true`. |
-| [`is_live`](src/server.rs#L268) | method | `HealthState` | pub | Returns `true` once the process loop is reachable. |
-| [`is_ready`](src/server.rs#L273) | method | `HealthState` | pub | Returns `true` when the instance can serve traffic. |
-| [`is_started`](src/server.rs#L278) | method | `HealthState` | pub | Returns `true` once initial warmup has completed. |
-| [`default`](src/server.rs#L284) | trait impl method | `Default for HealthState` | trait |  |
-| [`ok`](src/server.rs#L312) | method | `DependencyCheck` | private |  |
-| [`degraded`](src/server.rs#L319) | method | `DependencyCheck` | private |  |
-| [`unhealthy`](src/server.rs#L326) | method | `DependencyCheck` | private |  |
-| [`fmt`](src/server.rs#L378) | trait impl method | `Debug for ReadinessState` | trait |  |
-| [`new`](src/server.rs#L388) | method | `ReadinessState` | pub | Create a new empty readiness state with no dependencies registered. |
-| [`set_nats_publisher`](src/server.rs#L403) | method | `ReadinessState` | pub | Register a NATS publisher for readiness checking. (`cfg(feature = "nats")`) |
-| [`set_federation_manager`](src/server.rs#L411) | method | `ReadinessState` | pub | Register a federation manager for readiness checking. (`cfg(feature = "federation")`) |
-| [`set_http_publisher`](src/server.rs#L422) | method | `ReadinessState` | pub | Register an HTTP publisher for readiness checking. (`cfg(feature = "http")`) |
-| [`check`](src/server.rs#L434) | method | `ReadinessState` | pub | Run all registered dependency checks and return a structured report. |
-| [`default`](src/server.rs#L472) | trait impl method | `Default for ReadinessState` | trait |  |
-| [`check_tls_cert`](src/server.rs#L479) | fn |  | pub(crate) | Check TLS certificate validity by parsing the end-entity cert and |
-| [`check_nats`](src/server.rs#L520) | fn |  | private | Check NATS connection state via `NatsPublisher` helper methods, (`cfg(feature = "nats")`) |
-| [`check_federation`](src/server.rs#L532) | fn |  | private | Check federation peer connectivity. (`cfg(feature = "federation")`) |
-| [`check_http`](src/server.rs#L563) | fn |  | private | Check HTTP egress circuit breaker health. (`cfg(feature = "http")`) |
-| [`aggregate_status`](src/server.rs#L572) | fn |  | private | Aggregate individual check statuses into the worst-case overall status. |
-| [`probe_response`](src/server.rs#L584) | fn |  | private |  |
-| [`metrics_auth_ok`](src/server.rs#L606) | fn |  | private | Constant-time check of a supplied bearer token against the expected value. |
-| [`federation_api_authorized`](src/server.rs#L641) | fn |  | private | Whether a request to the **state-mutating** federation REST API is authorized. (`cfg(feature = "federation")`) |
-| [`readiness_response`](src/server.rs#L657) | fn |  | private | Build a structured JSON readiness response that includes dependency |
-| [`handle_request`](src/server.rs#L681) | fn |  | private |  |
-| [`authz_health_response`](src/server.rs#L778) | fn |  | private | Build a JSON response for the `/health/authz` endpoint. |
-| [`serve`](src/server.rs#L851) | async fn |  | pub | Serve Prometheus metrics and health endpoints at the given address. |
+| [`init`](src/server.rs) | fn |  | pub | Register the admin-owned Prometheus metrics with the default registry. |
+| [`register_metrics`](src/server.rs) | fn |  | pub | Register admin metrics with the given Prometheus registry. |
+| [`cert_expiry_seconds`](src/server.rs) | fn |  | pub | Returns the server-cert expiry gauge. |
+| [`internal_error_response`](src/server.rs) | fn |  | private | Fallback response when `Response::builder()` unexpectedly fails. |
+| [`new`](src/server.rs) | method | `HealthState` | pub | Create a new `HealthState`. |
+| [`set_live`](src/server.rs) | method | `HealthState` | pub | Mark the process as live. |
+| [`set_ready`](src/server.rs) | method | `HealthState` | pub | Mark the instance as ready (or not) to serve traffic. |
+| [`set_started`](src/server.rs) | method | `HealthState` | pub | Mark initial startup as complete. |
+| [`mark_started`](src/server.rs) | method | `HealthState` | pub | One-shot transition of the `started` flag from `false` to `true`. |
+| [`is_live`](src/server.rs) | method | `HealthState` | pub | Returns `true` once the process loop is reachable. |
+| [`is_ready`](src/server.rs) | method | `HealthState` | pub | Returns `true` when the instance can serve traffic. |
+| [`is_started`](src/server.rs) | method | `HealthState` | pub | Returns `true` once initial warmup has completed. |
+| [`default`](src/server.rs) | trait impl method | `Default for HealthState` | trait |  |
+| [`ok`](src/server.rs) | method | `DependencyCheck` | private |  |
+| [`degraded`](src/server.rs) | method | `DependencyCheck` | private |  |
+| [`unhealthy`](src/server.rs) | method | `DependencyCheck` | private |  |
+| [`fmt`](src/server.rs) | trait impl method | `Debug for ReadinessState` | trait |  |
+| [`new`](src/server.rs) | method | `ReadinessState` | pub | Create a new empty readiness state with no dependencies registered. |
+| [`set_nats_publisher`](src/server.rs) | method | `ReadinessState` | pub | Register a NATS publisher for readiness checking. (`cfg(feature = "nats")`) |
+| [`set_federation_manager`](src/server.rs) | method | `ReadinessState` | pub | Register a federation manager for readiness checking. (`cfg(feature = "federation")`) |
+| [`set_http_publisher`](src/server.rs) | method | `ReadinessState` | pub | Register an HTTP publisher for readiness checking. (`cfg(feature = "http")`) |
+| [`check`](src/server.rs) | method | `ReadinessState` | pub | Run all registered dependency checks and return a structured report. |
+| [`default`](src/server.rs) | trait impl method | `Default for ReadinessState` | trait |  |
+| [`check_tls_cert`](src/server.rs) | fn |  | pub(crate) | Check TLS certificate validity by parsing the end-entity cert and comparing its `notBefore`/`notAfter` fields against the current time. |
+| [`check_nats`](src/server.rs) | fn |  | private | Check NATS connection state via `NatsPublisher` helper methods, avoiding a direct dependency on `async-nats` in this crate. (`cfg(feature = "nats")`) |
+| [`check_federation`](src/server.rs) | fn |  | private | Check federation peer connectivity. (`cfg(feature = "federation")`) |
+| [`check_http`](src/server.rs) | fn |  | private | Check HTTP egress circuit breaker health. (`cfg(feature = "http")`) |
+| [`aggregate_status`](src/server.rs) | fn |  | private | Aggregate individual check statuses into the worst-case overall status. |
+| [`probe_response`](src/server.rs) | fn |  | private |  |
+| [`metrics_auth_ok`](src/server.rs) | fn |  | private | Constant-time check of a supplied bearer token against the expected value. |
+| [`federation_api_authorized`](src/server.rs) | fn |  | private | Whether a request to the **state-mutating** federation REST API is authorized. (`cfg(feature = "federation")`) |
+| [`readiness_response`](src/server.rs) | fn |  | private | Build a structured JSON readiness response that includes dependency check results alongside the base `ready` flag from `HealthState`. |
+| [`handle_request`](src/server.rs) | fn |  | private |  |
+| [`authz_health_response`](src/server.rs) | fn |  | private | Build a JSON response for the `/health/authz` endpoint. |
+| [`serve`](src/server.rs) | async fn |  | pub | Serve Prometheus metrics and health endpoints at the given address. |
 
 </details>
 
@@ -366,13 +367,13 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/video.rs#L88) | method | `VideoStreamCatalog` | pub | Construct an empty catalog. |
-| [`observe`](src/video.rs#L98) | method | `VideoStreamCatalog` | pub | Inspect a routed message and, when it looks like a CoT `b-i-v` |
-| [`snapshot`](src/video.rs#L130) | method | `VideoStreamCatalog` | pub | Snapshot the live (non-expired) entries. |
-| [`parse_video_detail`](src/video.rs#L149) | fn |  | private | Parse the CoT `<detail>` payload to fill a [`VideoEntry`]. |
-| [`parse_attr_f64`](src/video.rs#L229) | fn |  | private |  |
-| [`handler`](src/video.rs#L239) | fn |  | pub | Build a hyper response handler closure for `GET /api/video/streams`. |
-| [`router_callback`](src/video.rs#L270) | fn |  | pub | Convenience: construct the `OnRouted` callback that funnels routed |
+| [`new`](src/video.rs) | method | `VideoStreamCatalog` | pub | Construct an empty catalog. |
+| [`observe`](src/video.rs) | method | `VideoStreamCatalog` | pub | Inspect a routed message and, when it looks like a CoT `b-i-v` video event, extract the catalog metadata and store it under the event UID. |
+| [`snapshot`](src/video.rs) | method | `VideoStreamCatalog` | pub | Snapshot the live (non-expired) entries. |
+| [`parse_video_detail`](src/video.rs) | fn |  | private | Parse the CoT `<detail>` payload to fill a `VideoEntry`. |
+| [`parse_attr_f64`](src/video.rs) | fn |  | private |  |
+| [`handler`](src/video.rs) | fn |  | pub | Build a hyper response handler closure for `GET /api/video/streams`. |
+| [`router_callback`](src/video.rs) | fn |  | pub | Convenience: construct the `OnRouted` callback that funnels routed messages into the supplied catalog. |
 
 </details>
 <!-- END GENERATED -->

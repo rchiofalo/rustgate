@@ -133,9 +133,13 @@ COPY crates/rustgate-ogc-sensorthings/Cargo.toml crates/rustgate-ogc-sensorthing
 COPY crates/rustgate-websocket/Cargo.toml   crates/rustgate-websocket/Cargo.toml
 COPY crates/rustgate-inference/Cargo.toml   crates/rustgate-inference/Cargo.toml
 COPY crates/rustgate-nffi/Cargo.toml        crates/rustgate-nffi/Cargo.toml
+# The repository-task crate is a workspace member too; without its manifest
+# `cargo` cannot load the workspace.
+COPY xtask/Cargo.toml                       xtask/Cargo.toml
 
 # Create stub sources to satisfy the build for the dep-graph cache.
-RUN mkdir -p crates/rustgate-server/src && echo "fn main() {}" > crates/rustgate-server/src/main.rs
+RUN mkdir -p crates/rustgate-server/src && echo "fn main() {}" > crates/rustgate-server/src/main.rs \
+    && mkdir -p xtask/src && echo "fn main() {}" > xtask/src/main.rs
 RUN for d in crates/*/; do \
         if [ ! -f "$d/src/lib.rs" ] && [ ! -f "$d/src/main.rs" ]; then \
             mkdir -p "$d/src" && echo "" > "$d/src/lib.rs"; \
@@ -150,7 +154,7 @@ RUN cargo build --release --features "${FEATURES}" 2>/dev/null || true
 
 # Now copy real source and build for real.
 COPY . .
-RUN find crates -name "*.rs" -exec touch {} +
+RUN find crates xtask -name "*.rs" -exec touch {} +
 RUN cargo build --release --features "${FEATURES}"
 
 # ── Runtime stage ────────────────────────────────────────────────────────

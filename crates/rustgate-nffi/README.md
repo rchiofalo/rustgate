@@ -119,13 +119,14 @@ and `NOTICE`.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_nffi["rustgate-nffi"]
   c_rustgate_2d_server["rustgate-server"] --> c_rustgate_2d_nffi
   c_rustgate_2d_nffi --> c_rustgate_2d_core["rustgate-core"]
@@ -145,12 +146,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-nffi"]
@@ -173,7 +174,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-21 functions in 4 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+21 functions in 4 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -187,25 +188,25 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/codec.rs#L198) | const method | `NffiCodec` | pub | Construct a fresh codec instance. Equivalent to |
-| [`to_entity`](src/codec.rs#L206) | trait impl method | `EntityCodec for NffiCodec` | trait |  |
-| [`from_entity`](src/codec.rs#L212) | trait impl method | `EntityCodec for NffiCodec` | trait |  |
-| [`decode_document`](src/codec.rs#L229) | fn |  | pub | Decode an NFFI XML payload into a typed [`NffiDocument`]. |
-| [`encode_document`](src/codec.rs#L452) | fn |  | pub | Encode an [`NffiDocument`] into the canonical NFFI XML wire form. |
-| [`write_track`](src/codec.rs#L478) | fn |  | private |  |
-| [`read_wgs84`](src/codec.rs#L623) | fn |  | private |  |
-| [`read_kinematics`](src/codec.rs#L658) | fn |  | private |  |
-| [`parse_f64`](src/codec.rs#L698) | fn |  | private |  |
-| [`check_range`](src/codec.rs#L709) | fn |  | private |  |
-| [`format_f64`](src/codec.rs#L722) | fn |  | private | Render an `f64` with the `{}` formatter. Whole-number floats |
-| [`parse_iso8601`](src/codec.rs#L733) | fn |  | private | Best-effort ISO-8601 → `SystemTime`. Returns `None` for any |
-| [`format_iso8601`](src/codec.rs#L783) | fn |  | private | Render a `SystemTime` as an RFC-3339 / ISO-8601 string in UTC. |
-| [`epoch_to_ymdhms`](src/codec.rs#L797) | fn |  | private | Convert epoch seconds into broken-down (year, month, day, |
-| [`is_leap`](src/codec.rs#L833) | fn |  | private |  |
-| [`track_to_entity`](src/codec.rs#L849) | fn |  | private | Translate an [`NffiTrack`] into the canonical `Entity` shape. |
-| [`entity_to_document`](src/codec.rs#L951) | fn |  | private | Translate an `Entity` back into an [`NffiDocument`] carrying |
-| [`attr_str`](src/codec.rs#L1042) | fn |  | private |  |
-| [`attr_float`](src/codec.rs#L1050) | fn |  | private |  |
+| [`new`](src/codec.rs) | const method | `NffiCodec` | pub | Construct a fresh codec instance. |
+| [`to_entity`](src/codec.rs) | trait impl method | `EntityCodec for NffiCodec` | trait |  |
+| [`from_entity`](src/codec.rs) | trait impl method | `EntityCodec for NffiCodec` | trait |  |
+| [`decode_document`](src/codec.rs) | fn |  | pub | Decode an NFFI XML payload into a typed `NffiDocument`. |
+| [`encode_document`](src/codec.rs) | fn |  | pub | Encode an `NffiDocument` into the canonical NFFI XML wire form. |
+| [`write_track`](src/codec.rs) | fn |  | private |  |
+| [`read_wgs84`](src/codec.rs) | fn |  | private |  |
+| [`read_kinematics`](src/codec.rs) | fn |  | private |  |
+| [`parse_f64`](src/codec.rs) | fn |  | private |  |
+| [`check_range`](src/codec.rs) | fn |  | private |  |
+| [`format_f64`](src/codec.rs) | fn |  | private | Render an `f64` with the `{}` formatter. |
+| [`parse_iso8601`](src/codec.rs) | fn |  | private | Best-effort ISO-8601 → `SystemTime`. |
+| [`format_iso8601`](src/codec.rs) | fn |  | private | Render a `SystemTime` as an RFC-3339 / ISO-8601 string in UTC. |
+| [`epoch_to_ymdhms`](src/codec.rs) | fn |  | private | Convert epoch seconds into broken-down (year, month, day, hour, min, sec) tuple. |
+| [`is_leap`](src/codec.rs) | fn |  | private |  |
+| [`track_to_entity`](src/codec.rs) | fn |  | private | Translate an `NffiTrack` into the canonical `Entity` shape. |
+| [`entity_to_document`](src/codec.rs) | fn |  | private | Translate an `Entity` back into an `NffiDocument` carrying a single track. |
+| [`attr_str`](src/codec.rs) | fn |  | private |  |
+| [`attr_float`](src/codec.rs) | fn |  | private |  |
 
 </details>
 
@@ -221,8 +222,8 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`parse`](src/sidc.rs#L188) | method | `AppSixA` | pub | Parse the four-position APP-6A header from a 15-character |
-| [`entity_kind`](src/sidc.rs#L248) | method | `AppSixA` | pub | Map the battle-dimension byte to a canonical |
+| [`parse`](src/sidc.rs) | method | `AppSixA` | pub | Parse the four-position APP-6A header from a 15-character SIDC string. |
+| [`entity_kind`](src/sidc.rs) | method | `AppSixA` | pub | Map the battle-dimension byte to a canonical `rustgate_core::entity::EntityKind`. |
 
 </details>
 <!-- END GENERATED -->

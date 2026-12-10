@@ -94,13 +94,14 @@ feature.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_metrics["rustgate-metrics"]
   c_rustgate_2d_authz["rustgate-authz"] -.-> c_rustgate_2d_metrics
   c_rustgate_2d_cot["rustgate-cot"] -.-> c_rustgate_2d_metrics
@@ -128,12 +129,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-metrics"]
@@ -147,21 +148,21 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-13 functions in 2 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+13 functions in 2 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 8 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fallback_counter`](src/lib.rs#L63) | fn |  | pub | Build an unregistered [`IntCounter`] for use as an `OnceLock` |
-| [`fallback_gauge`](src/lib.rs#L70) | fn |  | pub | Build an unregistered [`IntGauge`] for use as an `OnceLock` |
-| [`fallback_counter_vec`](src/lib.rs#L77) | fn |  | pub | Build an unregistered [`IntCounterVec`] for use as an `OnceLock` |
-| [`fallback_gauge_vec`](src/lib.rs#L85) | fn |  | pub | Build an unregistered [`IntGaugeVec`] for use as an `OnceLock` |
-| [`fallback_histogram`](src/lib.rs#L92) | fn |  | pub | Build an unregistered [`Histogram`] (default buckets) for use as an |
-| [`fallback_histogram_vec`](src/lib.rs#L99) | fn |  | pub | Build an unregistered [`HistogramVec`] (default buckets) for use as |
-| [`standard_duration_buckets`](src/lib.rs#L112) | fn |  | pub | Standard duration buckets for HTTP-shaped latency: 1ms, 5ms, 10ms, |
-| [`standard_byte_size_buckets`](src/lib.rs#L125) | fn |  | pub | Standard byte-size buckets: 64B, 256B, 1KiB, 4KiB, 16KiB, 64KiB, |
+| [`fallback_counter`](src/lib.rs) | fn |  | pub | Build an unregistered `IntCounter` for use as an `OnceLock` fallback when `init()` has not been called. |
+| [`fallback_gauge`](src/lib.rs) | fn |  | pub | Build an unregistered `IntGauge` for use as an `OnceLock` fallback when `init()` has not been called. |
+| [`fallback_counter_vec`](src/lib.rs) | fn |  | pub | Build an unregistered `IntCounterVec` for use as an `OnceLock` fallback when `init()` has not been called. |
+| [`fallback_gauge_vec`](src/lib.rs) | fn |  | pub | Build an unregistered `IntGaugeVec` for use as an `OnceLock` fallback when `init()` has not been called. |
+| [`fallback_histogram`](src/lib.rs) | fn |  | pub | Build an unregistered `Histogram` (default buckets) for use as an `OnceLock` fallback when `init()` has not been called. |
+| [`fallback_histogram_vec`](src/lib.rs) | fn |  | pub | Build an unregistered `HistogramVec` (default buckets) for use as an `OnceLock` fallback when `init()` has not been called. |
+| [`standard_duration_buckets`](src/lib.rs) | fn |  | pub | Standard duration buckets for HTTP-shaped latency: 1ms, 5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s. |
+| [`standard_byte_size_buckets`](src/lib.rs) | fn |  | pub | Standard byte-size buckets: 64B, 256B, 1KiB, 4KiB, 16KiB, 64KiB, 256KiB, 1MiB, 4MiB, 16MiB. |
 
 </details>
 
@@ -170,11 +171,11 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`register`](src/registry.rs#L58) | method | `MetricsRegistry` | pub | Append a domain crate's `init()` to the registration sequence. |
-| [`init_all`](src/registry.rs#L73) | method | `MetricsRegistry` | pub | Run every registered initialiser in insertion order, stopping |
-| [`len`](src/registry.rs#L83) | method | `MetricsRegistry` | pub | Number of initialisers currently registered. Used by tests to |
-| [`is_empty`](src/registry.rs#L89) | method | `MetricsRegistry` | pub | Returns `true` when no initialisers have been registered. |
-| [`fmt`](src/registry.rs#L95) | trait impl method | `Debug for MetricsRegistry` | trait |  |
+| [`register`](src/registry.rs) | method | `MetricsRegistry` | pub | Append a domain crate's `init()` to the registration sequence. |
+| [`init_all`](src/registry.rs) | method | `MetricsRegistry` | pub | Run every registered initialiser in insertion order, stopping at the first error. |
+| [`len`](src/registry.rs) | method | `MetricsRegistry` | pub | Number of initialisers currently registered. |
+| [`is_empty`](src/registry.rs) | method | `MetricsRegistry` | pub | Returns `true` when no initialisers have been registered. |
+| [`fmt`](src/registry.rs) | trait impl method | `Debug for MetricsRegistry` | trait |  |
 
 </details>
 <!-- END GENERATED -->

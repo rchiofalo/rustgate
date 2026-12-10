@@ -7,17 +7,39 @@
 #
 # Opt in once per clone:   git config core.hooksPath scripts/git-hooks
 #
-# If any block is stale, it runs `cargo xtask sync` and stops the commit so
-# the updated READMEs can be reviewed and added. It never stages files.
+# It checks the working tree, so unstaged edits count too. If a block is
+# stale, it runs `cargo xtask sync` and stops the commit so the updated
+# READMEs can be reviewed and added. It never stages files. If the check
+# cannot run at all, it says why and lets the commit through: CI runs the
+# same check.
 
-set -euo pipefail
+set -uo pipefail
 
-if cargo xtask check >/dev/null 2>&1; then
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "pre-commit: cargo not found; skipping the generated README check (CI runs it)." >&2
     exit 0
 fi
 
-cargo xtask sync >/dev/null
-echo "pre-commit: the generated README blocks were out of date; cargo xtask sync updated them:" >&2
-git status --short -- '*README.md' >&2
-echo "Review them, git add them, and commit again." >&2
-exit 1
+output=$(cargo xtask check 2>&1)
+status=$?
+case $status in
+    0)
+        exit 0
+        ;;
+    1)
+        # Stale: regenerate and stop the commit.
+        if ! cargo xtask sync >/dev/null; then
+            echo "pre-commit: cargo xtask sync failed." >&2
+            exit 1
+        fi
+        echo "pre-commit: the generated README blocks were out of date; cargo xtask sync updated them:" >&2
+        git status --short -- '*README.md' >&2
+        echo "Review them, git add them, and commit again." >&2
+        exit 1
+        ;;
+    *)
+        echo "pre-commit: cargo xtask check could not run (exit $status); not blocking the commit:" >&2
+        printf '%s\n' "$output" | tail -n 5 >&2
+        exit 0
+        ;;
+esac

@@ -60,13 +60,14 @@ expiry) and 3.1.1 are accepted via protocol-level negotiation in CONNECT.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_mqtt["rustgate-mqtt"]
   c_rustgate_2d_server["rustgate-server"] -.-> c_rustgate_2d_mqtt
   c_rustgate_2d_mqtt --> c_rustgate_2d_core["rustgate-core"]
@@ -90,12 +91,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-mqtt"]
@@ -151,7 +152,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-105 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+105 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -165,9 +166,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/config.rs#L194) | trait impl method | `Debug for MqttSessionHooks` | trait |  |
-| [`fmt`](src/config.rs#L246) | trait impl method | `Debug for MqttForwardingHooks` | trait |  |
-| [`fmt`](src/config.rs#L477) | trait impl method | `Debug for MqttServerConfig` | trait |  |
+| [`fmt`](src/config.rs) | trait impl method | `Debug for MqttSessionHooks` | trait |  |
+| [`fmt`](src/config.rs) | trait impl method | `Debug for MqttForwardingHooks` | trait |  |
+| [`fmt`](src/config.rs) | trait impl method | `Debug for MqttServerConfig` | trait |  |
 
 </details>
 
@@ -183,11 +184,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/listener.rs#L68) | trait impl method | `Debug for MqttListener` | trait |  |
-| [`bind`](src/listener.rs#L78) | method | `MqttListener` | pub | Bind the MQTT listener to `addr` using the provided TLS configuration. |
-| [`local_addr`](src/listener.rs#L103) | method | `MqttListener` | pub | Return the local address this listener is bound to. |
-| [`accept`](src/listener.rs#L114) | async method | `MqttListener` | pub | Accept the next mTLS-authenticated connection. |
-| [`extract_client_identity`](src/listener.rs#L201) | fn |  | private | Extract client identity from TLS peer certificates. |
+| [`fmt`](src/listener.rs) | trait impl method | `Debug for MqttListener` | trait |  |
+| [`bind`](src/listener.rs) | method | `MqttListener` | pub | Bind the MQTT listener to `addr` using the provided TLS configuration. |
+| [`local_addr`](src/listener.rs) | method | `MqttListener` | pub | Return the local address this listener is bound to. |
+| [`accept`](src/listener.rs) | async method | `MqttListener` | pub | Accept the next mTLS-authenticated connection. |
+| [`extract_client_identity`](src/listener.rs) | fn |  | private | Extract client identity from TLS peer certificates. |
 
 </details>
 
@@ -196,11 +197,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`init`](src/metrics.rs#L50) | fn |  | pub | Register MQTT crate-side metrics with the default Prometheus registry. |
-| [`publish_total`](src/metrics.rs#L119) | fn |  | pub | Per-QoS PUBLISH counter. |
-| [`publish_seconds`](src/metrics.rs#L125) | fn |  | pub | Per-QoS PUBLISH-handling latency histogram (seconds). |
-| [`active_sessions`](src/metrics.rs#L132) | fn |  | pub | Live authenticated session gauge. |
-| [`will_messages_total`](src/metrics.rs#L137) | fn |  | pub | Last-Will-and-Testament registration counter. |
+| [`init`](src/metrics.rs) | fn |  | pub | Register MQTT crate-side metrics with the default Prometheus registry. |
+| [`publish_total`](src/metrics.rs) | fn |  | pub | Per-QoS PUBLISH counter. |
+| [`publish_seconds`](src/metrics.rs) | fn |  | pub | Per-QoS PUBLISH-handling latency histogram (seconds). |
+| [`active_sessions`](src/metrics.rs) | fn |  | pub | Live authenticated session gauge. |
+| [`will_messages_total`](src/metrics.rs) | fn |  | pub | Last-Will-and-Testament registration counter. |
 
 </details>
 
@@ -209,22 +210,22 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/packet.rs#L80) | method | `PacketCodec` | pub(crate) | Create a new codec wrapping the given TLS stream. |
-| [`read_packet`](src/packet.rs#L104) | async method | `PacketCodec` | pub(crate) | Read the next MQTT packet from the stream. |
-| [`write_v4`](src/packet.rs#L137) | async method | `PacketCodec` | pub(crate) | Write an MQTT 3.1.1 packet to the stream. |
-| [`write_v5`](src/packet.rs#L152) | async method | `PacketCodec` | pub(crate) | Write an MQTT 5.0 packet to the stream. |
-| [`write_connack_v4`](src/packet.rs#L167) | async method | `PacketCodec` | pub(crate) | Write a v4 CONNACK with a return code. |
-| [`write_connack_v5`](src/packet.rs#L192) | async method | `PacketCodec` | pub(crate) | Write a v5 CONNACK with a reason code. |
-| [`into_split`](src/packet.rs#L336) | method | `PacketCodec` | pub(crate) | Split the codec into independent read and write halves. |
-| [`read_packet`](src/packet.rs#L369) | async method | `PacketReader` | pub(crate) | Read the next MQTT packet from the stream. |
-| [`maybe_shrink_buf`](src/packet.rs#L406) | method | `PacketReader` | private | Shrink the read buffer if it grew large but is now mostly consumed. |
-| [`write_v4`](src/packet.rs#L430) | async method | `PacketWriter` | pub(crate) | Write an MQTT 3.1.1 packet to the stream. |
-| [`write_v5`](src/packet.rs#L445) | async method | `PacketWriter` | pub(crate) | Write an MQTT 5.0 packet to the stream. |
-| [`write_raw`](src/packet.rs#L463) | async method | `PacketWriter` | pub(crate) | Write pre-serialized bytes directly to the TLS stream. |
-| [`try_parse`](src/packet.rs#L479) | fn |  | private | Try to parse a complete packet from the read buffer. |
-| [`try_parse_connect`](src/packet.rs#L542) | fn |  | private | Parse the initial CONNECT packet and negotiate the protocol level. |
-| [`write_v4_to_buf`](src/packet.rs#L625) | fn |  | pub(crate) | Serialize a v4 packet into a buffer. |
-| [`write_v5_to_buf`](src/packet.rs#L652) | fn |  | pub(crate) | Serialize a v5 packet into a buffer. |
+| [`new`](src/packet.rs) | method | `PacketCodec` | pub(crate) | Create a new codec wrapping the given TLS stream. |
+| [`read_packet`](src/packet.rs) | async method | `PacketCodec` | pub(crate) | Read the next MQTT packet from the stream. |
+| [`write_v4`](src/packet.rs) | async method | `PacketCodec` | pub(crate) | Write an MQTT 3.1.1 packet to the stream. |
+| [`write_v5`](src/packet.rs) | async method | `PacketCodec` | pub(crate) | Write an MQTT 5.0 packet to the stream. |
+| [`write_connack_v4`](src/packet.rs) | async method | `PacketCodec` | pub(crate) | Write a v4 CONNACK with a return code. |
+| [`write_connack_v5`](src/packet.rs) | async method | `PacketCodec` | pub(crate) | Write a v5 CONNACK with a reason code. |
+| [`into_split`](src/packet.rs) | method | `PacketCodec` | pub(crate) | Split the codec into independent read and write halves. |
+| [`read_packet`](src/packet.rs) | async method | `PacketReader` | pub(crate) | Read the next MQTT packet from the stream. |
+| [`maybe_shrink_buf`](src/packet.rs) | method | `PacketReader` | private | Shrink the read buffer if it grew large but is now mostly consumed. |
+| [`write_v4`](src/packet.rs) | async method | `PacketWriter` | pub(crate) | Write an MQTT 3.1.1 packet to the stream. |
+| [`write_v5`](src/packet.rs) | async method | `PacketWriter` | pub(crate) | Write an MQTT 5.0 packet to the stream. |
+| [`write_raw`](src/packet.rs) | async method | `PacketWriter` | pub(crate) | Write pre-serialized bytes directly to the TLS stream. |
+| [`try_parse`](src/packet.rs) | fn |  | private | Try to parse a complete packet from the read buffer. |
+| [`try_parse_connect`](src/packet.rs) | fn |  | private | Parse the initial CONNECT packet and negotiate the protocol level. |
+| [`write_v4_to_buf`](src/packet.rs) | fn |  | pub(crate) | Serialize a v4 packet into a buffer. |
+| [`write_v5_to_buf`](src/packet.rs) | fn |  | pub(crate) | Serialize a v5 packet into a buffer. |
 
 </details>
 
@@ -233,9 +234,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/retain.rs#L99) | method | `RetainStore` | pub(crate) | Build a fresh empty store, wrapped in `Arc` for cheap fan-out |
-| [`publish`](src/retain.rs#L112) | method | `RetainStore` | pub(crate) | Record a PUBLISH against the store, honoring MQTT retain |
-| [`matching`](src/retain.rs#L154) | method | `RetainStore` | pub(crate) | Return every retained `(topic, message)` pair whose `topic` |
+| [`new`](src/retain.rs) | method | `RetainStore` | pub(crate) | Build a fresh empty store, wrapped in `Arc` for cheap fan-out to per-connection session tasks. |
+| [`publish`](src/retain.rs) | method | `RetainStore` | pub(crate) | Record a PUBLISH against the store, honoring MQTT retain semantics: - `retain == false` → no-op, returns `RetainOutcome::Passthrough`. |
+| [`matching`](src/retain.rs) | method | `RetainStore` | pub(crate) | Return every retained `(topic, message)` pair whose `topic` matches `subscribe_filter` after both are translated into the same coordinate space by stripping `topic_prefix`. |
 
 </details>
 
@@ -244,7 +245,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`run`](src/server.rs#L30) | async method | `MqttServer` | pub | Run the MQTT server until the shutdown signal fires. |
+| [`run`](src/server.rs) | async method | `MqttServer` | pub | Run the MQTT server until the shutdown signal fires. |
 
 </details>
 
@@ -253,61 +254,61 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/session.rs#L69) | method | `ClientIdRegistry` | pub(crate) |  |
-| [`try_claim`](src/session.rs#L79) | method | `ClientIdRegistry` | pub(crate) | Attempt to claim a client ID for the given CN and session. |
-| [`release`](src/session.rs#L111) | method | `ClientIdRegistry` | pub(crate) | Release a client ID, but only if it is still owned by the given session. |
-| [`drop`](src/session.rs#L129) | trait impl method | `Drop for ClientIdGuard` | trait |  |
-| [`handle_mqtt_session`](src/session.rs#L182) | async fn |  | pub(crate) | Handle a single MQTT session from TLS handshake through disconnect. |
-| [`publish_will_message`](src/session.rs#L652) | async fn |  | private | Publish the validated will message on behalf of the disconnecting |
-| [`validate_will`](src/session.rs#L747) | fn |  | private | Validate a CONNECT-supplied last-will against the same authz/topic |
-| [`connect_handshake`](src/session.rs#L806) | async fn |  | private |  |
-| [`serialize_v4`](src/session.rs#L1009) | fn |  | private | Serialize a v4 response packet into a `ResponsePacket`. |
-| [`serialize_v5`](src/session.rs#L1016) | fn |  | private | Serialize a v5 response packet into a `ResponsePacket`. |
-| [`serialize_pingresp`](src/session.rs#L1023) | fn |  | private | Serialize a PINGRESP into a `ResponsePacket`. |
-| [`send_response`](src/session.rs#L1031) | async fn |  | private | Send a serialized response packet to the write loop. |
-| [`fire_publish_accept`](src/session.rs#L1053) | fn |  | private |  |
-| [`qos_label`](src/session.rs#L1062) | fn |  | private | (`cfg(feature = "metrics")`) |
-| [`fire_publish_reject`](src/session.rs#L1073) | fn |  | private |  |
-| [`fire_subscribe_accept`](src/session.rs#L1081) | fn |  | private |  |
-| [`fire_subscribe_reject`](src/session.rs#L1089) | fn |  | private |  |
-| [`fire_retain_stored`](src/session.rs#L1097) | fn |  | private |  |
-| [`fire_will_published`](src/session.rs#L1105) | fn |  | private |  |
-| [`fire_retain_cleared`](src/session.rs#L1113) | fn |  | private |  |
-| [`fire_retain_replayed`](src/session.rs#L1121) | fn |  | private |  |
-| [`fire_retain_outcome`](src/session.rs#L1134) | fn |  | private | Dispatch the appropriate retain-side metric hook based on the |
-| [`fire_forwarding`](src/session.rs#L1161) | fn |  | private | Fan out the post-Send-PEP routed message to NATS / federation / HTTP |
-| [`mqtt_read_loop`](src/session.rs#L1273) | async fn |  | private | Read loop: process inbound MQTT packets from the client. |
-| [`handle_publish_v5`](src/session.rs#L1553) | async fn |  | private |  |
-| [`handle_publish_v5_inner`](src/session.rs#L1602) | async fn |  | private |  |
-| [`received_at`](src/session.rs#L1790) | trait method | `trait Qos2Entry` | private |  |
-| [`qos2_admit`](src/session.rs#L1804) | fn |  | private | SEC-3: enforce the inbound QoS 2 Receive Maximum on a per-session |
-| [`received_at`](src/session.rs#L1832) | trait impl method | `Qos2Entry for Qos2InflightV5` | trait |  |
-| [`send_pubrec_v5`](src/session.rs#L1838) | async fn |  | private | Send a v5 PUBREC with the given reason code. |
-| [`send_pubcomp_v5`](src/session.rs#L1856) | async fn |  | private | Send a v5 PUBCOMP with the given reason code. |
-| [`handle_pubrel_v5`](src/session.rs#L1884) | async fn |  | private | Handle a v5 PUBREL — Stage 3 of the QoS 2 four-step. Deliver the |
-| [`ack_publish_v5`](src/session.rs#L1960) | async fn |  | private | Emit the QoS 1 PUBACK (if required) for a v5 PUBLISH. Factored out so |
-| [`handle_publish_v4`](src/session.rs#L1983) | async fn |  | private |  |
-| [`handle_publish_v4_inner`](src/session.rs#L2032) | async fn |  | private |  |
-| [`received_at`](src/session.rs#L2164) | trait impl method | `Qos2Entry for Qos2InflightV4` | trait |  |
-| [`send_pubrec_v4`](src/session.rs#L2171) | async fn |  | private | Send a v4 PUBREC. v3.1.1 PUBREC has no reason code field — just a |
-| [`send_pubcomp_v4`](src/session.rs#L2185) | async fn |  | private | Send a v4 PUBCOMP. v3.1.1 PUBCOMP has no reason code field — just a |
-| [`handle_pubrel_v4`](src/session.rs#L2205) | async fn |  | private | Handle a v4 PUBREL — Stage 3 of the QoS 2 four-step. Sibling to |
-| [`ack_publish_v4`](src/session.rs#L2266) | async fn |  | private | Emit the QoS 1 PUBACK (if required) for a v4 PUBLISH. Factored out so |
-| [`handle_subscribe_v5`](src/session.rs#L2292) | async fn |  | private |  |
-| [`handle_subscribe_v4`](src/session.rs#L2491) | async fn |  | private |  |
-| [`try_join_filter`](src/session.rs#L2621) | async fn |  | private | Validate a subscription filter and dynamically join each mapped group. |
-| [`min_qos`](src/session.rs#L2689) | fn |  | private | Pick the lower of two `QoS` values per MQTT spec semantics |
-| [`track_subscription`](src/session.rs#L2744) | fn |  | private | Look up retained messages whose topic matches `filter` AND whose |
-| [`collect_retained_for_filter`](src/session.rs#L2807) | fn |  | private |  |
-| [`handle_unsubscribe_v5`](src/session.rs#L2849) | async fn |  | private |  |
-| [`handle_unsubscribe_v4`](src/session.rs#L2913) | async fn |  | private |  |
-| [`leave_filter`](src/session.rs#L2964) | async fn |  | private | Mirror of [`try_join_filter`] for UNSUBSCRIBE: validates the filter |
-| [`mqtt_write_loop`](src/session.rs#L3018) | async fn |  | private | Write loop: deliver routed messages and response packets to the MQTT |
-| [`write_routed_message`](src/session.rs#L3076) | async fn |  | private | Write a single routed message as an MQTT PUBLISH to the client. |
-| [`flush_pending`](src/session.rs#L3146) | async fn |  | private | Flush any pending response and routed messages to the client before |
-| [`attach_subscription_identifiers`](src/session.rs#L3226) | fn |  | private | MQTT 5.0 §3.3.4.8 + §3.8.2.1.2 (refs #880): attach every matching |
-| [`empty_publish_properties`](src/session.rs#L3269) | fn |  | private | Construct an empty [`mqttbytes::v5::PublishProperties`]. |
-| [`msg_to_topic`](src/session.rs#L3283) | fn |  | private | Derive an MQTT topic name from a routed message's destination. |
+| [`new`](src/session.rs) | method | `ClientIdRegistry` | pub(crate) |  |
+| [`try_claim`](src/session.rs) | method | `ClientIdRegistry` | pub(crate) | Attempt to claim a client ID for the given CN and session. |
+| [`release`](src/session.rs) | method | `ClientIdRegistry` | pub(crate) | Release a client ID, but only if it is still owned by the given session. |
+| [`drop`](src/session.rs) | trait impl method | `Drop for ClientIdGuard` | trait |  |
+| [`handle_mqtt_session`](src/session.rs) | async fn |  | pub(crate) | Handle a single MQTT session from TLS handshake through disconnect. |
+| [`publish_will_message`](src/session.rs) | async fn |  | private | Publish the validated will message on behalf of the disconnecting client. |
+| [`validate_will`](src/session.rs) | fn |  | private | Validate a CONNECT-supplied last-will against the same authz/topic rules that gate a live PUBLISH from the same identity. |
+| [`connect_handshake`](src/session.rs) | async fn |  | private |  |
+| [`serialize_v4`](src/session.rs) | fn |  | private | Serialize a v4 response packet into a `ResponsePacket`. |
+| [`serialize_v5`](src/session.rs) | fn |  | private | Serialize a v5 response packet into a `ResponsePacket`. |
+| [`serialize_pingresp`](src/session.rs) | fn |  | private | Serialize a PINGRESP into a `ResponsePacket`. |
+| [`send_response`](src/session.rs) | async fn |  | private | Send a serialized response packet to the write loop. |
+| [`fire_publish_accept`](src/session.rs) | fn |  | private |  |
+| [`qos_label`](src/session.rs) | fn |  | private | (`cfg(feature = "metrics")`) |
+| [`fire_publish_reject`](src/session.rs) | fn |  | private |  |
+| [`fire_subscribe_accept`](src/session.rs) | fn |  | private |  |
+| [`fire_subscribe_reject`](src/session.rs) | fn |  | private |  |
+| [`fire_retain_stored`](src/session.rs) | fn |  | private |  |
+| [`fire_will_published`](src/session.rs) | fn |  | private |  |
+| [`fire_retain_cleared`](src/session.rs) | fn |  | private |  |
+| [`fire_retain_replayed`](src/session.rs) | fn |  | private |  |
+| [`fire_retain_outcome`](src/session.rs) | fn |  | private | Dispatch the appropriate retain-side metric hook based on the outcome returned by `RetainStore::publish`. |
+| [`fire_forwarding`](src/session.rs) | fn |  | private | Fan out the post-Send-PEP routed message to NATS / federation / HTTP egress sinks (closes #746). |
+| [`mqtt_read_loop`](src/session.rs) | async fn |  | private | Read loop: process inbound MQTT packets from the client. |
+| [`handle_publish_v5`](src/session.rs) | async fn |  | private |  |
+| [`handle_publish_v5_inner`](src/session.rs) | async fn |  | private |  |
+| [`received_at`](src/session.rs) | trait method | `trait Qos2Entry` | private |  |
+| [`qos2_admit`](src/session.rs) | fn |  | private | SEC-3: enforce the inbound QoS 2 Receive Maximum on a per-session inflight map, sweeping timed-out entries first. |
+| [`received_at`](src/session.rs) | trait impl method | `Qos2Entry for Qos2InflightV5` | trait |  |
+| [`send_pubrec_v5`](src/session.rs) | async fn |  | private | Send a v5 PUBREC with the given reason code. |
+| [`send_pubcomp_v5`](src/session.rs) | async fn |  | private | Send a v5 PUBCOMP with the given reason code. |
+| [`handle_pubrel_v5`](src/session.rs) | async fn |  | private | Handle a v5 PUBREL — Stage 3 of the QoS 2 four-step. |
+| [`ack_publish_v5`](src/session.rs) | async fn |  | private | Emit the QoS 1 PUBACK (if required) for a v5 PUBLISH. |
+| [`handle_publish_v4`](src/session.rs) | async fn |  | private |  |
+| [`handle_publish_v4_inner`](src/session.rs) | async fn |  | private |  |
+| [`received_at`](src/session.rs) | trait impl method | `Qos2Entry for Qos2InflightV4` | trait |  |
+| [`send_pubrec_v4`](src/session.rs) | async fn |  | private | Send a v4 PUBREC. |
+| [`send_pubcomp_v4`](src/session.rs) | async fn |  | private | Send a v4 PUBCOMP. |
+| [`handle_pubrel_v4`](src/session.rs) | async fn |  | private | Handle a v4 PUBREL — Stage 3 of the QoS 2 four-step. |
+| [`ack_publish_v4`](src/session.rs) | async fn |  | private | Emit the QoS 1 PUBACK (if required) for a v4 PUBLISH. |
+| [`handle_subscribe_v5`](src/session.rs) | async fn |  | private |  |
+| [`handle_subscribe_v4`](src/session.rs) | async fn |  | private |  |
+| [`try_join_filter`](src/session.rs) | async fn |  | private | Validate a subscription filter and dynamically join each mapped group. |
+| [`min_qos`](src/session.rs) | fn |  | private | Pick the lower of two `QoS` values per MQTT spec semantics (downgrade to `min(publisher_qos, subscriber_qos)`). |
+| [`track_subscription`](src/session.rs) | fn |  | private | Look up retained messages whose topic matches `filter` AND whose derived group is authorised for `identity`, and append them to `out` paired with the subscriber's requested `subscriber_qos`. |
+| [`collect_retained_for_filter`](src/session.rs) | fn |  | private |  |
+| [`handle_unsubscribe_v5`](src/session.rs) | async fn |  | private |  |
+| [`handle_unsubscribe_v4`](src/session.rs) | async fn |  | private |  |
+| [`leave_filter`](src/session.rs) | async fn |  | private | Mirror of `try_join_filter` for UNSUBSCRIBE: validates the filter under the same policy and calls `leave_group` on every group the filter matches. |
+| [`mqtt_write_loop`](src/session.rs) | async fn |  | private | Write loop: deliver routed messages and response packets to the MQTT client in real-time. |
+| [`write_routed_message`](src/session.rs) | async fn |  | private | Write a single routed message as an MQTT PUBLISH to the client. |
+| [`flush_pending`](src/session.rs) | async fn |  | private | Flush any pending response and routed messages to the client before disconnecting. |
+| [`attach_subscription_identifiers`](src/session.rs) | fn |  | private | MQTT 5.0 §3.3.4.8 + §3.8.2.1.2 (refs #880): attach every matching subscription's identifier to an outgoing v5 PUBLISH. |
+| [`empty_publish_properties`](src/session.rs) | fn |  | private | Construct an empty `mqttbytes::v5::PublishProperties`. |
+| [`msg_to_topic`](src/session.rs) | fn |  | private | Derive an MQTT topic name from a routed message's destination. |
 
 </details>
 
@@ -316,13 +317,13 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`is_expired`](src/session_store.rs#L115) | method | `RetainedSession` | pub(crate) | Returns true if the session has passed its expiry window. |
-| [`new`](src/session_store.rs#L146) | method | `SessionStore` | pub(crate) | Build a new store with the given hard cap on retained sessions. |
-| [`is_enabled`](src/session_store.rs#L154) | method | `SessionStore` | pub(crate) | Returns true if retention is enabled (i.e. `max_sessions > 0`). |
-| [`save`](src/session_store.rs#L175) | method | `SessionStore` | pub(crate) | Save a session. Returns `true` if the entry was inserted (or |
-| [`take`](src/session_store.rs#L217) | method | `SessionStore` | pub(crate) | Take a saved session, removing it from the store. |
-| [`reap_expired`](src/session_store.rs#L236) | method | `SessionStore` | pub(crate) | Reap expired sessions. Returns the number of entries dropped. |
-| [`len`](src/session_store.rs#L250) | method | `SessionStore` | pub(crate) | Number of currently-retained sessions. Mainly useful for |
+| [`is_expired`](src/session_store.rs) | method | `RetainedSession` | pub(crate) | Returns true if the session has passed its expiry window. |
+| [`new`](src/session_store.rs) | method | `SessionStore` | pub(crate) | Build a new store with the given hard cap on retained sessions. |
+| [`is_enabled`](src/session_store.rs) | method | `SessionStore` | pub(crate) | Returns true if retention is enabled (i.e. `max_sessions > 0`). |
+| [`save`](src/session_store.rs) | method | `SessionStore` | pub(crate) | Save a session. |
+| [`take`](src/session_store.rs) | method | `SessionStore` | pub(crate) | Take a saved session, removing it from the store. |
+| [`reap_expired`](src/session_store.rs) | method | `SessionStore` | pub(crate) | Reap expired sessions. |
+| [`len`](src/session_store.rs) | method | `SessionStore` | pub(crate) | Number of currently-retained sessions. |
 
 </details>
 
@@ -331,16 +332,16 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`accepts_multi_level`](src/topic.rs#L85) | method | `WildcardPolicy` | private |  |
-| [`accepts_single_level`](src/topic.rs#L89) | method | `WildcardPolicy` | private |  |
-| [`topic_to_group`](src/topic.rs#L105) | fn |  | pub | Map an MQTT topic to a rustgate group name. |
-| [`validate_topic_prefix`](src/topic.rs#L133) | fn |  | pub | Validate that a topic prefix is well-formed. |
-| [`validate_publish_topic`](src/topic.rs#L154) | fn |  | pub | Validate that an MQTT publish topic contains no wildcards. |
-| [`validate_subscribe_filter`](src/topic.rs#L176) | fn |  | pub | Validate a subscribe topic filter against an MQTT wildcard policy. |
-| [`filter_has_wildcards`](src/topic.rs#L229) | fn |  | pub | Return whether a filter contains any wildcard characters. |
-| [`filter_matches`](src/topic.rs#L244) | fn |  | pub | Match an MQTT topic filter against a concrete topic. |
-| [`validate_group_name`](src/topic.rs#L280) | fn |  | private | Validate a group name against rustgate's naming rules. |
-| [`validate_level_chars`](src/topic.rs#L314) | fn |  | private | Validate the character set of a non-wildcard filter level. Mirrors the |
+| [`accepts_multi_level`](src/topic.rs) | method | `WildcardPolicy` | private |  |
+| [`accepts_single_level`](src/topic.rs) | method | `WildcardPolicy` | private |  |
+| [`topic_to_group`](src/topic.rs) | fn |  | pub | Map an MQTT topic to a rustgate group name. |
+| [`validate_topic_prefix`](src/topic.rs) | fn |  | pub | Validate that a topic prefix is well-formed. |
+| [`validate_publish_topic`](src/topic.rs) | fn |  | pub | Validate that an MQTT publish topic contains no wildcards. |
+| [`validate_subscribe_filter`](src/topic.rs) | fn |  | pub | Validate a subscribe topic filter against an MQTT wildcard policy. |
+| [`filter_has_wildcards`](src/topic.rs) | fn |  | pub | Return whether a filter contains any wildcard characters. |
+| [`filter_matches`](src/topic.rs) | fn |  | pub | Match an MQTT topic filter against a concrete topic. |
+| [`validate_group_name`](src/topic.rs) | fn |  | private | Validate a group name against rustgate's naming rules. |
+| [`validate_level_chars`](src/topic.rs) | fn |  | private | Validate the character set of a non-wildcard filter level. |
 
 </details>
 <!-- END GENERATED -->

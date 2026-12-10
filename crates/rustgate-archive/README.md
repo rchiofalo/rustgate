@@ -72,13 +72,14 @@ Rust-side reorganisation.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_archive["rustgate-archive"]
   c_rustgate_2d_admin["rustgate-admin"] -.-> c_rustgate_2d_archive
   c_rustgate_2d_guard["rustgate-guard"] --> c_rustgate_2d_archive
@@ -102,12 +103,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-archive"]
@@ -132,7 +133,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-83 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+83 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -146,25 +147,25 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/archive.rs#L59) | trait impl method | `Debug for CotArchiver` | trait |  |
-| [`resolve_tenant_bucket`](src/archive.rs#L98) | fn |  | private | Resolve the on-disk tenant bucket for a message: the message's |
-| [`sanitize_tenant_path_component`](src/archive.rs#L111) | fn |  | private | Replace path-traversal characters (`/`, `\`, NUL) and leading dots |
-| [`new`](src/archive.rs#L136) | method | `CotArchiver` | pub | Create a new archiver that writes to the given directory. |
-| [`with_encryption`](src/archive.rs#L146) | method | `CotArchiver` | pub | Construct an archiver that encrypts each daily file with the active |
-| [`record`](src/archive.rs#L162) | async method | `CotArchiver` | pub | Archive a single message. |
-| [`active_path_for_tenant`](src/archive.rs#L222) | method | `CotArchiver` | pub | Return the per-tenant archive segment the writer would append |
-| [`active_path`](src/archive.rs#L243) | method | `CotArchiver` | pub | Backward-compatible single-segment accessor: returns the |
-| [`active_paths`](src/archive.rs#L250) | method | `CotArchiver` | pub | Return the active segment path for every tenant that has at |
-| [`roll_if_over_size`](src/archive.rs#L288) | method | `CotArchiver` | pub | If any tenant's currently-active archive file exceeds |
-| [`flush`](src/archive.rs#L354) | method | `CotArchiver` | pub | Flush any buffered data to disk for every tenant. |
-| [`drop`](src/archive.rs#L375) | trait impl method | `Drop for CotArchiver` | trait |  |
-| [`write_line`](src/archive.rs#L384) | fn |  | private | Perform the blocking file rotation and write on the current thread. |
-| [`rolled_path`](src/archive.rs#L455) | fn |  | private | Build the timestamped roll-off path for an active archive segment. |
-| [`open_sink`](src/archive.rs#L480) | fn |  | private |  |
-| [`utc_date_string`](src/archive.rs#L503) | fn |  | private | Compute UTC date string (YYYY-MM-DD) from Unix epoch seconds. |
-| [`civil_from_days`](src/archive.rs#L512) | fn |  | private | Convert days since Unix epoch to (year, month, day). |
-| [`escape_json`](src/archive.rs#L527) | fn |  | private | Minimal JSON string escaping (backslash and double-quote). |
-| [`base64_encode`](src/archive.rs#L532) | fn |  | private | Minimal base64 encoder (standard alphabet, with padding). |
+| [`fmt`](src/archive.rs) | trait impl method | `Debug for CotArchiver` | trait |  |
+| [`resolve_tenant_bucket`](src/archive.rs) | fn |  | private | Resolve the on-disk tenant bucket for a message: the message's populated `tenant_id`, or `DEFAULT_TENANT_ARCHIVE_KEY` when absent. |
+| [`sanitize_tenant_path_component`](src/archive.rs) | fn |  | private | Replace path-traversal characters (`/`, `\`, NUL) and leading dots with `_` so the resulting string is safe to use as a single directory-name component. |
+| [`new`](src/archive.rs) | method | `CotArchiver` | pub | Create a new archiver that writes to the given directory. |
+| [`with_encryption`](src/archive.rs) | method | `CotArchiver` | pub | Construct an archiver that encrypts each daily file with the active key from the supplied `KeyRing`. |
+| [`record`](src/archive.rs) | async method | `CotArchiver` | pub | Archive a single message. |
+| [`active_path_for_tenant`](src/archive.rs) | method | `CotArchiver` | pub | Return the per-tenant archive segment the writer would append to right now if it received a message tagged with `tenant`. |
+| [`active_path`](src/archive.rs) | method | `CotArchiver` | pub | Backward-compatible single-segment accessor: returns the active path for `DEFAULT_TENANT_ARCHIVE_KEY`. |
+| [`active_paths`](src/archive.rs) | method | `CotArchiver` | pub | Return the active segment path for every tenant that has at least one open writer in this process. |
+| [`roll_if_over_size`](src/archive.rs) | method | `CotArchiver` | pub | If any tenant's currently-active archive file exceeds `max_bytes`, seal and rename each one to a timestamp-suffixed path, then drop the writers so the next record per-tenant opens a fresh segment at the stable `cot-<date>.jsonl.enc` name. |
+| [`flush`](src/archive.rs) | method | `CotArchiver` | pub | Flush any buffered data to disk for every tenant. |
+| [`drop`](src/archive.rs) | trait impl method | `Drop for CotArchiver` | trait |  |
+| [`write_line`](src/archive.rs) | fn |  | private | Perform the blocking file rotation and write on the current thread. |
+| [`rolled_path`](src/archive.rs) | fn |  | private | Build the timestamped roll-off path for an active archive segment. |
+| [`open_sink`](src/archive.rs) | fn |  | private |  |
+| [`utc_date_string`](src/archive.rs) | fn |  | private | Compute UTC date string (YYYY-MM-DD) from Unix epoch seconds. |
+| [`civil_from_days`](src/archive.rs) | fn |  | private | Convert days since Unix epoch to (year, month, day). |
+| [`escape_json`](src/archive.rs) | fn |  | private | Minimal JSON string escaping (backslash and double-quote). |
+| [`base64_encode`](src/archive.rs) | fn |  | private | Minimal base64 encoder (standard alphabet, with padding). |
 
 </details>
 
@@ -173,11 +174,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/archive_rotation.rs#L71) | trait impl method | `Debug for RotationConfig` | trait |  |
-| [`run_pass`](src/archive_rotation.rs#L114) | fn |  | pub | Run a single rotation pass on `dir`. |
-| [`collect_entries_recursive`](src/archive_rotation.rs#L205) | fn |  | private | Walk `dir` and every immediate subdirectory (one level deep) and |
-| [`push_dir_entries`](src/archive_rotation.rs#L211) | fn |  | private |  |
-| [`spawn`](src/archive_rotation.rs#L261) | fn |  | pub | Spawn the background rotation task. Returns the task handle so the |
+| [`fmt`](src/archive_rotation.rs) | trait impl method | `Debug for RotationConfig` | trait |  |
+| [`run_pass`](src/archive_rotation.rs) | fn |  | pub | Run a single rotation pass on `dir`. |
+| [`collect_entries_recursive`](src/archive_rotation.rs) | fn |  | private | Walk `dir` and every immediate subdirectory (one level deep) and return one `Entry` per regular file. |
+| [`push_dir_entries`](src/archive_rotation.rs) | fn |  | private |  |
+| [`spawn`](src/archive_rotation.rs) | fn |  | pub | Spawn the background rotation task. |
 
 </details>
 
@@ -186,26 +187,26 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`from`](src/audit_chain.rs#L107) | trait impl method | `From<AuditChainError> for Error` | trait |  |
-| [`new`](src/audit_chain.rs#L147) | method | `HashChainWriter<W>` | pub | Create a new chain writer starting from `prev` (use [`GENESIS_PREV`] |
-| [`with_next_seq`](src/audit_chain.rs#L168) | method | `HashChainWriter<W>` | pub | Override the starting sequence number. The writer assigns `seq` to the |
-| [`with_tip_observer`](src/audit_chain.rs#L179) | method | `HashChainWriter<W>` | pub | Attach an [`ArcSwap`] that the writer will update on every chain |
-| [`tip`](src/audit_chain.rs#L187) | method | `HashChainWriter<W>` | pub | Return the current chain tip (last `sha256` written, or the initial |
-| [`next_seq`](src/audit_chain.rs#L194) | method | `HashChainWriter<W>` | pub | Return the sequence number that will be stamped onto the *next* |
-| [`process_line`](src/audit_chain.rs#L201) | method | `HashChainWriter<W>` | private | Process a single complete line (without trailing newline). The line is |
-| [`write`](src/audit_chain.rs#L269) | trait impl method | `Write for HashChainWriter<W>` | trait |  |
-| [`flush`](src/audit_chain.rs#L280) | trait impl method | `Write for HashChainWriter<W>` | trait |  |
-| [`hex_encode`](src/audit_chain.rs#L285) | fn |  | private |  |
-| [`verify_audit_log`](src/audit_chain.rs#L393) | fn |  | pub | Verify the hash chain in `path`. Returns a [`VerifyReport`] on success or |
-| [`read_chain_tip`](src/audit_chain.rs#L511) | fn |  | pub | Read the last chain tip from an existing audit log so a writer can resume |
-| [`read_chain_state`](src/audit_chain.rs#L652) | fn |  | pub | Recover both the chain tip and the next sequence number a writer should |
-| [`recover_max_seq`](src/audit_chain.rs#L734) | fn |  | pub | Best-effort recovery of the highest `seq` value present in an audit log |
-| [`anchor_path`](src/audit_chain.rs#L778) | fn |  | pub | Compute the anchor-file path for a given audit-log path. Kept as a |
-| [`write_anchor`](src/audit_chain.rs#L793) | fn |  | pub | Write `tip` to `<path>.anchor` so external systems can pin the chain on |
-| [`write_anchor_with_seq`](src/audit_chain.rs#L815) | fn |  | pub | Write `tip` and `tip_seq` to `<path>.anchor` so external systems can |
-| [`read_anchor`](src/audit_chain.rs#L844) | fn |  | pub | Read a previously-persisted chain tip from `<path>.anchor`. Returns |
-| [`read_anchor_with_seq`](src/audit_chain.rs#L864) | fn |  | pub | Read both the persisted chain tip and the sequence-number high-water |
-| [`check_chain_continuity`](src/audit_chain.rs#L938) | fn |  | pub | Compare the persisted anchor tip (from `<path>.anchor`) with the live |
+| [`from`](src/audit_chain.rs) | trait impl method | `From<AuditChainError> for Error` | trait |  |
+| [`new`](src/audit_chain.rs) | method | `HashChainWriter<W>` | pub | Create a new chain writer starting from `prev` (use `GENESIS_PREV` for a brand-new chain, or the last known hash to continue an existing chain across process restarts). |
+| [`with_next_seq`](src/audit_chain.rs) | method | `HashChainWriter<W>` | pub | Override the starting sequence number. |
+| [`with_tip_observer`](src/audit_chain.rs) | method | `HashChainWriter<W>` | pub | Attach an `ArcSwap` that the writer will update on every chain advance. |
+| [`tip`](src/audit_chain.rs) | method | `HashChainWriter<W>` | pub | Return the current chain tip (last `sha256` written, or the initial `prev` if nothing has been written yet). |
+| [`next_seq`](src/audit_chain.rs) | method | `HashChainWriter<W>` | pub | Return the sequence number that will be stamped onto the *next* record. |
+| [`process_line`](src/audit_chain.rs) | method | `HashChainWriter<W>` | private | Process a single complete line (without trailing newline). |
+| [`write`](src/audit_chain.rs) | trait impl method | `Write for HashChainWriter<W>` | trait |  |
+| [`flush`](src/audit_chain.rs) | trait impl method | `Write for HashChainWriter<W>` | trait |  |
+| [`hex_encode`](src/audit_chain.rs) | fn |  | private |  |
+| [`verify_audit_log`](src/audit_chain.rs) | fn |  | pub | Verify the hash chain in `path`. |
+| [`read_chain_tip`](src/audit_chain.rs) | fn |  | pub | Read the last chain tip from an existing audit log so a writer can resume the chain across process restarts. |
+| [`read_chain_state`](src/audit_chain.rs) | fn |  | pub | Recover both the chain tip and the next sequence number a writer should use after resuming an existing log. |
+| [`recover_max_seq`](src/audit_chain.rs) | fn |  | pub | Best-effort recovery of the highest `seq` value present in an audit log whose chain tip could **not** be read cleanly. |
+| [`anchor_path`](src/audit_chain.rs) | fn |  | pub | Compute the anchor-file path for a given audit-log path. |
+| [`write_anchor`](src/audit_chain.rs) | fn |  | pub | Write `tip` to `<path>.anchor` so external systems can pin the chain on rotation. |
+| [`write_anchor_with_seq`](src/audit_chain.rs) | fn |  | pub | Write `tip` and `tip_seq` to `<path>.anchor` so external systems can pin both the chain hash *and* the sequence-number high-water mark on rotation. |
+| [`read_anchor`](src/audit_chain.rs) | fn |  | pub | Read a previously-persisted chain tip from `<path>.anchor`. |
+| [`read_anchor_with_seq`](src/audit_chain.rs) | fn |  | pub | Read both the persisted chain tip and the sequence-number high-water mark from `<path>.anchor`. |
+| [`check_chain_continuity`](src/audit_chain.rs) | fn |  | pub | Compare the persisted anchor tip (from `<path>.anchor`) with the live tip recovered from the audit log itself. |
 
 </details>
 
@@ -214,45 +215,45 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`default_m_cost`](src/encrypted.rs#L472) | method | `Argon2Params` | private |  |
-| [`default_t_cost`](src/encrypted.rs#L475) | method | `Argon2Params` | private |  |
-| [`default_p_cost`](src/encrypted.rs#L478) | method | `Argon2Params` | private |  |
-| [`is_default`](src/encrypted.rs#L485) | method | `Argon2Params` | private | True when every field equals its OWASP-default value. Used by |
-| [`default`](src/encrypted.rs#L493) | trait impl method | `Default for Argon2Params` | trait |  |
-| [`fmt`](src/encrypted.rs#L513) | trait impl method | `Debug for KeyRing` | trait |  |
-| [`load`](src/encrypted.rs#L525) | method | `KeyRing` | pub | Load a key ring from a JSON key file at `path`. |
-| [`from_bytes`](src/encrypted.rs#L531) | method | `KeyRing` | pub | Parse a key ring from raw JSON bytes. |
-| [`emit_rotation_signals_at_now`](src/encrypted.rs#L625) | method | `KeyRing` | private | Emit operator-facing rotation hygiene signals using the current |
-| [`emit_rotation_signals_at`](src/encrypted.rs#L652) | method | `KeyRing` | pub | Emit operator-facing rotation hygiene signals based on `now_unix_seconds`. |
-| [`active_key_id`](src/encrypted.rs#L682) | method | `KeyRing` | pub | Identifier of the currently active key. |
-| [`key`](src/encrypted.rs#L687) | method | `KeyRing` | pub | Look up a key by id, returning its raw 32 bytes. |
-| [`active_key`](src/encrypted.rs#L704) | method | `KeyRing` | pub | Convenience: the active key. |
-| [`not_after`](src/encrypted.rs#L718) | method | `KeyRing` | pub | Unix-seconds `not_after` for key `id`, if one was configured. |
-| [`active_key_expired_at`](src/encrypted.rs#L726) | method | `KeyRing` | pub | Returns `true` if the active key has an expiration configured and |
-| [`key_id_for_tenant`](src/encrypted.rs#L743) | method | `KeyRing` | pub | Resolve the key id that should encrypt `tenant`'s archives. |
-| [`key_for_tenant`](src/encrypted.rs#L763) | method | `KeyRing` | pub | Look up the raw 32-byte key that should encrypt `tenant`'s archives. |
-| [`derive_key`](src/encrypted.rs#L787) | fn |  | private | Evaluate a [`Derivation`] into 32 bytes of key material. |
-| [`resolve_ikm`](src/encrypted.rs#L895) | fn |  | private | Resolve an [`IkmRef`] into raw bytes wrapped in [`Zeroizing`]. |
-| [`fmt`](src/encrypted.rs#L1008) | trait impl method | `Debug for EncryptedWriter` | trait |  |
-| [`create`](src/encrypted.rs#L1026) | method | `EncryptedWriter` | pub | Create or open `path` for writing. |
-| [`create_for_tenant`](src/encrypted.rs#L1046) | method | `EncryptedWriter` | pub | Create or open `path` for writing, resolving the encryption key by |
-| [`build_aad`](src/encrypted.rs#L1125) | method | `EncryptedWriter` | private | Build the per-chunk AAD: `key_id \|\| kind \|\| counter_be`. |
-| [`write_chunk`](src/encrypted.rs#L1134) | method | `EncryptedWriter` | pub | Encrypt and append a single chunk of plaintext. |
-| [`flush`](src/encrypted.rs#L1178) | method | `EncryptedWriter` | pub | Flush buffered writes to the underlying file. |
-| [`finish`](src/encrypted.rs#L1188) | method | `EncryptedWriter` | pub | Seal the stream by writing a terminator chunk and flushing. After |
-| [`drop`](src/encrypted.rs#L1228) | trait impl method | `Drop for EncryptedWriter` | trait |  |
-| [`decrypt_file`](src/encrypted.rs#L1241) | fn |  | pub | Decrypt the entire encrypted file at `input` and write the recovered |
-| [`decrypt_stream`](src/encrypted.rs#L1327) | fn |  | private | Shared per-chunk decrypt loop for both archive format versions. |
-| [`chunk_nonce`](src/encrypted.rs#L1401) | fn |  | private | Build the 12-byte ChaCha20-Poly1305 nonce (v2) from the file's 8-byte base |
-| [`chunk_xnonce`](src/encrypted.rs#L1411) | fn |  | private | Build the 24-byte XChaCha20-Poly1305 nonce (v3) from the file's 24-byte base |
-| [`o_nofollow`](src/encrypted.rs#L1424) | const fn |  | private | Platform-specific `O_NOFOLLOW` value. (`cfg(unix)`) |
-| [`open_no_follow`](src/encrypted.rs#L1465) | fn |  | private | Open `path` for write+truncate+create, refusing to follow a terminal |
-| [`translate_open_err`](src/encrypted.rs#L1481) | fn |  | private | Translate an `open()` error, promoting the `O_NOFOLLOW` rejection into |
-| [`create`](src/encrypted.rs#L1511) | method | `SharedEncryptedWriter` | pub | Create a new shared writer at `path`. |
-| [`create_for_tenant`](src/encrypted.rs#L1518) | method | `SharedEncryptedWriter` | pub | Create a new shared writer at `path`, resolving the encryption key by |
-| [`write_line`](src/encrypted.rs#L1529) | method | `SharedEncryptedWriter` | pub | Encrypt and append a chunk, then flush so each line is durable. |
-| [`finish`](src/encrypted.rs#L1540) | method | `SharedEncryptedWriter` | pub | Seal the underlying writer by writing the terminator chunk. |
-| [`getrandom`](src/encrypted.rs#L1550) | fn |  | private | Fill `dest` with cryptographically random bytes via the OS. |
+| [`default_m_cost`](src/encrypted.rs) | method | `Argon2Params` | private |  |
+| [`default_t_cost`](src/encrypted.rs) | method | `Argon2Params` | private |  |
+| [`default_p_cost`](src/encrypted.rs) | method | `Argon2Params` | private |  |
+| [`is_default`](src/encrypted.rs) | method | `Argon2Params` | private | True when every field equals its OWASP-default value. |
+| [`default`](src/encrypted.rs) | trait impl method | `Default for Argon2Params` | trait |  |
+| [`fmt`](src/encrypted.rs) | trait impl method | `Debug for KeyRing` | trait |  |
+| [`load`](src/encrypted.rs) | method | `KeyRing` | pub | Load a key ring from a JSON key file at `path`. |
+| [`from_bytes`](src/encrypted.rs) | method | `KeyRing` | pub | Parse a key ring from raw JSON bytes. |
+| [`emit_rotation_signals_at_now`](src/encrypted.rs) | method | `KeyRing` | private | Emit operator-facing rotation hygiene signals using the current system clock. |
+| [`emit_rotation_signals_at`](src/encrypted.rs) | method | `KeyRing` | pub | Emit operator-facing rotation hygiene signals based on `now_unix_seconds`. |
+| [`active_key_id`](src/encrypted.rs) | method | `KeyRing` | pub | Identifier of the currently active key. |
+| [`key`](src/encrypted.rs) | method | `KeyRing` | pub | Look up a key by id, returning its raw 32 bytes. |
+| [`active_key`](src/encrypted.rs) | method | `KeyRing` | pub | Convenience: the active key. |
+| [`not_after`](src/encrypted.rs) | method | `KeyRing` | pub | Unix-seconds `not_after` for key `id`, if one was configured. |
+| [`active_key_expired_at`](src/encrypted.rs) | method | `KeyRing` | pub | Returns `true` if the active key has an expiration configured and `not_after <= now_unix_seconds`. |
+| [`key_id_for_tenant`](src/encrypted.rs) | method | `KeyRing` | pub | Resolve the key id that should encrypt `tenant`'s archives. |
+| [`key_for_tenant`](src/encrypted.rs) | method | `KeyRing` | pub | Look up the raw 32-byte key that should encrypt `tenant`'s archives. |
+| [`derive_key`](src/encrypted.rs) | fn |  | private | Evaluate a `Derivation` into 32 bytes of key material. |
+| [`resolve_ikm`](src/encrypted.rs) | fn |  | private | Resolve an `IkmRef` into raw bytes wrapped in `Zeroizing`. |
+| [`fmt`](src/encrypted.rs) | trait impl method | `Debug for EncryptedWriter` | trait |  |
+| [`create`](src/encrypted.rs) | method | `EncryptedWriter` | pub | Create or open `path` for writing. |
+| [`create_for_tenant`](src/encrypted.rs) | method | `EncryptedWriter` | pub | Create or open `path` for writing, resolving the encryption key by `tenant`. |
+| [`build_aad`](src/encrypted.rs) | method | `EncryptedWriter` | private | Build the per-chunk AAD: `key_id \|\| kind \|\| counter_be`. |
+| [`write_chunk`](src/encrypted.rs) | method | `EncryptedWriter` | pub | Encrypt and append a single chunk of plaintext. |
+| [`flush`](src/encrypted.rs) | method | `EncryptedWriter` | pub | Flush buffered writes to the underlying file. |
+| [`finish`](src/encrypted.rs) | method | `EncryptedWriter` | pub | Seal the stream by writing a terminator chunk and flushing. |
+| [`drop`](src/encrypted.rs) | trait impl method | `Drop for EncryptedWriter` | trait |  |
+| [`decrypt_file`](src/encrypted.rs) | fn |  | pub | Decrypt the entire encrypted file at `input` and write the recovered plaintext to `output`. |
+| [`decrypt_stream`](src/encrypted.rs) | fn |  | private | Shared per-chunk decrypt loop for both archive format versions. |
+| [`chunk_nonce`](src/encrypted.rs) | fn |  | private | Build the 12-byte ChaCha20-Poly1305 nonce (v2) from the file's 8-byte base nonce and the chunk counter. |
+| [`chunk_xnonce`](src/encrypted.rs) | fn |  | private | Build the 24-byte XChaCha20-Poly1305 nonce (v3) from the file's 24-byte base nonce and the chunk counter: the leading 20 bytes are the per-file random base; the trailing 4 bytes hold the big-endian chunk counter. |
+| [`o_nofollow`](src/encrypted.rs) | const fn |  | private | Platform-specific `O_NOFOLLOW` value. (`cfg(unix)`) |
+| [`open_no_follow`](src/encrypted.rs) | fn |  | private | Open `path` for write+truncate+create, refusing to follow a terminal symlink. |
+| [`translate_open_err`](src/encrypted.rs) | fn |  | private | Translate an `open()` error, promoting the `O_NOFOLLOW` rejection into `EncryptError::SymlinkTarget` so callers can distinguish a planted symlink from a generic I/O failure. |
+| [`create`](src/encrypted.rs) | method | `SharedEncryptedWriter` | pub | Create a new shared writer at `path`. |
+| [`create_for_tenant`](src/encrypted.rs) | method | `SharedEncryptedWriter` | pub | Create a new shared writer at `path`, resolving the encryption key by `tenant`. |
+| [`write_line`](src/encrypted.rs) | method | `SharedEncryptedWriter` | pub | Encrypt and append a chunk, then flush so each line is durable. |
+| [`finish`](src/encrypted.rs) | method | `SharedEncryptedWriter` | pub | Seal the underlying writer by writing the terminator chunk. |
+| [`getrandom`](src/encrypted.rs) | fn |  | private | Fill `dest` with cryptographically random bytes via the OS. |
 
 </details>
 <!-- END GENERATED -->

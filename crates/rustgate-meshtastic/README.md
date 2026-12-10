@@ -92,13 +92,14 @@ cargo nextest run -p rustgate-meshtastic
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_meshtastic["rustgate-meshtastic"]
   c_rustgate_2d_server["rustgate-server"] --> c_rustgate_2d_meshtastic
   c_rustgate_2d_meshtastic --> c_rustgate_2d_core["rustgate-core"]
@@ -118,12 +119,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-meshtastic"]
@@ -150,7 +151,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-48 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+48 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -164,20 +165,20 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/codec.rs#L89) | const method | `MeshtasticCodec` | pub | Construct a fresh codec instance. Equivalent to |
-| [`to_entity`](src/codec.rs#L97) | trait impl method | `EntityCodec for MeshtasticCodec` | trait |  |
-| [`from_entity`](src/codec.rs#L102) | trait impl method | `EntityCodec for MeshtasticCodec` | trait |  |
-| [`packet_to_entity`](src/codec.rs#L124) | fn |  | private | Map a decoded [`TakPacket`] into the canonical [`Entity`] shape. |
-| [`derive_uid`](src/codec.rs#L222) | fn |  | private | Construct a stable UID for the [`Entity`] from the wire-format |
-| [`populate_pli_attributes`](src/codec.rs#L235) | fn |  | private |  |
-| [`populate_chat_attributes`](src/codec.rs#L260) | fn |  | private |  |
-| [`entity_to_packet`](src/codec.rs#L290) | fn |  | private | Encode an [`Entity`] into a [`TakPacket`]. |
-| [`build_pli`](src/codec.rs#L356) | fn |  | private | Build a [`Pli`] from an [`Entity`]'s [`Position`] and (optional) |
-| [`attr_str`](src/codec.rs#L417) | fn |  | private |  |
-| [`attr_int`](src/codec.rs#L424) | fn |  | private |  |
-| [`attr_bool`](src/codec.rs#L431) | fn |  | private |  |
-| [`clamp_to_i32`](src/codec.rs#L438) | fn |  | private |  |
-| [`clamp_to_u32`](src/codec.rs#L452) | fn |  | private |  |
+| [`new`](src/codec.rs) | const method | `MeshtasticCodec` | pub | Construct a fresh codec instance. |
+| [`to_entity`](src/codec.rs) | trait impl method | `EntityCodec for MeshtasticCodec` | trait |  |
+| [`from_entity`](src/codec.rs) | trait impl method | `EntityCodec for MeshtasticCodec` | trait |  |
+| [`packet_to_entity`](src/codec.rs) | fn |  | private | Map a decoded `TakPacket` into the canonical `Entity` shape. |
+| [`derive_uid`](src/codec.rs) | fn |  | private | Construct a stable UID for the `Entity` from the wire-format contact identity. |
+| [`populate_pli_attributes`](src/codec.rs) | fn |  | private |  |
+| [`populate_chat_attributes`](src/codec.rs) | fn |  | private |  |
+| [`entity_to_packet`](src/codec.rs) | fn |  | private | Encode an `Entity` into a `TakPacket`. |
+| [`build_pli`](src/codec.rs) | fn |  | private | Build a `Pli` from an `Entity`'s `Position` and (optional) `Velocity`, preferring same-codec attribute-bag carries when they are present so a round-trip preserves the exact wire bytes. |
+| [`attr_str`](src/codec.rs) | fn |  | private |  |
+| [`attr_int`](src/codec.rs) | fn |  | private |  |
+| [`attr_bool`](src/codec.rs) | fn |  | private |  |
+| [`clamp_to_i32`](src/codec.rs) | fn |  | private |  |
+| [`clamp_to_u32`](src/codec.rs) | fn |  | private |  |
 
 </details>
 
@@ -193,36 +194,36 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`to_position_floats`](src/proto.rs#L256) | method | `Pli` | pub | Convert the wire-format scaled integers into floating-point |
-| [`from_position_floats`](src/proto.rs#L274) | method | `Pli` | pub | Construct a `Pli` from floating-point inputs, applying the |
-| [`decode_tak_packet`](src/proto.rs#L327) | fn |  | pub | Decode a TAKPacket from a length-prefixed-free byte slice. |
-| [`encode_tak_packet`](src/proto.rs#L376) | fn |  | pub | Encode a TAKPacket into a fresh [`Vec<u8>`]. |
-| [`decode_contact`](src/proto.rs#L426) | fn |  | private |  |
-| [`decode_group`](src/proto.rs#L445) | fn |  | private |  |
-| [`decode_status`](src/proto.rs#L464) | fn |  | private |  |
-| [`decode_pli`](src/proto.rs#L479) | fn |  | private |  |
-| [`decode_chat`](src/proto.rs#L508) | fn |  | private |  |
-| [`is_contact_empty`](src/proto.rs#L531) | fn |  | private |  |
-| [`is_group_empty`](src/proto.rs#L535) | fn |  | private |  |
-| [`is_status_empty`](src/proto.rs#L539) | fn |  | private |  |
-| [`encode_contact`](src/proto.rs#L543) | fn |  | private |  |
-| [`encode_group`](src/proto.rs#L556) | fn |  | private |  |
-| [`encode_status`](src/proto.rs#L569) | fn |  | private |  |
-| [`encode_pli`](src/proto.rs#L582) | fn |  | pub | Encode a `Pli` body into its inner length-delimited bytes. |
-| [`encode_chat`](src/proto.rs#L606) | fn |  | private |  |
-| [`read_varint`](src/proto.rs#L629) | fn |  | private | Read a base-128 varint from `bytes`, advancing the cursor. Caps |
-| [`write_varint`](src/proto.rs#L650) | fn |  | private | Write a varint to `out`, using as many 7-bit groups as needed. |
-| [`read_length_delimited`](src/proto.rs#L662) | fn |  | private | Read a length-delimited segment (varint length followed by bytes) |
-| [`write_length_delimited`](src/proto.rs#L683) | fn |  | private | Write a length-delimited segment (varint length, then payload). |
-| [`read_sfixed32`](src/proto.rs#L690) | fn |  | private | Read a fixed32 little-endian signed integer (`sfixed32` wire |
-| [`write_sfixed32`](src/proto.rs#L699) | fn |  | private | Write a fixed32 little-endian signed integer. |
-| [`skip_unknown_field`](src/proto.rs#L707) | fn |  | private | Skip an unknown field, dispatching on the wire type encoded in |
-| [`bytes_to_utf8`](src/proto.rs#L742) | fn |  | private | Validate a length-delimited byte slice as UTF-8. |
-| [`varint_to_i32`](src/proto.rs#L755) | fn |  | private | Convert a varint-decoded `u64` into an `i32` using the protobuf |
-| [`i32_to_varint`](src/proto.rs#L764) | fn |  | private | Convert an `i32` to a varint payload using the protobuf `int32` |
-| [`clamp_to_i32`](src/proto.rs#L768) | fn |  | private |  |
-| [`clamp_to_u32`](src/proto.rs#L782) | fn |  | private |  |
-| [`fmt`](src/proto.rs#L794) | trait impl method | `Display for PayloadVariant` | trait |  |
+| [`to_position_floats`](src/proto.rs) | method | `Pli` | pub | Convert the wire-format scaled integers into floating-point `(lat_deg, lon_deg, alt_m, speed_m_s, course_deg)`. |
+| [`from_position_floats`](src/proto.rs) | method | `Pli` | pub | Construct a `Pli` from floating-point inputs, applying the canonical scaling factors. |
+| [`decode_tak_packet`](src/proto.rs) | fn |  | pub | Decode a TAKPacket from a length-prefixed-free byte slice. |
+| [`encode_tak_packet`](src/proto.rs) | fn |  | pub | Encode a TAKPacket into a fresh `Vec<u8>`. |
+| [`decode_contact`](src/proto.rs) | fn |  | private |  |
+| [`decode_group`](src/proto.rs) | fn |  | private |  |
+| [`decode_status`](src/proto.rs) | fn |  | private |  |
+| [`decode_pli`](src/proto.rs) | fn |  | private |  |
+| [`decode_chat`](src/proto.rs) | fn |  | private |  |
+| [`is_contact_empty`](src/proto.rs) | fn |  | private |  |
+| [`is_group_empty`](src/proto.rs) | fn |  | private |  |
+| [`is_status_empty`](src/proto.rs) | fn |  | private |  |
+| [`encode_contact`](src/proto.rs) | fn |  | private |  |
+| [`encode_group`](src/proto.rs) | fn |  | private |  |
+| [`encode_status`](src/proto.rs) | fn |  | private |  |
+| [`encode_pli`](src/proto.rs) | fn |  | pub | Encode a `Pli` body into its inner length-delimited bytes. |
+| [`encode_chat`](src/proto.rs) | fn |  | private |  |
+| [`read_varint`](src/proto.rs) | fn |  | private | Read a base-128 varint from `bytes`, advancing the cursor. |
+| [`write_varint`](src/proto.rs) | fn |  | private | Write a varint to `out`, using as many 7-bit groups as needed. |
+| [`read_length_delimited`](src/proto.rs) | fn |  | private | Read a length-delimited segment (varint length followed by bytes) from `bytes`, advancing the cursor past both. |
+| [`write_length_delimited`](src/proto.rs) | fn |  | private | Write a length-delimited segment (varint length, then payload). |
+| [`read_sfixed32`](src/proto.rs) | fn |  | private | Read a fixed32 little-endian signed integer (`sfixed32` wire form). |
+| [`write_sfixed32`](src/proto.rs) | fn |  | private | Write a fixed32 little-endian signed integer. |
+| [`skip_unknown_field`](src/proto.rs) | fn |  | private | Skip an unknown field, dispatching on the wire type encoded in the low three bits of `tag`. |
+| [`bytes_to_utf8`](src/proto.rs) | fn |  | private | Validate a length-delimited byte slice as UTF-8. |
+| [`varint_to_i32`](src/proto.rs) | fn |  | private | Convert a varint-decoded `u64` into an `i32` using the protobuf `int32` rule: the low 32 bits are the two's-complement integer. |
+| [`i32_to_varint`](src/proto.rs) | fn |  | private | Convert an `i32` to a varint payload using the protobuf `int32` rule. |
+| [`clamp_to_i32`](src/proto.rs) | fn |  | private |  |
+| [`clamp_to_u32`](src/proto.rs) | fn |  | private |  |
+| [`fmt`](src/proto.rs) | trait impl method | `Display for PayloadVariant` | trait |  |
 
 </details>
 
@@ -231,10 +232,10 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`label`](src/transport.rs#L112) | method | `MeshIngressKey` | pub | Stable, log-safe label for this ingress key, for audit / metric |
-| [`new`](src/transport.rs#L150) | method | `MeshIngressConfig` | pub | Construct a config for `group`, applying the secure defaults for |
-| [`effective_rate_limit_pps`](src/transport.rs#L161) | method | `MeshIngressConfig` | pub | The effective per-ingress rate limit: the operator override, or |
-| [`validate`](src/transport.rs#L177) | method | `MeshIngressConfig` | pub | Validate the config, rejecting shapes that cannot serve traffic. |
+| [`label`](src/transport.rs) | method | `MeshIngressKey` | pub | Stable, log-safe label for this ingress key, for audit / metric correlation. |
+| [`new`](src/transport.rs) | method | `MeshIngressConfig` | pub | Construct a config for `group`, applying the secure defaults for the CN prefix and rate limit. |
+| [`effective_rate_limit_pps`](src/transport.rs) | method | `MeshIngressConfig` | pub | The effective per-ingress rate limit: the operator override, or the secure `DEFAULT_RATE_LIMIT_PPS` default when unset. |
+| [`validate`](src/transport.rs) | method | `MeshIngressConfig` | pub | Validate the config, rejecting shapes that cannot serve traffic. |
 
 </details>
 <!-- END GENERATED -->

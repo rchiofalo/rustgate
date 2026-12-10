@@ -7,11 +7,16 @@
 //! follows `mod` declarations to every module, and records which modules
 //! each one uses (`crate::`, `super::`, `self::` and child paths) and every
 //! function it defines: free functions, methods, trait methods, trait impl
-//! methods, and functions nested inside other functions.
+//! methods, `extern` functions, functions nested inside other functions
+//! (including methods of types declared there and functions in `const`
+//! blocks), and functions written in the crate's own `macro_rules!`
+//! bodies.
 //!
-//! Test code is left out: `#[cfg(test)]` modules and items, and functions
-//! marked `#[test]`, `#[tokio::test]` or similar. Functions a macro
-//! generates are not seen, since only the source is read.
+//! Test code is left out: anything behind a `cfg` that requires `test`
+//! (`cfg(test)`, `cfg(all(test, ...))`), and functions marked `#[test]`,
+//! `#[tokio::test]` or similar. Code a build script generates or another
+//! crate's macro expands to is not seen, since only this crate's source
+//! files are read.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -27,8 +32,9 @@ pub struct Module {
     pub path: String,
     /// Source file, relative to the crate directory.
     pub file: PathBuf,
-    /// A `cfg` gate on the module (or a parent), other than `test`.
-    pub cfg: Option<String>,
+    /// `cfg` gates on the module and its parents, outermost first, other
+    /// than ones that only mean "not under test".
+    pub cfg: Vec<String>,
     /// Modules this one uses, by path.
     pub uses: BTreeSet<String>,
     /// Functions defined in this module (not in its child modules).
@@ -44,20 +50,19 @@ pub struct Function {
     pub kind: String,
     /// The type, trait or function it belongs to, if any.
     pub owner: Option<String>,
-    /// `pub`, `pub(crate)`, `private`, or `trait` for trait items and impls.
+    /// `pub`, `pub(crate)`, `private`, or `trait` for trait impl methods.
     pub visibility: String,
-    /// A `cfg` gate on the function, other than `test`.
-    pub cfg: Option<String>,
-    /// The first line of its doc comment.
+    /// `cfg` gates on the function and on the impl, trait or function
+    /// around it, outermost first. The module's own gates are shown on the
+    /// module.
+    pub cfg: Vec<String>,
+    /// The first sentence of its doc comment.
     pub doc: Option<String>,
-    /// Line of its name in the source file.
-    pub line: usize,
 }
 
 /// Read a target's module tree, starting at its root file.
 pub fn read(crate_dir: &Path, root_file: &Path) -> Result<Vec<Module>> {
-    let text = fs::read_to_string(root_file)
-        .with_context(|| format!("reading {}", root_file.display()))?;
+    let text = read_source(root_file)?;
     let file =
         syn::parse_file(&text).with_context(|| format!("parsing {}", root_file.display()))?;
     let dir = root_file.parent().unwrap_or(Path::new("."));
@@ -72,7 +77,7 @@ pub fn read(crate_dir: &Path, root_file: &Path) -> Result<Vec<Module>> {
             inline: false,
         },
         "",
-        None,
+        &[],
         &mut found,
     )?;
     let known: BTreeSet<String> = found.iter().map(|(m, _)| m.path.clone()).collect();
@@ -89,6 +94,10 @@ pub fn read(crate_dir: &Path, root_file: &Path) -> Result<Vec<Module>> {
             module
         })
         .collect())
+}
+
+fn read_source(path: &Path) -> Result<String> {
+    fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
 }
 
 /// Where a module's items sit.
@@ -110,7 +119,7 @@ fn walk(
     items: &[syn::Item],
     at: &Where<'_>,
     path: &str,
-    cfg: Option<String>,
+    cfg: &[String],
     out: &mut Found,
 ) -> Result<()> {
     let mut paths = Paths::default();
@@ -122,7 +131,7 @@ fn walk(
         if !matches!(item, syn::Item::Mod(_)) {
             paths.visit_item(item);
         }
-        collect(item, &mut functions);
+        collect(item, &[], &mut functions);
     }
     let file = at
         .source
@@ -133,7 +142,7 @@ fn walk(
         Module {
             path: path.to_string(),
             file,
-            cfg: cfg.clone(),
+            cfg: cfg.to_vec(),
             uses: BTreeSet::new(),
             functions,
         },
@@ -150,7 +159,7 @@ fn walk(
         } else {
             format!("{path}::{name}")
         };
-        let child_cfg = cfg_gate(&m.attrs).or_else(|| cfg.clone());
+        let child_cfg = joined(cfg, &cfg_gates(&m.attrs));
         if let Some((_, inner)) = &m.content {
             let children = at.children.join(&name);
             walk(
@@ -163,7 +172,7 @@ fn walk(
                     inline: true,
                 },
                 &child,
-                child_cfg,
+                &child_cfg,
                 out,
             )?;
             continue;
@@ -187,8 +196,7 @@ fn walk(
             // build script): nothing to read.
             continue;
         };
-        let text =
-            fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
+        let text = read_source(&file)?;
         let parsed =
             syn::parse_file(&text).with_context(|| format!("parsing {}", file.display()))?;
         let file_dir = file
@@ -204,31 +212,38 @@ fn walk(
                 inline: false,
             },
             &child,
-            child_cfg,
+            &child_cfg,
             out,
         )?;
     }
     Ok(())
 }
 
+/// `outer` followed by `inner`.
+fn joined(outer: &[String], inner: &[String]) -> Vec<String> {
+    outer.iter().chain(inner).cloned().collect()
+}
+
 /// Functions an item defines, including those nested in function bodies.
-fn collect(item: &syn::Item, out: &mut Vec<Function>) {
+/// `cfg` holds the gates of whatever encloses the item inside its module
+/// (an enclosing function), outermost first.
+fn collect(item: &syn::Item, cfg: &[String], out: &mut Vec<Function>) {
+    if is_test(item_attrs(item)) {
+        return;
+    }
     match item {
         syn::Item::Fn(f) => {
             let kind = fn_kind(&f.sig, "fn");
-            push(out, &f.sig, &f.attrs, kind, None, visibility(&f.vis));
-            nested(&f.block, &f.sig.ident.to_string(), out);
+            let gates = push(out, &f.sig, &f.attrs, kind, None, visibility(&f.vis), cfg);
+            nested(&f.block, &f.sig.ident.to_string(), &gates, out);
         }
         syn::Item::Impl(imp) => {
-            if is_test(&imp.attrs) {
-                return;
-            }
             let ty = type_name(&imp.self_ty);
             let (owner, trait_impl) = match &imp.trait_ {
                 Some((_, path, _)) => (format!("{} for {ty}", path_name(path)), true),
                 None => (ty, false),
             };
-            let impl_cfg = cfg_gate(&imp.attrs);
+            let impl_cfg = joined(cfg, &cfg_gates(&imp.attrs));
             for ii in &imp.items {
                 let syn::ImplItem::Fn(m) = ii else { continue };
                 if is_test(&m.attrs) {
@@ -239,36 +254,70 @@ fn collect(item: &syn::Item, out: &mut Vec<Function>) {
                 } else {
                     (fn_kind(&m.sig, "method"), visibility(&m.vis))
                 };
-                let before = out.len();
-                push(out, &m.sig, &m.attrs, kind, Some(owner.clone()), vis);
-                if let Some(f) = out.get_mut(before)
-                    && f.cfg.is_none()
-                {
-                    f.cfg.clone_from(&impl_cfg);
-                }
-                nested(&m.block, &m.sig.ident.to_string(), out);
+                let gates = push(
+                    out,
+                    &m.sig,
+                    &m.attrs,
+                    kind,
+                    Some(owner.clone()),
+                    vis,
+                    &impl_cfg,
+                );
+                nested(&m.block, &m.sig.ident.to_string(), &gates, out);
             }
         }
         syn::Item::Trait(t) => {
             let owner = format!("trait {}", t.ident);
+            let trait_cfg = joined(cfg, &cfg_gates(&t.attrs));
             for ti in &t.items {
                 let syn::TraitItem::Fn(m) = ti else { continue };
+                if is_test(&m.attrs) {
+                    continue;
+                }
                 let kind = if m.default.is_some() {
                     fn_kind(&m.sig, "trait method (default)")
                 } else {
                     fn_kind(&m.sig, "trait method")
                 };
-                push(
+                let gates = push(
                     out,
                     &m.sig,
                     &m.attrs,
                     kind,
                     Some(owner.clone()),
                     visibility(&t.vis),
+                    &trait_cfg,
                 );
                 if let Some(block) = &m.default {
-                    nested(block, &m.sig.ident.to_string(), out);
+                    nested(block, &m.sig.ident.to_string(), &gates, out);
                 }
+            }
+        }
+        syn::Item::ForeignMod(fm) => {
+            let block_cfg = joined(cfg, &cfg_gates(&fm.attrs));
+            for fi in &fm.items {
+                let syn::ForeignItem::Fn(f) = fi else {
+                    continue;
+                };
+                let kind = fn_kind(&f.sig, "extern fn");
+                let _ = push(
+                    out,
+                    &f.sig,
+                    &f.attrs,
+                    kind,
+                    None,
+                    visibility(&f.vis),
+                    &block_cfg,
+                );
+            }
+        }
+        // Functions inside `const _: () = { ... }` and similar blocks.
+        syn::Item::Const(c) => {
+            let gates = joined(cfg, &cfg_gates(&c.attrs));
+            let mut inner = InnerItems::default();
+            inner.visit_expr(&c.expr);
+            for item in inner.0 {
+                collect(&item, &gates, out);
             }
         }
         // A `macro_rules!` written in this crate: the functions its body
@@ -278,17 +327,17 @@ fn collect(item: &syn::Item, out: &mut Vec<Function>) {
                 .ident
                 .as_ref()
                 .map_or_else(|| "?".to_string(), ToString::to_string);
+            let gates = joined(cfg, &cfg_gates(&m.attrs));
             let mut found = Vec::new();
             macro_fns(m.mac.tokens.clone(), &mut found);
-            for (fname, vis, line) in found {
+            for (fname, vis) in found {
                 out.push(Function {
                     name: fname,
                     kind: "fn in macro".to_string(),
                     owner: Some(format!("macro {name}!")),
                     visibility: vis,
-                    cfg: cfg_gate(&m.attrs),
+                    cfg: gates.clone(),
                     doc: None,
-                    line,
                 });
             }
         }
@@ -296,9 +345,80 @@ fn collect(item: &syn::Item, out: &mut Vec<Function>) {
     }
 }
 
+/// Items declared directly inside a block or expression: functions, impls,
+/// traits, `extern` blocks and `const` items. Their own bodies are visited
+/// when each is collected.
+#[derive(Default)]
+struct InnerItems(Vec<syn::Item>);
+
+impl<'ast> Visit<'ast> for InnerItems {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        match item {
+            syn::Item::Fn(_)
+            | syn::Item::Impl(_)
+            | syn::Item::Trait(_)
+            | syn::Item::ForeignMod(_)
+            | syn::Item::Const(_) => self.0.push(item.clone()),
+            // A module declared inside a function: look inside it too.
+            _ => syn::visit::visit_item(self, item),
+        }
+    }
+}
+
+/// Items declared inside a function body. A function is listed as nested
+/// in `parent`; an impl, trait or `extern` block is listed under its own
+/// owner, like one at module level.
+fn nested(block: &syn::Block, parent: &str, cfg: &[String], out: &mut Vec<Function>) {
+    let mut inner = InnerItems::default();
+    inner.visit_block(block);
+    for item in inner.0 {
+        if let syn::Item::Fn(f) = &item {
+            if is_test(&f.attrs) {
+                continue;
+            }
+            let kind = fn_kind(&f.sig, "nested fn");
+            let gates = push(
+                out,
+                &f.sig,
+                &f.attrs,
+                kind,
+                Some(format!("fn {parent}")),
+                "private".into(),
+                cfg,
+            );
+            nested(&f.block, &f.sig.ident.to_string(), &gates, out);
+        } else {
+            collect(&item, cfg, out);
+        }
+    }
+}
+
+/// Record a function and return its full list of `cfg` gates (those of
+/// what encloses it, then its own), for anything nested inside it.
+fn push(
+    out: &mut Vec<Function>,
+    sig: &syn::Signature,
+    attrs: &[syn::Attribute],
+    kind: String,
+    owner: Option<String>,
+    visibility: String,
+    enclosing_cfg: &[String],
+) -> Vec<String> {
+    let gates = joined(enclosing_cfg, &cfg_gates(attrs));
+    out.push(Function {
+        name: sig.ident.to_string(),
+        kind,
+        owner,
+        visibility,
+        cfg: gates.clone(),
+        doc: doc_summary(attrs),
+    });
+    gates
+}
+
 /// `fn name` definitions inside a macro body, with the visibility written
-/// before them. `$name` metavariables are skipped: they are not names.
-fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String, usize)>) {
+/// right before them. `$name` metavariables are skipped: they are not names.
+fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) {
     use proc_macro2::TokenTree;
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (i, tt) in trees.iter().enumerate() {
@@ -308,91 +428,210 @@ fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String, us
                 let Some(TokenTree::Ident(name)) = trees.get(i + 1) else {
                     continue;
                 };
-                if i > 0
-                    && matches!(trees.get(i - 1), Some(TokenTree::Punct(p)) if p.as_char() == '$')
-                {
-                    continue;
-                }
-                let vis = trees[..i]
-                    .iter()
-                    .rev()
-                    .take(6)
-                    .collect::<Vec<_>>()
-                    .windows(2)
-                    .find_map(|w| match (w[1], w[0]) {
-                        (TokenTree::Ident(p), TokenTree::Group(g)) if p == "pub" => {
-                            Some(format!("pub({})", g.stream()))
+                // Walk back over qualifiers (`async`, `const`, `unsafe`,
+                // `extern "C"`) to what is written before them.
+                let mut j = i;
+                while j > 0 {
+                    match &trees[j - 1] {
+                        TokenTree::Ident(q)
+                            if q == "async" || q == "const" || q == "unsafe" || q == "extern" =>
+                        {
+                            j -= 1
                         }
-                        _ => None,
-                    })
-                    .or_else(|| {
-                        trees[..i]
-                            .iter()
-                            .rev()
-                            .take(4)
-                            .any(|t| matches!(t, TokenTree::Ident(p) if p == "pub"))
-                            .then(|| "pub".to_string())
-                    })
-                    .unwrap_or_else(|| "private".to_string());
-                out.push((name.to_string(), vis, name.span().start().line));
+                        TokenTree::Literal(_) => j -= 1,
+                        _ => break,
+                    }
+                }
+                let vis = match (
+                    j.checked_sub(2).map(|k| &trees[k]),
+                    j.checked_sub(1).map(|k| &trees[k]),
+                ) {
+                    (Some(TokenTree::Ident(p)), Some(TokenTree::Group(g))) if p == "pub" => {
+                        format!("pub({})", g.stream())
+                    }
+                    (_, Some(TokenTree::Ident(p))) if p == "pub" => "pub".to_string(),
+                    _ => "private".to_string(),
+                };
+                out.push((name.to_string(), vis));
             }
             _ => {}
         }
     }
 }
 
-/// Functions declared inside a function body.
-fn nested(block: &syn::Block, parent: &str, out: &mut Vec<Function>) {
-    #[derive(Default)]
-    struct Inner(Vec<syn::ItemFn>);
-    impl<'ast> Visit<'ast> for Inner {
-        fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
-            self.0.push(f.clone());
-        }
-        // Closures and nested items of nested functions are reached
-        // through the recursive call in `nested`.
-    }
-    let mut inner = Inner::default();
-    for stmt in &block.stmts {
-        inner.visit_stmt(stmt);
-    }
-    for f in inner.0 {
-        if is_test(&f.attrs) {
-            continue;
-        }
-        let kind = fn_kind(&f.sig, "nested fn");
-        push(
-            out,
-            &f.sig,
-            &f.attrs,
-            kind,
-            Some(format!("fn {parent}")),
-            "private".into(),
-        );
-        nested(&f.block, &f.sig.ident.to_string(), out);
+/// An item's attributes, for the kinds that have any.
+fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
+    match item {
+        syn::Item::Const(i) => &i.attrs,
+        syn::Item::Enum(i) => &i.attrs,
+        syn::Item::ExternCrate(i) => &i.attrs,
+        syn::Item::Fn(i) => &i.attrs,
+        syn::Item::ForeignMod(i) => &i.attrs,
+        syn::Item::Impl(i) => &i.attrs,
+        syn::Item::Macro(i) => &i.attrs,
+        syn::Item::Mod(i) => &i.attrs,
+        syn::Item::Static(i) => &i.attrs,
+        syn::Item::Struct(i) => &i.attrs,
+        syn::Item::Trait(i) => &i.attrs,
+        syn::Item::TraitAlias(i) => &i.attrs,
+        syn::Item::Type(i) => &i.attrs,
+        syn::Item::Union(i) => &i.attrs,
+        syn::Item::Use(i) => &i.attrs,
+        _ => &[],
     }
 }
 
-fn push(
-    out: &mut Vec<Function>,
-    sig: &syn::Signature,
-    attrs: &[syn::Attribute],
-    kind: String,
-    owner: Option<String>,
-    visibility: String,
-) {
-    if is_test(attrs) {
-        return;
+/// Test-only code: a `cfg` that requires `test`, or a test attribute such
+/// as `#[test]`, `#[tokio::test]` or `#[rstest]`.
+fn is_test(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|a| {
+        let last = a
+            .path()
+            .segments
+            .last()
+            .map(|s| s.ident.to_string())
+            .unwrap_or_default();
+        if matches!(last.as_str(), "test" | "rstest" | "bench" | "test_case") {
+            return true;
+        }
+        a.path().is_ident("cfg") && a.parse_args::<syn::Meta>().is_ok_and(|m| requires_test(&m))
+    })
+}
+
+/// Whether a `cfg` predicate can only hold under `test`.
+fn requires_test(meta: &syn::Meta) -> bool {
+    match meta {
+        syn::Meta::Path(p) => p.is_ident("test"),
+        syn::Meta::List(list) => {
+            let args = list.parse_args_with(
+                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            );
+            let Ok(args) = args else { return false };
+            if list.path.is_ident("all") {
+                args.iter().any(requires_test)
+            } else if list.path.is_ident("any") {
+                !args.is_empty() && args.iter().all(requires_test)
+            } else {
+                // `not(...)` and anything else never requires `test`.
+                false
+            }
+        }
+        syn::Meta::NameValue(_) => false,
     }
-    out.push(Function {
-        name: sig.ident.to_string(),
-        kind,
-        owner,
-        visibility,
-        cfg: cfg_gate(attrs),
-        doc: first_doc_line(attrs),
-        line: sig.ident.span().start().line,
-    });
+}
+
+/// Every `cfg(...)` on an item, as `cfg(...)` with normalised spacing.
+/// `cfg(not(test))` is dropped: it is true in every non-test build.
+fn cfg_gates(attrs: &[syn::Attribute]) -> Vec<String> {
+    attrs
+        .iter()
+        .filter(|a| a.path().is_ident("cfg"))
+        .filter_map(|a| a.meta.require_list().ok())
+        .map(|l| normalize_tokens(&l.tokens.to_string()))
+        .filter(|t| t != "not(test)")
+        .map(|t| format!("cfg({t})"))
+        .collect()
+}
+
+/// Token text with a fixed spacing that does not depend on how
+/// `proc_macro2` prints tokens: no spaces except after `,` and around
+/// `=`, and string literals kept as written.
+fn normalize_tokens(tokens: &str) -> String {
+    let mut out = String::new();
+    let mut in_str = false;
+    let mut escaped = false;
+    for c in tokens.chars() {
+        if in_str {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_str = true;
+                out.push(c);
+            }
+            c if c.is_whitespace() => {}
+            ',' => out.push_str(", "),
+            '=' => out.push_str(" = "),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// The first sentence of an item's doc comment: its first paragraph, up
+/// to the first full stop followed by a space or the end.
+fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
+    let mut lines = Vec::new();
+    for a in attrs {
+        if !a.path().is_ident("doc") {
+            continue;
+        }
+        let syn::Meta::NameValue(nv) = &a.meta else {
+            continue;
+        };
+        let syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(s),
+            ..
+        }) = &nv.value
+        else {
+            continue;
+        };
+        for line in s.value().lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                if !lines.is_empty() {
+                    return summary(&lines.join(" "));
+                }
+            } else {
+                lines.push(line.to_string());
+            }
+        }
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        summary(&lines.join(" "))
+    }
+}
+
+/// Text up to its first sentence end, or all of it. A sentence ends at a
+/// `.` followed by a space or the end, outside code spans and parentheses,
+/// and not right after an abbreviation such as `e.g.` or `i.e.`.
+fn summary(paragraph: &str) -> Option<String> {
+    const ABBREVIATIONS: [&str; 6] = ["e.g", "i.e", "vs", "cf", "approx", "incl"];
+    let mut in_code = false;
+    let mut depth = 0usize;
+    let chars: Vec<char> = paragraph.chars().collect();
+    for (i, c) in chars.iter().enumerate() {
+        match c {
+            '`' => in_code = !in_code,
+            '(' if !in_code => depth += 1,
+            ')' if !in_code => depth = depth.saturating_sub(1),
+            '.' if !in_code && depth == 0 && chars.get(i + 1).is_none_or(|n| *n == ' ') => {
+                let word: String = chars[..i]
+                    .iter()
+                    .rev()
+                    .take_while(|w| !w.is_whitespace() && **w != '(')
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                if !ABBREVIATIONS.contains(&word.to_lowercase().as_str()) {
+                    return Some(chars[..=i].iter().collect());
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(paragraph.to_string())
 }
 
 /// `kind`, prefixed with `const`, `async` and `unsafe` as the signature says.
@@ -476,89 +715,7 @@ fn path_name(path: &syn::Path) -> String {
     out
 }
 
-fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
-    match item {
-        syn::Item::Fn(i) => &i.attrs,
-        syn::Item::Impl(i) => &i.attrs,
-        syn::Item::Mod(i) => &i.attrs,
-        syn::Item::Trait(i) => &i.attrs,
-        syn::Item::Struct(i) => &i.attrs,
-        syn::Item::Enum(i) => &i.attrs,
-        syn::Item::Use(i) => &i.attrs,
-        syn::Item::Const(i) => &i.attrs,
-        syn::Item::Static(i) => &i.attrs,
-        _ => &[],
-    }
-}
-
-/// Test-only code: `#[cfg(test)]`, or a test attribute such as `#[test]`,
-/// `#[tokio::test]` or `#[rstest]`.
-fn is_test(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|a| {
-        let last = a
-            .path()
-            .segments
-            .last()
-            .map(|s| s.ident.to_string())
-            .unwrap_or_default();
-        if matches!(last.as_str(), "test" | "rstest" | "bench" | "test_case") {
-            return true;
-        }
-        a.path().is_ident("cfg")
-            && a.meta
-                .require_list()
-                .map(|l| l.tokens.to_string().replace(' ', ""))
-                .is_ok_and(|t| t == "test")
-    })
-}
-
-/// The `cfg(...)` on an item, other than `cfg(test)`, as written.
-fn cfg_gate(attrs: &[syn::Attribute]) -> Option<String> {
-    attrs.iter().find_map(|a| {
-        if !a.path().is_ident("cfg") {
-            return None;
-        }
-        let tokens = a.meta.require_list().ok()?.tokens.to_string();
-        if tokens.replace(' ', "") == "test" {
-            return None;
-        }
-        Some(format!("cfg({})", tidy(&tokens)))
-    })
-}
-
-/// Token text with the spaces `to_string` adds around punctuation removed.
-fn tidy(tokens: &str) -> String {
-    tokens
-        .replace(" ,", ",")
-        .replace("( ", "(")
-        .replace(" (", "(")
-        .replace(" )", ")")
-}
-
-fn first_doc_line(attrs: &[syn::Attribute]) -> Option<String> {
-    for a in attrs {
-        if !a.path().is_ident("doc") {
-            continue;
-        }
-        let syn::Meta::NameValue(nv) = &a.meta else {
-            continue;
-        };
-        let syn::Expr::Lit(syn::ExprLit {
-            lit: syn::Lit::Str(s),
-            ..
-        }) = &nv.value
-        else {
-            continue;
-        };
-        let line = s.value();
-        let line = line.trim();
-        if !line.is_empty() {
-            return Some(line.to_string());
-        }
-    }
-    None
-}
-
+/// The file a `#[path = "..."]` attribute names, if any.
 fn path_attr(attrs: &[syn::Attribute]) -> Option<String> {
     attrs.iter().find_map(|a| {
         if !a.path().is_ident("path") {
@@ -671,9 +828,7 @@ mod tests {
         let file = syn::parse_file(src).unwrap();
         let mut out = Vec::new();
         for item in &file.items {
-            if !is_test(item_attrs(item)) {
-                collect(item, &mut out);
-            }
+            collect(item, &[], &mut out);
         }
         out
     }
@@ -685,40 +840,55 @@ mod tests {
     #[test]
     fn every_kind_of_function_is_collected() {
         let src = r#"
-            /// Free function.
-            pub fn free() { fn inner() {} }
+            /// Free function. More detail.
+            pub fn free() {
+                fn inner() {}
+                struct Local;
+                impl Local { fn local_method(&self) {} }
+            }
             struct S;
             impl S { pub(crate) fn method(&self) {} async fn later() {} }
             trait T { fn required(&self); fn provided(&self) {} }
             impl T for S { fn required(&self) {} }
             #[cfg(feature = "x")]
             const fn gated() {}
+            const _: () = { fn in_const() {} };
+            extern "C" { fn ffi(); }
             macro_rules! make { () => { pub(crate) fn generated() {} fn $name() {} } }
+            macro_rules! quiet { () => { pub struct X; fn private_one() {} } }
         "#;
         assert_eq!(
             names(src),
             [
                 "free",
                 "inner",
+                "local_method",
                 "method",
                 "later",
                 "required",
                 "provided",
                 "required",
                 "gated",
-                "generated"
+                "in_const",
+                "ffi",
+                "generated",
+                "private_one"
             ]
         );
         let all = functions(src);
         let by = |n: &str| all.iter().find(|f| f.name == n).unwrap();
         assert_eq!(by("free").doc.as_deref(), Some("Free function."));
         assert_eq!(by("inner").owner.as_deref(), Some("fn free"));
+        assert_eq!(by("local_method").owner.as_deref(), Some("Local"));
         assert_eq!(by("method").visibility, "pub(crate)");
         assert_eq!(by("later").kind, "async method");
         assert_eq!(by("gated").kind, "const fn");
-        assert_eq!(by("gated").cfg.as_deref(), Some("cfg(feature = \"x\")"));
+        assert_eq!(by("gated").cfg, ["cfg(feature = \"x\")"]);
+        assert_eq!(by("ffi").kind, "extern fn");
         assert_eq!(by("generated").owner.as_deref(), Some("macro make!"));
         assert_eq!(by("generated").visibility, "pub(crate)");
+        // `pub` belongs to the struct, not to the function after it.
+        assert_eq!(by("private_one").visibility, "private");
     }
 
     #[test]
@@ -727,16 +897,86 @@ mod tests {
             fn kept() {}
             #[test]
             fn a_test() {}
-            #[tokio::test]
+            #[tokio::test(flavor = "multi_thread")]
             async fn an_async_test() {}
             #[cfg(test)]
             fn helper() {}
+            #[cfg(all(test, feature = "x"))]
+            fn helper_with_feature() {}
+            #[cfg(not(test))]
+            fn production_only() {}
+            #[cfg(any(test, feature = "x"))]
+            fn also_production() {}
             #[cfg(test)]
             impl Kept { fn test_only(&self) {} }
             struct Kept;
-            impl Kept { #[cfg(test)] fn also_test_only() {} fn real(&self) {} }
+            impl Kept { #[cfg(test)] fn also_test_only() { fn nested_in_test() {} } fn real(&self) {} }
+            trait Tr { #[cfg(test)] fn t() { fn nested_too() {} } }
+            #[cfg(test)]
+            macro_rules! test_macro { () => { fn from_test_macro() {} } }
         "#;
-        assert_eq!(names(src), ["kept", "real"]);
+        assert_eq!(
+            names(src),
+            ["kept", "production_only", "also_production", "real"]
+        );
+        let all = functions(src);
+        // `cfg(not(test))` holds in every real build, so it is not shown.
+        assert!(
+            all.iter()
+                .find(|f| f.name == "production_only")
+                .unwrap()
+                .cfg
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn cfg_gates_combine_from_every_level() {
+        let src = r#"
+            #[cfg(a)]
+            #[cfg(b)]
+            fn two() { fn inherits() {} }
+            #[cfg(c)]
+            impl S { #[cfg(d)] fn both(&self) {} }
+            #[cfg(e)]
+            trait T { fn from_trait(&self) {} }
+        "#;
+        let all = functions(src);
+        let cfg = |n: &str| all.iter().find(|f| f.name == n).unwrap().cfg.clone();
+        assert_eq!(cfg("two"), ["cfg(a)", "cfg(b)"]);
+        assert_eq!(cfg("inherits"), ["cfg(a)", "cfg(b)"]);
+        assert_eq!(cfg("both"), ["cfg(c)", "cfg(d)"]);
+        assert_eq!(cfg("from_trait"), ["cfg(e)"]);
+    }
+
+    #[test]
+    fn cfg_text_does_not_depend_on_token_spacing() {
+        assert_eq!(
+            normalize_tokens("all ( feature = \"a b\" , unix )"),
+            "all(feature = \"a b\", unix)"
+        );
+        assert_eq!(normalize_tokens("feature=\"x\""), "feature = \"x\"");
+    }
+
+    #[test]
+    fn doc_summary_is_the_first_sentence() {
+        assert_eq!(
+            summary("Does a thing. Then more.").as_deref(),
+            Some("Does a thing.")
+        );
+        assert_eq!(
+            summary("Uses `a.b` here. Rest").as_deref(),
+            Some("Uses `a.b` here.")
+        );
+        assert_eq!(summary("No full stop").as_deref(), Some("No full stop"));
+        assert_eq!(
+            summary("Returns true when on (i.e. enabled). More.").as_deref(),
+            Some("Returns true when on (i.e. enabled).")
+        );
+        assert_eq!(
+            summary("Borrow the table, e.g. for tests. More.").as_deref(),
+            Some("Borrow the table, e.g. for tests.")
+        );
     }
 
     #[test]

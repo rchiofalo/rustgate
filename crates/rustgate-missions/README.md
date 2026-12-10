@@ -121,13 +121,14 @@ plus a content-fetch URL across the mesh.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_missions["rustgate-missions"]
   c_rustgate_2d_admin["rustgate-admin"] -.-> c_rustgate_2d_missions
   c_rustgate_2d_server["rustgate-server"] -.-> c_rustgate_2d_missions
@@ -148,12 +149,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-missions"]
@@ -178,7 +179,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-30 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+30 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -192,7 +193,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`io`](src/error.rs#L119) | method | `MissionsError` | pub(crate) | Build a [`MissionsError::Io`] tagged with the path being |
+| [`io`](src/error.rs) | method | `MissionsError` | pub(crate) | Build a `MissionsError::Io` tagged with the path being touched. |
 
 </details>
 
@@ -201,7 +202,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`parse_manifest_xml`](src/manifest.rs#L120) | fn |  | pub | Parse a raw `manifest.xml` byte slice into a |
+| [`parse_manifest_xml`](src/manifest.rs) | fn |  | pub | Parse a raw `manifest.xml` byte slice into a `MissionPackageManifest`. |
 
 </details>
 
@@ -210,11 +211,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`extract_boundary`](src/multipart.rs#L40) | fn |  | pub | Extract the `boundary=` token from a `Content-Type` header value. |
-| [`find_bytes`](src/multipart.rs#L54) | fn |  | private | Find the first byte offset of `needle` within `haystack`. |
-| [`split_parts`](src/multipart.rs#L74) | fn |  | private | Yield the byte ranges between successive `delimiter` occurrences in |
-| [`extract_multipart_field`](src/multipart.rs#L108) | fn |  | pub | Return the raw bytes of the multipart part whose |
-| [`extract_multipart_filename`](src/multipart.rs#L149) | fn |  | pub | Return the `filename="…"` attribute of the first |
+| [`extract_boundary`](src/multipart.rs) | fn |  | pub | Extract the `boundary=` token from a `Content-Type` header value. |
+| [`find_bytes`](src/multipart.rs) | fn |  | private | Find the first byte offset of `needle` within `haystack`. |
+| [`split_parts`](src/multipart.rs) | fn |  | private | Yield the byte ranges between successive `delimiter` occurrences in `body`, mirroring `str::split` over raw bytes. |
+| [`extract_multipart_field`](src/multipart.rs) | fn |  | pub | Return the raw bytes of the multipart part whose `Content-Disposition` header contains `name="<field>"`. |
+| [`extract_multipart_filename`](src/multipart.rs) | fn |  | pub | Return the `filename="…"` attribute of the first `Content-Disposition` header in `body` that carries one. |
 
 </details>
 
@@ -223,29 +224,29 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`default`](src/store.rs#L61) | trait impl method | `Default for StoreLimits` | trait |  |
-| [`with_max_total_bytes`](src/store.rs#L74) | method | `StoreLimits` | pub | Override [`StoreLimits::max_total_bytes`] with a builder-style |
-| [`with_max_package_bytes`](src/store.rs#L81) | method | `StoreLimits` | pub | Override [`StoreLimits::max_package_bytes`]. |
-| [`new`](src/store.rs#L170) | async method | `PackageStore` | pub | Create a store rooted at `base_dir`, with `integrity_key` |
-| [`package_path`](src/store.rs#L197) | method | `PackageStore` | private | Path to the on-disk ZIP body for `hash`. |
-| [`meta_path`](src/store.rs#L202) | method | `PackageStore` | private | Path to the sidecar JSON for `hash`. |
-| [`upload`](src/store.rs#L226) | async method | `PackageStore` | pub | Upload a package body. |
-| [`download`](src/store.rs#L323) | async method | `PackageStore` | pub | Read a package body by hash, after verifying its sidecar |
-| [`metadata`](src/store.rs#L352) | async method | `PackageStore` | pub | Look up the metadata for a package without reading its body. |
-| [`delete`](src/store.rs#L372) | async method | `PackageStore` | pub | Delete a package and its sidecar. |
-| [`list`](src/store.rs#L415) | async method | `PackageStore` | pub | List every stored package's metadata, sorted by `upload_time` |
-| [`current_total_bytes`](src/store.rs#L471) | async method | `PackageStore` | pub | Sum of every currently-stored package body in bytes. Useful |
-| [`limits`](src/store.rs#L476) | method | `PackageStore` | pub | Clone of the configured [`StoreLimits`]. |
-| [`hex_sha256`](src/store.rs#L482) | fn |  | private | Lowercase hex SHA-256 of `data`. |
-| [`is_valid_hex_hash`](src/store.rs#L489) | fn |  | private | Validate that `s` is exactly 64 lowercase-hex characters. |
-| [`canonical_tag_input`](src/store.rs#L503) | fn |  | private | Build the canonical byte sequence that the HMAC tag covers. |
-| [`hex_encode`](src/store.rs#L521) | fn |  | private | Hex-encode a byte slice (lowercase). Local helper so we do not |
-| [`hex_decode`](src/store.rs#L530) | fn |  | private | Decode a lowercase-hex string to bytes. |
-| [`decode_nibble`](src/store.rs#L546) | fn |  | private |  |
-| [`build_envelope`](src/store.rs#L558) | fn |  | private | Build a [`SidecarEnvelope`] by computing the HMAC tag over the |
-| [`verify_envelope`](src/store.rs#L568) | fn |  | private | Verify the HMAC tag inside a [`SidecarEnvelope`] against its |
-| [`read_envelope`](src/store.rs#L576) | async fn |  | private | Read and JSON-parse a sidecar file. |
-| [`compute_initial_total`](src/store.rs#L589) | async fn |  | private | Walk the base directory at construction time and sum every |
+| [`default`](src/store.rs) | trait impl method | `Default for StoreLimits` | trait |  |
+| [`with_max_total_bytes`](src/store.rs) | method | `StoreLimits` | pub | Override `StoreLimits::max_total_bytes` with a builder-style setter so test code and CLI parsers can tune one cap without re-stating both. |
+| [`with_max_package_bytes`](src/store.rs) | method | `StoreLimits` | pub | Override `StoreLimits::max_package_bytes`. |
+| [`new`](src/store.rs) | async method | `PackageStore` | pub | Create a store rooted at `base_dir`, with `integrity_key` used for HMAC-SHA256 tagging of sidecar metadata. |
+| [`package_path`](src/store.rs) | method | `PackageStore` | private | Path to the on-disk ZIP body for `hash`. |
+| [`meta_path`](src/store.rs) | method | `PackageStore` | private | Path to the sidecar JSON for `hash`. |
+| [`upload`](src/store.rs) | async method | `PackageStore` | pub | Upload a package body. |
+| [`download`](src/store.rs) | async method | `PackageStore` | pub | Read a package body by hash, after verifying its sidecar integrity tag. |
+| [`metadata`](src/store.rs) | async method | `PackageStore` | pub | Look up the metadata for a package without reading its body. |
+| [`delete`](src/store.rs) | async method | `PackageStore` | pub | Delete a package and its sidecar. |
+| [`list`](src/store.rs) | async method | `PackageStore` | pub | List every stored package's metadata, sorted by `upload_time` descending (newest first). |
+| [`current_total_bytes`](src/store.rs) | async method | `PackageStore` | pub | Sum of every currently-stored package body in bytes. |
+| [`limits`](src/store.rs) | method | `PackageStore` | pub | Clone of the configured `StoreLimits`. |
+| [`hex_sha256`](src/store.rs) | fn |  | private | Lowercase hex SHA-256 of `data`. |
+| [`is_valid_hex_hash`](src/store.rs) | fn |  | private | Validate that `s` is exactly 64 lowercase-hex characters. |
+| [`canonical_tag_input`](src/store.rs) | fn |  | private | Build the canonical byte sequence that the HMAC tag covers. |
+| [`hex_encode`](src/store.rs) | fn |  | private | Hex-encode a byte slice (lowercase). |
+| [`hex_decode`](src/store.rs) | fn |  | private | Decode a lowercase-hex string to bytes. |
+| [`decode_nibble`](src/store.rs) | fn |  | private |  |
+| [`build_envelope`](src/store.rs) | fn |  | private | Build a `SidecarEnvelope` by computing the HMAC tag over the canonical metadata blob. |
+| [`verify_envelope`](src/store.rs) | fn |  | private | Verify the HMAC tag inside a `SidecarEnvelope` against its metadata using constant-time comparison. |
+| [`read_envelope`](src/store.rs) | async fn |  | private | Read and JSON-parse a sidecar file. |
+| [`compute_initial_total`](src/store.rs) | async fn |  | private | Walk the base directory at construction time and sum every verified sidecar's `size`. |
 
 </details>
 <!-- END GENERATED -->

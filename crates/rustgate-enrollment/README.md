@@ -62,13 +62,14 @@ mode `0o077` permissions gate, `Zeroizing<String>` return).
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_enrollment["rustgate-enrollment"]
   c_rustgate_2d_admin["rustgate-admin"] -.-> c_rustgate_2d_enrollment
   c_rustgate_2d_server["rustgate-server"] -.-> c_rustgate_2d_enrollment
@@ -91,12 +92,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-enrollment"]
@@ -204,7 +205,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-191 functions in 21 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+191 functions in 21 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -218,9 +219,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/auth.rs#L19) | trait impl method | `Debug for Credentials` | trait |  |
-| [`new`](src/auth.rs#L32) | method | `Credentials` | pub | Create a new set of credentials. |
-| [`validate`](src/auth.rs#L39) | method | `Credentials` | pub | Validate a Basic Auth header value. Returns the username on success. |
+| [`fmt`](src/auth.rs) | trait impl method | `Debug for Credentials` | trait |  |
+| [`new`](src/auth.rs) | method | `Credentials` | pub | Create a new set of credentials. |
+| [`validate`](src/auth.rs) | method | `Credentials` | pub | Validate a Basic Auth header value. |
 
 </details>
 
@@ -229,12 +230,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`is_post_quantum`](src/ca_algorithm.rs#L79) | const method | `CaAlgorithm` | pub | Whether this algorithm is a post-quantum (ML-DSA) variant. |
-| [`is_composite_required`](src/ca_algorithm.rs#L92) | const method | `CaAlgorithm` | pub | Whether ADR 0019 calls for a Composite (hybrid) ML-DSA + ECDSA |
-| [`as_str`](src/ca_algorithm.rs#L101) | const method | `CaAlgorithm` | pub | The canonical CLI/config spelling for this algorithm. |
-| [`default`](src/ca_algorithm.rs#L120) | trait impl method | `Default for CaAlgorithm` | trait | ECDSA P-384, the CNSA 2.0 classical curve and the rcgen default since |
-| [`fmt`](src/ca_algorithm.rs#L126) | trait impl method | `Display for CaAlgorithm` | trait |  |
-| [`from_str`](src/ca_algorithm.rs#L134) | trait impl method | `FromStr for CaAlgorithm` | trait |  |
+| [`is_post_quantum`](src/ca_algorithm.rs) | const method | `CaAlgorithm` | pub | Whether this algorithm is a post-quantum (ML-DSA) variant. |
+| [`is_composite_required`](src/ca_algorithm.rs) | const method | `CaAlgorithm` | pub | Whether ADR 0019 calls for a Composite (hybrid) ML-DSA + ECDSA certificate for this algorithm during the transition window. |
+| [`as_str`](src/ca_algorithm.rs) | const method | `CaAlgorithm` | pub | The canonical CLI/config spelling for this algorithm. |
+| [`default`](src/ca_algorithm.rs) | trait impl method | `Default for CaAlgorithm` | trait | ECDSA P-384, the CNSA 2.0 classical curve and the rcgen default since 0.14.11. |
+| [`fmt`](src/ca_algorithm.rs) | trait impl method | `Display for CaAlgorithm` | trait |  |
+| [`from_str`](src/ca_algorithm.rs) | trait impl method | `FromStr for CaAlgorithm` | trait |  |
 
 </details>
 
@@ -243,8 +244,8 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`build_certs_only_bag`](src/cms_bag.rs#L26) | fn |  | pub | Build a PKCS#7 certs-only bag from one or more DER-encoded X.509 |
-| [`build_certs_only_base64`](src/cms_bag.rs#L55) | fn |  | pub | Build a PKCS#7 certs-only bag and return it as base64-encoded text. |
+| [`build_certs_only_bag`](src/cms_bag.rs) | fn |  | pub | Build a PKCS#7 certs-only bag from one or more DER-encoded X.509 certificates and return the result as DER bytes. |
+| [`build_certs_only_base64`](src/cms_bag.rs) | fn |  | pub | Build a PKCS#7 certs-only bag and return it as base64-encoded text. |
 
 </details>
 
@@ -253,10 +254,10 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/contacts.rs#L55) | trait impl method | `Debug for CachedContactsProvider` | trait |  |
-| [`new`](src/contacts.rs#L64) | method | `CachedContactsProvider` | pub | Create a new caching wrapper with a custom TTL. |
-| [`get`](src/contacts.rs#L73) | async method | `CachedContactsProvider` | pub | Retrieve contacts, serving from cache when fresh. |
-| [`cached_contacts_provider`](src/contacts.rs#L104) | fn |  | pub | Wrap a [`ContactsProvider`] with a TTL cache, returning a new [`ContactsProvider`]. |
+| [`fmt`](src/contacts.rs) | trait impl method | `Debug for CachedContactsProvider` | trait |  |
+| [`new`](src/contacts.rs) | method | `CachedContactsProvider` | pub | Create a new caching wrapper with a custom TTL. |
+| [`get`](src/contacts.rs) | async method | `CachedContactsProvider` | pub | Retrieve contacts, serving from cache when fresh. |
+| [`cached_contacts_provider`](src/contacts.rs) | fn |  | pub | Wrap a `ContactsProvider` with a TTL cache, returning a new `ContactsProvider`. |
 
 </details>
 
@@ -265,39 +266,39 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/datapackage.rs#L92) | trait impl method | `Debug for SigningCa` | trait |  |
-| [`new`](src/datapackage.rs#L113) | async method | `DataPackageStore` | pub | Create a new store rooted at `base_dir`. Creates the directory if it |
-| [`with_strict_signatures`](src/datapackage.rs#L131) | method | `DataPackageStore` | pub | Enable strict signature enforcement: unsigned uploads are rejected, and |
-| [`with_signing_ca`](src/datapackage.rs#L146) | method | `DataPackageStore` | pub | Set the CA certificate (DER-encoded) used to verify package signatures. |
-| [`with_previous_signing_ca`](src/datapackage.rs#L166) | method | `DataPackageStore` | pub | Add a previous signing CA (DER-encoded certificate) after a rotation. |
-| [`strict_signatures`](src/datapackage.rs#L178) | method | `DataPackageStore` | pub | Returns whether strict signature mode is active. |
-| [`upload`](src/datapackage.rs#L187) | async method | `DataPackageStore` | pub | Store a data package, optionally with a detached signature. |
-| [`upload_with_signature`](src/datapackage.rs#L198) | async method | `DataPackageStore` | pub | Store a data package with an optional base64-encoded detached signature. |
-| [`download`](src/datapackage.rs#L297) | async method | `DataPackageStore` | pub | Read a data package by its SHA-256 hash. Returns `(metadata, bytes)`. |
-| [`metadata_refusal`](src/datapackage.rs#L335) | method | `DataPackageStore` | private | Why the metadata alone rules out serving the package stored under |
-| [`signing_cas`](src/datapackage.rs#L361) | method | `DataPackageStore` | private | The current and previous signing CAs. |
-| [`record_signer`](src/datapackage.rs#L372) | async method | `DataPackageStore` | private | Record the signer of a package stored before signers were recorded, |
-| [`search`](src/datapackage.rs#L397) | async method | `DataPackageStore` | pub | Search packages by keyword (matches against name and creator_uid). |
-| [`read_meta`](src/datapackage.rs#L437) | async method | `DataPackageStore` | private |  |
-| [`package_path`](src/datapackage.rs#L442) | method | `DataPackageStore` | private |  |
-| [`meta_path`](src/datapackage.rs#L446) | method | `DataPackageStore` | private |  |
-| [`reason`](src/datapackage.rs#L478) | method | `Refusal` | private | The audit `reason`. |
-| [`report`](src/datapackage.rs#L493) | method | `Refusal` | private | Log and audit the refusal, and return the error for the caller. |
-| [`check_content`](src/datapackage.rs#L561) | fn |  | private | The checks that need a package's bytes: its content against its hash, |
-| [`write_atomically`](src/datapackage.rs#L601) | async fn |  | private | Write `bytes` to `path` through a temporary file and a rename, so a |
-| [`write_atomically_blocking`](src/datapackage.rs#L609) | fn |  | private |  |
-| [`remove_stale_temp_files`](src/datapackage.rs#L653) | async fn |  | private | Remove temporary files ([`write_atomically`]) older than |
-| [`is_temp_file_name`](src/datapackage.rs#L689) | fn |  | private | Whether `name` is a temporary file name from [`write_atomically`]: |
-| [`hex_sha256`](src/datapackage.rs#L695) | fn |  | private |  |
-| [`is_valid_hex_hash`](src/datapackage.rs#L702) | fn |  | private | Validate that a hash string is a 64-character hex string (SHA-256). |
-| [`from_certificate`](src/datapackage.rs#L708) | method | `SigningCa` | private | The verification algorithm and parsed key for a CA certificate. |
-| [`verify`](src/datapackage.rs#L787) | method | `SigningCa` | private | Verify a detached signature over `data`. |
-| [`rsa_modulus_bits`](src/datapackage.rs#L795) | fn |  | private | The modulus size in bits of a DER `RSAPublicKey`. |
-| [`extract_boundary`](src/datapackage.rs#L808) | fn |  | pub | Extract a multipart boundary from the Content-Type header. |
-| [`find_bytes`](src/datapackage.rs#L822) | fn |  | private | Find the first byte offset of `needle` within `haystack`. |
-| [`split_parts`](src/datapackage.rs#L840) | fn |  | private | Yield the byte ranges between successive `delimiter` occurrences in |
-| [`extract_multipart_field`](src/datapackage.rs#L874) | fn |  | pub | Extract a named field value from a simple multipart body. |
-| [`extract_multipart_filename`](src/datapackage.rs#L912) | fn |  | pub | Extract the filename from a multipart part's Content-Disposition header. |
+| [`fmt`](src/datapackage.rs) | trait impl method | `Debug for SigningCa` | trait |  |
+| [`new`](src/datapackage.rs) | async method | `DataPackageStore` | pub | Create a new store rooted at `base_dir`. |
+| [`with_strict_signatures`](src/datapackage.rs) | method | `DataPackageStore` | pub | Enable strict signature enforcement: unsigned uploads are rejected, and stored packages with no signature, including ones uploaded before strict mode was enabled, are neither served nor listed. |
+| [`with_signing_ca`](src/datapackage.rs) | method | `DataPackageStore` | pub | Set the CA certificate (DER-encoded) used to verify package signatures. |
+| [`with_previous_signing_ca`](src/datapackage.rs) | method | `DataPackageStore` | pub | Add a previous signing CA (DER-encoded certificate) after a rotation. |
+| [`strict_signatures`](src/datapackage.rs) | method | `DataPackageStore` | pub | Returns whether strict signature mode is active. |
+| [`upload`](src/datapackage.rs) | async method | `DataPackageStore` | pub | Store a data package, optionally with a detached signature. |
+| [`upload_with_signature`](src/datapackage.rs) | async method | `DataPackageStore` | pub | Store a data package with an optional base64-encoded detached signature. |
+| [`download`](src/datapackage.rs) | async method | `DataPackageStore` | pub | Read a data package by its SHA-256 hash. |
+| [`metadata_refusal`](src/datapackage.rs) | method | `DataPackageStore` | private | Why the metadata alone rules out serving the package stored under `hash`, if it does. |
+| [`signing_cas`](src/datapackage.rs) | method | `DataPackageStore` | private | The current and previous signing CAs. |
+| [`record_signer`](src/datapackage.rs) | async method | `DataPackageStore` | private | Record the signer of a package stored before signers were recorded, so later checks (and a later CA rotation) use it. |
+| [`search`](src/datapackage.rs) | async method | `DataPackageStore` | pub | Search packages by keyword (matches against name and creator_uid). |
+| [`read_meta`](src/datapackage.rs) | async method | `DataPackageStore` | private |  |
+| [`package_path`](src/datapackage.rs) | method | `DataPackageStore` | private |  |
+| [`meta_path`](src/datapackage.rs) | method | `DataPackageStore` | private |  |
+| [`reason`](src/datapackage.rs) | method | `Refusal` | private | The audit `reason`. |
+| [`report`](src/datapackage.rs) | method | `Refusal` | private | Log and audit the refusal, and return the error for the caller. |
+| [`check_content`](src/datapackage.rs) | fn |  | private | The checks that need a package's bytes: its content against its hash, then its signature against the CA recorded at upload, or against every configured CA for metadata from before signers were recorded. |
+| [`write_atomically`](src/datapackage.rs) | async fn |  | private | Write `bytes` to `path` through a temporary file and a rename, so a concurrent reader sees the old file or the new one, never a partial one. |
+| [`write_atomically_blocking`](src/datapackage.rs) | fn |  | private |  |
+| [`remove_stale_temp_files`](src/datapackage.rs) | async fn |  | private | Remove temporary files (`write_atomically`) older than `STALE_TEMP_AGE` from `dir`. |
+| [`is_temp_file_name`](src/datapackage.rs) | fn |  | private | Whether `name` is a temporary file name from `write_atomically`: `{sha256}.{extension}.tmp`, with a random part before `.tmp`. |
+| [`hex_sha256`](src/datapackage.rs) | fn |  | private |  |
+| [`is_valid_hex_hash`](src/datapackage.rs) | fn |  | private | Validate that a hash string is a 64-character hex string (SHA-256). |
+| [`from_certificate`](src/datapackage.rs) | method | `SigningCa` | private | The verification algorithm and parsed key for a CA certificate. |
+| [`verify`](src/datapackage.rs) | method | `SigningCa` | private | Verify a detached signature over `data`. |
+| [`rsa_modulus_bits`](src/datapackage.rs) | fn |  | private | The modulus size in bits of a DER `RSAPublicKey`. |
+| [`extract_boundary`](src/datapackage.rs) | fn |  | pub | Extract a multipart boundary from the Content-Type header. |
+| [`find_bytes`](src/datapackage.rs) | fn |  | private | Find the first byte offset of `needle` within `haystack`. |
+| [`split_parts`](src/datapackage.rs) | fn |  | private | Yield the byte ranges between successive `delimiter` occurrences in `body`, mirroring `str::split` over raw bytes. |
+| [`extract_multipart_field`](src/datapackage.rs) | fn |  | pub | Extract a named field value from a simple multipart body. |
+| [`extract_multipart_filename`](src/datapackage.rs) | fn |  | pub | Extract the filename from a multipart part's Content-Disposition header. |
 
 </details>
 
@@ -313,16 +314,16 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`handle_cacerts`](src/est.rs#L50) | fn |  | pub | Handle `GET /.well-known/est/cacerts`. |
-| [`handle_simpleenroll`](src/est.rs#L74) | async fn |  | pub | Handle `POST /.well-known/est/simpleenroll`. |
-| [`handle_simplereenroll`](src/est.rs#L112) | async fn |  | pub | Handle `POST /.well-known/est/simplereenroll`. |
-| [`handle_csrattrs`](src/est.rs#L191) | fn |  | pub | Handle `GET /.well-known/est/csrattrs`. |
-| [`validate_and_read_body`](src/est.rs#L206) | async fn |  | private | Common auth, content-type, and body-reading logic shared by both |
-| [`sign_and_respond`](src/est.rs#L287) | fn |  | private | Shared CSR signing and response-building logic for both enrollment endpoints. |
-| [`extract_csr_cn`](src/est.rs#L352) | fn |  | private | Extract the subject CN from a base64-encoded PKCS#10 CSR body. |
-| [`decode_pkcs10_to_pem`](src/est.rs#L408) | fn |  | private | Decode a base64-encoded PKCS#10 CSR body into PEM format for `CsrSigner`. |
-| [`read_body`](src/est.rs#L435) | async fn |  | private | Read the full request body as bytes, enforcing a size limit. |
-| [`build_response_with_www_auth`](src/est.rs#L448) | fn |  | private | Build a 401 response with the `WWW-Authenticate: Basic` header. |
+| [`handle_cacerts`](src/est.rs) | fn |  | pub | Handle `GET /.well-known/est/cacerts`. |
+| [`handle_simpleenroll`](src/est.rs) | async fn |  | pub | Handle `POST /.well-known/est/simpleenroll`. |
+| [`handle_simplereenroll`](src/est.rs) | async fn |  | pub | Handle `POST /.well-known/est/simplereenroll`. |
+| [`handle_csrattrs`](src/est.rs) | fn |  | pub | Handle `GET /.well-known/est/csrattrs`. |
+| [`validate_and_read_body`](src/est.rs) | async fn |  | private | Common auth, content-type, and body-reading logic shared by both enrollment endpoints. |
+| [`sign_and_respond`](src/est.rs) | fn |  | private | Shared CSR signing and response-building logic for both enrollment endpoints. |
+| [`extract_csr_cn`](src/est.rs) | fn |  | private | Extract the subject CN from a base64-encoded PKCS#10 CSR body. |
+| [`decode_pkcs10_to_pem`](src/est.rs) | fn |  | private | Decode a base64-encoded PKCS#10 CSR body into PEM format for `CsrSigner`. |
+| [`read_body`](src/est.rs) | async fn |  | private | Read the full request body as bytes, enforcing a size limit. |
+| [`build_response_with_www_auth`](src/est.rs) | fn |  | private | Build a 401 response with the `WWW-Authenticate: Basic` header. |
 
 </details>
 
@@ -338,12 +339,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`handle_version_config`](src/handlers/api.rs#L19) | fn |  | pub(crate) | Handle the `/Marti/api/version/config` endpoint. |
-| [`handle_contacts_all`](src/handlers/api.rs#L39) | async fn |  | pub(crate) | Handle the `/Marti/api/contacts/all` endpoint. |
-| [`handle_client_endpoints`](src/handlers/api.rs#L51) | async fn |  | pub(crate) | Handle the `/Marti/api/clientEndPoints` endpoint. |
-| [`handle_device_profile`](src/handlers/api.rs#L89) | async fn |  | pub(crate) | Device profile and data package sync. |
-| [`handle_groups_all`](src/handlers/api.rs#L147) | fn |  | pub(crate) | Group listing endpoint. |
-| [`handle_missions`](src/handlers/api.rs#L175) | fn |  | pub(crate) | Mission listing endpoint. |
+| [`handle_version_config`](src/handlers/api.rs) | fn |  | pub(crate) | Handle the `/Marti/api/version/config` endpoint. |
+| [`handle_contacts_all`](src/handlers/api.rs) | async fn |  | pub(crate) | Handle the `/Marti/api/contacts/all` endpoint. |
+| [`handle_client_endpoints`](src/handlers/api.rs) | async fn |  | pub(crate) | Handle the `/Marti/api/clientEndPoints` endpoint. |
+| [`handle_device_profile`](src/handlers/api.rs) | async fn |  | pub(crate) | Device profile and data package sync. |
+| [`handle_groups_all`](src/handlers/api.rs) | fn |  | pub(crate) | Group listing endpoint. |
+| [`handle_missions`](src/handlers/api.rs) | fn |  | pub(crate) | Mission listing endpoint. |
 
 </details>
 
@@ -352,9 +353,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`handle_package_upload`](src/handlers/packages.rs#L15) | async fn |  | pub(crate) | Handle data package upload via multipart or raw body. |
-| [`handle_package_download`](src/handlers/packages.rs#L120) | async fn |  | pub(crate) | Handle data package download by hash. |
-| [`handle_package_search`](src/handlers/packages.rs#L169) | async fn |  | pub(crate) | Handle data package search by keyword. |
+| [`handle_package_upload`](src/handlers/packages.rs) | async fn |  | pub(crate) | Handle data package upload via multipart or raw body. |
+| [`handle_package_download`](src/handlers/packages.rs) | async fn |  | pub(crate) | Handle data package download by hash. |
+| [`handle_package_search`](src/handlers/packages.rs) | async fn |  | pub(crate) | Handle data package search by keyword. |
 
 </details>
 
@@ -363,10 +364,10 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`handle_revoke`](src/handlers/revoke.rs#L29) | async fn |  | pub(crate) | Handle `POST /api/revoke` — revoke a certificate by serial number. |
-| [`handle_crl`](src/handlers/revoke.rs#L138) | async fn |  | pub(crate) | Handle `GET /api/crl` — serve the current CRL as PEM. |
-| [`handle_list_revoked`](src/handlers/revoke.rs#L153) | async fn |  | pub(crate) | Handle `GET /api/revoked` — list all revoked certificates. |
-| [`default_reason`](src/handlers/revoke.rs#L183) | fn |  | private |  |
+| [`handle_revoke`](src/handlers/revoke.rs) | async fn |  | pub(crate) | Handle `POST /api/revoke` — revoke a certificate by serial number. |
+| [`handle_crl`](src/handlers/revoke.rs) | async fn |  | pub(crate) | Handle `GET /api/crl` — serve the current CRL as PEM. |
+| [`handle_list_revoked`](src/handlers/revoke.rs) | async fn |  | pub(crate) | Handle `GET /api/revoked` — list all revoked certificates. |
+| [`default_reason`](src/handlers/revoke.rs) | fn |  | private |  |
 
 </details>
 
@@ -375,9 +376,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`handle_tls_config`](src/handlers/sign.rs#L21) | fn |  | pub(crate) | Handle the `/Marti/api/tls/config` endpoint. |
-| [`handle_sign_client_v1`](src/handlers/sign.rs#L37) | async fn |  | pub(crate) | signClient v1 — returns a PKCS#12 (.p12) bundle for legacy clients. |
-| [`handle_sign_client_v2`](src/handlers/sign.rs#L187) | async fn |  | pub(crate) | signClient v2 — returns signed certificate as JSON or XML. |
+| [`handle_tls_config`](src/handlers/sign.rs) | fn |  | pub(crate) | Handle the `/Marti/api/tls/config` endpoint. |
+| [`handle_sign_client_v1`](src/handlers/sign.rs) | async fn |  | pub(crate) | signClient v1 — returns a PKCS#12 (.p12) bundle for legacy clients. |
+| [`handle_sign_client_v2`](src/handlers/sign.rs) | async fn |  | pub(crate) | signClient v2 — returns signed certificate as JSON or XML. |
 
 </details>
 
@@ -386,13 +387,13 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`redact_paths`](src/handlers/util.rs#L23) | fn |  | pub(crate) | Redact absolute filesystem paths from a client-facing error string. |
-| [`utf8_char_len`](src/handlers/util.rs#L70) | fn |  | private | Byte-length of the UTF-8 code point whose leading byte is `b`. |
-| [`build_response`](src/handlers/util.rs#L88) | fn |  | pub(crate) | Build an HTTP response with the given status, content type, and body. |
-| [`extract_param`](src/handlers/util.rs#L103) | fn |  | pub(crate) | Extract a named parameter from a URL query string. |
-| [`percent_decode`](src/handlers/util.rs#L118) | fn |  | pub(crate) | Decode percent-encoded (URL-encoded) strings. |
-| [`decode_hex_pair`](src/handlers/util.rs#L135) | fn |  | private |  |
-| [`hex_nibble`](src/handlers/util.rs#L139) | fn |  | private |  |
+| [`redact_paths`](src/handlers/util.rs) | fn |  | pub(crate) | Redact absolute filesystem paths from a client-facing error string. |
+| [`utf8_char_len`](src/handlers/util.rs) | fn |  | private | Byte-length of the UTF-8 code point whose leading byte is `b`. |
+| [`build_response`](src/handlers/util.rs) | fn |  | pub(crate) | Build an HTTP response with the given status, content type, and body. |
+| [`extract_param`](src/handlers/util.rs) | fn |  | pub(crate) | Extract a named parameter from a URL query string. |
+| [`percent_decode`](src/handlers/util.rs) | fn |  | pub(crate) | Decode percent-encoded (URL-encoded) strings. |
+| [`decode_hex_pair`](src/handlers/util.rs) | fn |  | private |  |
+| [`hex_nibble`](src/handlers/util.rs) | fn |  | private |  |
 
 </details>
 
@@ -401,12 +402,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/keypair.rs#L63) | method | `ZeroizingKeyPair` | pub(crate) | Wrap an existing `KeyPair` so its serialized DER copy is zeroed on |
-| [`fmt`](src/keypair.rs#L69) | trait impl method | `Debug for ZeroizingKeyPair` | trait |  |
-| [`drop`](src/keypair.rs#L81) | trait impl method | `Drop for ZeroizingKeyPair` | trait |  |
-| [`der_bytes`](src/keypair.rs#L90) | trait impl method | `PublicKeyData for ZeroizingKeyPair` | trait |  |
-| [`algorithm`](src/keypair.rs#L94) | trait impl method | `PublicKeyData for ZeroizingKeyPair` | trait |  |
-| [`sign`](src/keypair.rs#L100) | trait impl method | `SigningKey for ZeroizingKeyPair` | trait |  |
+| [`new`](src/keypair.rs) | method | `ZeroizingKeyPair` | pub(crate) | Wrap an existing `KeyPair` so its serialized DER copy is zeroed on drop. |
+| [`fmt`](src/keypair.rs) | trait impl method | `Debug for ZeroizingKeyPair` | trait |  |
+| [`drop`](src/keypair.rs) | trait impl method | `Drop for ZeroizingKeyPair` | trait |  |
+| [`der_bytes`](src/keypair.rs) | trait impl method | `PublicKeyData for ZeroizingKeyPair` | trait |  |
+| [`algorithm`](src/keypair.rs) | trait impl method | `PublicKeyData for ZeroizingKeyPair` | trait |  |
+| [`sign`](src/keypair.rs) | trait impl method | `SigningKey for ZeroizingKeyPair` | trait |  |
 
 </details>
 
@@ -415,24 +416,24 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`der_bytes`](src/mldsa.rs#L92) | trait impl method | `PublicKeyData for MlDsaSigningKey` | trait |  |
-| [`algorithm`](src/mldsa.rs#L96) | trait impl method | `PublicKeyData for MlDsaSigningKey` | trait |  |
-| [`sign`](src/mldsa.rs#L102) | trait impl method | `SigningKey for MlDsaSigningKey` | trait |  |
-| [`der_bytes`](src/mldsa.rs#L119) | trait impl method | `PublicKeyData for MlDsaPublicKey` | trait |  |
-| [`algorithm`](src/mldsa.rs#L123) | trait impl method | `PublicKeyData for MlDsaPublicKey` | trait |  |
-| [`fmt`](src/mldsa.rs#L144) | trait impl method | `Debug for MlDsaCa` | trait |  |
-| [`from_der`](src/mldsa.rs#L168) | method | `MlDsaCa` | pub | Construct an issuing CA from its certificate DER and its ML-DSA-87 |
-| [`from_pem`](src/mldsa.rs#L186) | method | `MlDsaCa` | pub | Construct an issuing CA from a PEM certificate file and an ML-DSA-87 |
-| [`from_cert_and_key`](src/mldsa.rs#L207) | method | `MlDsaCa` | private | The checks and setup shared by [`Self::from_der`] and |
-| [`ca_cert_der`](src/mldsa.rs#L277) | method | `MlDsaCa` | pub | The CA certificate DER, for inclusion in enrollment responses. |
-| [`verify_csr_pop`](src/mldsa.rs#L293) | method | `MlDsaCa` | pub | Verify a PKCS#10 CSR's ML-DSA-87 proof-of-possession self-signature and |
-| [`issue_leaf`](src/mldsa.rs#L351) | method | `MlDsaCa` | pub | Issue a leaf client certificate over the given raw ML-DSA-87 public key. |
-| [`issue_crl`](src/mldsa.rs#L402) | method | `MlDsaCa` | pub | Issue an ML-DSA-87-signed X.509 CRL. |
-| [`offset_date_time`](src/mldsa.rs#L441) | fn |  | private | Convert a [`SystemTime`] for rcgen, returning an error rather than |
-| [`parse_ca_key`](src/mldsa.rs#L453) | fn |  | private | Parse an ML-DSA-87 CA private key from any PKCS#8 encoding. |
-| [`probe_issuer_name`](src/mldsa.rs#L463) | fn |  | private | The issuer name rcgen writes for the CA certificate `ca_cert_der`, taken |
-| [`is_ml_dsa_87`](src/mldsa.rs#L479) | fn |  | private | Whether an `AlgorithmIdentifier` is id-ml-dsa-87 with absent parameters, |
-| [`random_serial`](src/mldsa.rs#L488) | fn |  | pub(crate) | Generate a random, positive, 20-byte X.509 serial number. |
+| [`der_bytes`](src/mldsa.rs) | trait impl method | `PublicKeyData for MlDsaSigningKey` | trait |  |
+| [`algorithm`](src/mldsa.rs) | trait impl method | `PublicKeyData for MlDsaSigningKey` | trait |  |
+| [`sign`](src/mldsa.rs) | trait impl method | `SigningKey for MlDsaSigningKey` | trait |  |
+| [`der_bytes`](src/mldsa.rs) | trait impl method | `PublicKeyData for MlDsaPublicKey` | trait |  |
+| [`algorithm`](src/mldsa.rs) | trait impl method | `PublicKeyData for MlDsaPublicKey` | trait |  |
+| [`fmt`](src/mldsa.rs) | trait impl method | `Debug for MlDsaCa` | trait |  |
+| [`from_der`](src/mldsa.rs) | method | `MlDsaCa` | pub | Construct an issuing CA from its certificate DER and its ML-DSA-87 private key as PKCS#8 DER. |
+| [`from_pem`](src/mldsa.rs) | method | `MlDsaCa` | pub | Construct an issuing CA from a PEM certificate file and an ML-DSA-87 private key in PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`). |
+| [`from_cert_and_key`](src/mldsa.rs) | method | `MlDsaCa` | private | The checks and setup shared by `Self::from_der` and `Self::from_pem`. |
+| [`ca_cert_der`](src/mldsa.rs) | method | `MlDsaCa` | pub | The CA certificate DER, for inclusion in enrollment responses. |
+| [`verify_csr_pop`](src/mldsa.rs) | method | `MlDsaCa` | pub | Verify a PKCS#10 CSR's ML-DSA-87 proof-of-possession self-signature and return the raw ML-DSA public key bytes. |
+| [`issue_leaf`](src/mldsa.rs) | method | `MlDsaCa` | pub | Issue a leaf client certificate over the given raw ML-DSA-87 public key. |
+| [`issue_crl`](src/mldsa.rs) | method | `MlDsaCa` | pub | Issue an ML-DSA-87-signed X.509 CRL. |
+| [`offset_date_time`](src/mldsa.rs) | fn |  | private | Convert a `SystemTime` for rcgen, returning an error rather than panicking for a time an X.509 CRL cannot carry. |
+| [`parse_ca_key`](src/mldsa.rs) | fn |  | private | Parse an ML-DSA-87 CA private key from any PKCS#8 encoding. |
+| [`probe_issuer_name`](src/mldsa.rs) | fn |  | private | The issuer name rcgen writes for the CA certificate `ca_cert_der`, taken from a throwaway certificate signed with a throwaway key. |
+| [`is_ml_dsa_87`](src/mldsa.rs) | fn |  | private | Whether an `AlgorithmIdentifier` is id-ml-dsa-87 with absent parameters, as RFC 9881 requires. |
+| [`random_serial`](src/mldsa.rs) | fn |  | pub(crate) | Generate a random, positive, 20-byte X.509 serial number. |
 
 </details>
 
@@ -441,24 +442,24 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`refused_by_crypto_profile`](src/pkcs12.rs#L50) | fn |  | pub | The post-quantum-only crypto profile in force, if any, which rules out |
-| [`build_p12_bundle`](src/pkcs12.rs#L61) | fn |  | pub | Build a PKCS#12 bundle containing the signed client cert and CA cert. |
-| [`der_wrap`](src/pkcs12.rs#L125) | fn |  | private |  |
-| [`der_push_length`](src/pkcs12.rs#L133) | fn |  | private |  |
-| [`der_integer`](src/pkcs12.rs#L151) | fn |  | private |  |
-| [`der_sequence`](src/pkcs12.rs#L162) | fn |  | private | Build a SEQUENCE from pre-encoded inner data. |
-| [`der_context_0`](src/pkcs12.rs#L167) | fn |  | private | Build a context-specific constructed `[0]` wrapper. |
-| [`build_single_cert_bag`](src/pkcs12.rs#L174) | fn |  | private | Build a CertBag for a single X.509 certificate. |
-| [`build_safe_bag`](src/pkcs12.rs#L189) | fn |  | private | Build a SafeBag wrapping a CertBag. |
-| [`build_cert_bag`](src/pkcs12.rs#L204) | fn |  | private | Build SafeContents containing both client cert and CA cert bags. |
-| [`build_auth_safe`](src/pkcs12.rs#L215) | fn |  | private | Build AuthenticatedSafe (SEQUENCE OF ContentInfo). |
-| [`build_content_info`](src/pkcs12.rs#L223) | fn |  | private | Build a PKCS#7 ContentInfo. |
-| [`build_mac_data`](src/pkcs12.rs#L236) | fn |  | private | Build MacData for PKCS#12 integrity verification. |
-| [`generate_salt`](src/pkcs12.rs#L276) | fn |  | private | Generate a random 8-byte salt for PKCS#12 KDF using the active |
-| [`pkcs12_kdf`](src/pkcs12.rs#L293) | fn |  | private | PKCS#12 Key Derivation Function (RFC 7292, Appendix B). |
-| [`expand_to_block`](src/pkcs12.rs#L358) | fn |  | private | Expand data to fill a block by repeating it. |
-| [`to_bmp_string`](src/pkcs12.rs#L373) | fn |  | private | Encode a password as BMPString (UTF-16BE) with NUL terminator. |
-| [`hmac_sha1`](src/pkcs12.rs#L385) | fn |  | private | HMAC-SHA1 computation. |
+| [`refused_by_crypto_profile`](src/pkcs12.rs) | fn |  | pub | The post-quantum-only crypto profile in force, if any, which rules out PKCS#12 responses. |
+| [`build_p12_bundle`](src/pkcs12.rs) | fn |  | pub | Build a PKCS#12 bundle containing the signed client cert and CA cert. |
+| [`der_wrap`](src/pkcs12.rs) | fn |  | private |  |
+| [`der_push_length`](src/pkcs12.rs) | fn |  | private |  |
+| [`der_integer`](src/pkcs12.rs) | fn |  | private |  |
+| [`der_sequence`](src/pkcs12.rs) | fn |  | private | Build a SEQUENCE from pre-encoded inner data. |
+| [`der_context_0`](src/pkcs12.rs) | fn |  | private | Build a context-specific constructed `0` wrapper. |
+| [`build_single_cert_bag`](src/pkcs12.rs) | fn |  | private | Build a CertBag for a single X.509 certificate. |
+| [`build_safe_bag`](src/pkcs12.rs) | fn |  | private | Build a SafeBag wrapping a CertBag. |
+| [`build_cert_bag`](src/pkcs12.rs) | fn |  | private | Build SafeContents containing both client cert and CA cert bags. |
+| [`build_auth_safe`](src/pkcs12.rs) | fn |  | private | Build AuthenticatedSafe (SEQUENCE OF ContentInfo). |
+| [`build_content_info`](src/pkcs12.rs) | fn |  | private | Build a PKCS#7 ContentInfo. |
+| [`build_mac_data`](src/pkcs12.rs) | fn |  | private | Build MacData for PKCS#12 integrity verification. |
+| [`generate_salt`](src/pkcs12.rs) | fn |  | private | Generate a random 8-byte salt for PKCS#12 KDF using the active crypto provider's CSPRNG. |
+| [`pkcs12_kdf`](src/pkcs12.rs) | fn |  | private | PKCS#12 Key Derivation Function (RFC 7292, Appendix B). |
+| [`expand_to_block`](src/pkcs12.rs) | fn |  | private | Expand data to fill a block by repeating it. |
+| [`to_bmp_string`](src/pkcs12.rs) | fn |  | private | Encode a password as BMPString (UTF-16BE) with NUL terminator. |
+| [`hmac_sha1`](src/pkcs12.rs) | fn |  | private | HMAC-SHA1 computation. |
 
 </details>
 
@@ -467,11 +468,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`base64_wrap`](src/response.rs#L16) | fn |  | pub | Encode raw DER bytes as base64 with 64-character line wrapping. |
-| [`json_response`](src/response.rs#L33) | fn |  | pub | Build the JSON v2 enrollment response. |
-| [`xml_response`](src/response.rs#L47) | fn |  | pub | Build the XML v2 enrollment response. |
-| [`tls_config_xml`](src/response.rs#L63) | fn |  | pub | Build the `/Marti/api/tls/config` XML response. |
-| [`xml_escape`](src/response.rs#L77) | fn |  | private | Escape XML special characters in attribute values. |
+| [`base64_wrap`](src/response.rs) | fn |  | pub | Encode raw DER bytes as base64 with 64-character line wrapping. |
+| [`json_response`](src/response.rs) | fn |  | pub | Build the JSON v2 enrollment response. |
+| [`xml_response`](src/response.rs) | fn |  | pub | Build the XML v2 enrollment response. |
+| [`tls_config_xml`](src/response.rs) | fn |  | pub | Build the `/Marti/api/tls/config` XML response. |
+| [`xml_escape`](src/response.rs) | fn |  | private | Escape XML special characters in attribute values. |
 
 </details>
 
@@ -480,32 +481,32 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`into_parts`](src/revocation.rs#L84) | method | `LoadedDb` | private | Split into `(entries, stored_serial)`. Legacy documents have no |
-| [`wall_clock_fallback_serial`](src/revocation.rs#L99) | fn |  | private | Seed value for the in-memory CRL serial counter when no prior value is |
-| [`fmt`](src/revocation.rs#L157) | trait impl method | `Debug for RevocationStore` | trait |  |
-| [`new`](src/revocation.rs#L177) | async method | `RevocationStore` | pub | Create a new revocation store, loading existing entries from disk. |
-| [`new_mldsa`](src/revocation.rs#L235) | async method | `RevocationStore` | pub | Create a revocation store backed by a pure ML-DSA-87 CA (RFC 9881, |
-| [`with_mldsa_ca`](src/revocation.rs#L279) | method | `RevocationStore` | pub | Also sign a CRL with a pure ML-DSA-87 CA, for a classical store whose |
-| [`with_crl_validity_days`](src/revocation.rs#L289) | method | `RevocationStore` | pub | Set the CRL validity period in days. |
-| [`revoke`](src/revocation.rs#L299) | async method | `RevocationStore` | pub | Revoke a certificate by serial number. |
-| [`is_revoked`](src/revocation.rs#L355) | async method | `RevocationStore` | pub | Check if a certificate serial is revoked. |
-| [`list_revoked`](src/revocation.rs#L361) | async method | `RevocationStore` | pub | List all revoked certificate entries. |
-| [`count`](src/revocation.rs#L367) | async method | `RevocationStore` | pub | Return the number of revoked certificates. |
-| [`crl_pem`](src/revocation.rs#L387) | async method | `RevocationStore` | pub | Get the current CRL as PEM-encoded data. |
-| [`persist`](src/revocation.rs#L424) | async method | `RevocationStore` | private | Persist the revocation database to disk. |
-| [`write_db`](src/revocation.rs#L433) | async method | `RevocationStore` | private | Write the current snapshot to disk. Callers hold `persist_lock`. |
-| [`regenerate_crl`](src/revocation.rs#L455) | async method | `RevocationStore` | private | Regenerate the CRL from the current revocation list and update the cache. |
-| [`build_cached_crl`](src/revocation.rs#L463) | async method | `RevocationStore` | private | Issue a CRL and work out when to replace it: half way through its |
-| [`generate_crl_inner`](src/revocation.rs#L474) | async method | `RevocationStore` | private | Generate a CRL PEM from the current revocation entries. |
-| [`generate_crl_classical`](src/revocation.rs#L500) | method | `RevocationStore` | private | Generate a CRL PEM signed by the classical CA. |
-| [`generate_crl_mldsa`](src/revocation.rs#L553) | method | `RevocationStore` | private | Generate an ML-DSA-87-signed CRL PEM (RFC 9881, #502). |
-| [`der_to_crl_pem`](src/revocation.rs#L592) | fn |  | private | PEM-encode CRL DER bytes with the `X509 CRL` label (RFC 7468), matching the |
-| [`parse_crl_reason`](src/revocation.rs#L607) | fn |  | private | Map a revocation-reason string to an `MlDsaRevokedCert` reason code. |
-| [`ca_key_identifier`](src/revocation.rs#L639) | fn |  | pub(crate) | The key identifier a CA's CRLs must carry: its certificate's own subject |
-| [`build_crl_issuer`](src/revocation.rs#L657) | fn |  | private | Build the CRL signer from CA PEM. |
-| [`revocation_time`](src/revocation.rs#L684) | fn |  | private | The revocation time to put in a CRL for a stored `revoked_at`. |
-| [`parse_revocation_reason`](src/revocation.rs#L693) | fn |  | private | Parse a revocation reason string into an `rcgen::RevocationReason`. |
-| [`hex_to_bytes`](src/revocation.rs#L706) | fn |  | private | Convert a hex string to bytes. |
+| [`into_parts`](src/revocation.rs) | method | `LoadedDb` | private | Split into `(entries, stored_serial)`. |
+| [`wall_clock_fallback_serial`](src/revocation.rs) | fn |  | private | Seed value for the in-memory CRL serial counter when no prior value is persisted (fresh installation, lost state file, or a legacy document from before #765). |
+| [`fmt`](src/revocation.rs) | trait impl method | `Debug for RevocationStore` | trait |  |
+| [`new`](src/revocation.rs) | async method | `RevocationStore` | pub | Create a new revocation store, loading existing entries from disk. |
+| [`new_mldsa`](src/revocation.rs) | async method | `RevocationStore` | pub | Create a revocation store backed by a pure ML-DSA-87 CA (RFC 9881, #502). |
+| [`with_mldsa_ca`](src/revocation.rs) | method | `RevocationStore` | pub | Also sign a CRL with a pure ML-DSA-87 CA, for a classical store whose enrollment server issues ML-DSA certificates too. |
+| [`with_crl_validity_days`](src/revocation.rs) | method | `RevocationStore` | pub | Set the CRL validity period in days. |
+| [`revoke`](src/revocation.rs) | async method | `RevocationStore` | pub | Revoke a certificate by serial number. |
+| [`is_revoked`](src/revocation.rs) | async method | `RevocationStore` | pub | Check if a certificate serial is revoked. |
+| [`list_revoked`](src/revocation.rs) | async method | `RevocationStore` | pub | List all revoked certificate entries. |
+| [`count`](src/revocation.rs) | async method | `RevocationStore` | pub | Return the number of revoked certificates. |
+| [`crl_pem`](src/revocation.rs) | async method | `RevocationStore` | pub | Get the current CRL as PEM-encoded data. |
+| [`persist`](src/revocation.rs) | async method | `RevocationStore` | private | Persist the revocation database to disk. |
+| [`write_db`](src/revocation.rs) | async method | `RevocationStore` | private | Write the current snapshot to disk. |
+| [`regenerate_crl`](src/revocation.rs) | async method | `RevocationStore` | private | Regenerate the CRL from the current revocation list and update the cache. |
+| [`build_cached_crl`](src/revocation.rs) | async method | `RevocationStore` | private | Issue a CRL and work out when to replace it: half way through its validity. |
+| [`generate_crl_inner`](src/revocation.rs) | async method | `RevocationStore` | private | Generate a CRL PEM from the current revocation entries. |
+| [`generate_crl_classical`](src/revocation.rs) | method | `RevocationStore` | private | Generate a CRL PEM signed by the classical CA. |
+| [`generate_crl_mldsa`](src/revocation.rs) | method | `RevocationStore` | private | Generate an ML-DSA-87-signed CRL PEM (RFC 9881, #502). |
+| [`der_to_crl_pem`](src/revocation.rs) | fn |  | private | PEM-encode CRL DER bytes with the `X509 CRL` label (RFC 7468), matching the classical rcgen path's PEM output shape. |
+| [`parse_crl_reason`](src/revocation.rs) | fn |  | private | Map a revocation-reason string to an `MlDsaRevokedCert` reason code. |
+| [`ca_key_identifier`](src/revocation.rs) | fn |  | pub(crate) | The key identifier a CA's CRLs must carry: its certificate's own subject key identifier. |
+| [`build_crl_issuer`](src/revocation.rs) | fn |  | private | Build the CRL signer from CA PEM. |
+| [`revocation_time`](src/revocation.rs) | fn |  | private | The revocation time to put in a CRL for a stored `revoked_at`. |
+| [`parse_revocation_reason`](src/revocation.rs) | fn |  | private | Parse a revocation reason string into an `rcgen::RevocationReason`. |
+| [`hex_to_bytes`](src/revocation.rs) | fn |  | private | Convert a hex string to bytes. |
 
 </details>
 
@@ -514,18 +515,18 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/server.rs#L78) | trait impl method | `Debug for EnrollmentServer` | trait |  |
-| [`new`](src/server.rs#L90) | method | `EnrollmentServer` | pub |  |
-| [`with_rate_limit`](src/server.rs#L113) | method | `EnrollmentServer` | pub | Override the per-IP CSR signing rate limit. |
-| [`with_rate_limit_callback`](src/server.rs#L121) | method | `EnrollmentServer` | pub | Register a callback fired whenever a CSR signing request is |
-| [`with_contacts_provider`](src/server.rs#L127) | method | `EnrollmentServer` | pub | Set the contacts provider for Marti API compatibility endpoints. |
-| [`with_packages`](src/server.rs#L133) | method | `EnrollmentServer` | pub | Enable data package storage at the given store. |
-| [`with_revocation`](src/server.rs#L139) | method | `EnrollmentServer` | pub | Enable certificate revocation and CRL generation. |
-| [`with_est`](src/server.rs#L149) | method | `EnrollmentServer` | pub | Enable EST (RFC 7030) enrollment endpoints. (`cfg(feature = "est")`) |
-| [`run`](src/server.rs#L176) | async method | `EnrollmentServer` | pub | Run the enrollment HTTPS server. |
-| [`handle_request`](src/server.rs#L345) | async fn |  | private | Route an incoming HTTP request to the appropriate handler. |
-| [`route_est`](src/server.rs#L464) | async fn |  | private | Route EST (RFC 7030) requests to the appropriate handler. (`cfg(feature = "est")`) |
-| [`build_server_tls_config`](src/server.rs#L504) | fn |  | private | Build a server-only TLS configuration for the enrollment HTTPS endpoint. |
+| [`fmt`](src/server.rs) | trait impl method | `Debug for EnrollmentServer` | trait |  |
+| [`new`](src/server.rs) | method | `EnrollmentServer` | pub |  |
+| [`with_rate_limit`](src/server.rs) | method | `EnrollmentServer` | pub | Override the per-IP CSR signing rate limit. |
+| [`with_rate_limit_callback`](src/server.rs) | method | `EnrollmentServer` | pub | Register a callback fired whenever a CSR signing request is rejected for exceeding the per-IP rate limit. |
+| [`with_contacts_provider`](src/server.rs) | method | `EnrollmentServer` | pub | Set the contacts provider for Marti API compatibility endpoints. |
+| [`with_packages`](src/server.rs) | method | `EnrollmentServer` | pub | Enable data package storage at the given store. |
+| [`with_revocation`](src/server.rs) | method | `EnrollmentServer` | pub | Enable certificate revocation and CRL generation. |
+| [`with_est`](src/server.rs) | method | `EnrollmentServer` | pub | Enable EST (RFC 7030) enrollment endpoints. (`cfg(feature = "est")`) |
+| [`run`](src/server.rs) | async method | `EnrollmentServer` | pub | Run the enrollment HTTPS server. |
+| [`handle_request`](src/server.rs) | async fn |  | private | Route an incoming HTTP request to the appropriate handler. |
+| [`route_est`](src/server.rs) | async fn |  | private | Route EST (RFC 7030) requests to the appropriate handler. (`cfg(feature = "est")`) |
+| [`build_server_tls_config`](src/server.rs) | fn |  | private | Build a server-only TLS configuration for the enrollment HTTPS endpoint. |
 
 </details>
 
@@ -534,31 +535,31 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/signing.rs#L68) | trait impl method | `Debug for CsrSigner` | trait |  |
-| [`from_pem`](src/signing.rs#L85) | method | `CsrSigner` | pub | Create a signer from PEM-encoded CA certificate and private key. |
-| [`from_mldsa_ca`](src/signing.rs#L121) | method | `CsrSigner` | pub | Create a signer that issues only pure ML-DSA-87 certificates. |
-| [`with_mldsa_ca`](src/signing.rs#L135) | method | `CsrSigner` | pub | Attach a pure ML-DSA-87 issuing CA (RFC 9881, #502). |
-| [`sign_csr`](src/signing.rs#L182) | method | `CsrSigner` | pub | Sign a PKCS#10 CSR and return the signed client certificate with the |
-| [`sign_classical`](src/signing.rs#L197) | method | `CsrSigner` | private | Issue a classical certificate for a CSR with a classical key. |
-| [`sign_ml_dsa`](src/signing.rs#L259) | method | `CsrSigner` | private | Issue a pure ML-DSA-87 certificate for a CSR with an ML-DSA-87 key. |
-| [`sign_csr_with_algorithm`](src/signing.rs#L288) | method | `CsrSigner` | pub | Sign a CSR under an explicitly selected CA [`CaAlgorithm`]. |
-| [`ca_certs_der`](src/signing.rs#L307) | method | `CsrSigner` | pub | The certificates of the configured CAs, classical first, for CA |
-| [`organization`](src/signing.rs#L316) | method | `CsrSigner` | pub | Organization name for /tls/config responses. |
-| [`issue_mldsa_unavailable`](src/signing.rs#L333) | fn |  | pub | Fail-closed stub for post-quantum (ML-DSA) certificate issuance. |
-| [`ca_cert_for_key`](src/signing.rs#L357) | fn |  | pub(crate) | The certificate in `ca_cert_pem` whose public key is `key`'s. |
-| [`csr_ml_dsa_algorithm`](src/signing.rs#L380) | fn |  | private | The ML-DSA parameter set of a CSR's public key, or `None` for any other |
-| [`der_bytes`](src/signing.rs#L410) | trait impl method | `PublicKeyData for CsrPublicKey` | trait |  |
-| [`algorithm`](src/signing.rs#L414) | trait impl method | `PublicKeyData for CsrPublicKey` | trait |  |
-| [`csr_public_key`](src/signing.rs#L423) | fn |  | private | The classical public key in a CSR. |
-| [`check_crypto_profile`](src/signing.rs#L460) | fn |  | private | Refuse a certificate the active crypto profile would not accept from a |
-| [`csr_pem_to_der`](src/signing.rs#L478) | fn |  | private | Decode a PEM-encoded (or raw base64) CSR into its DER bytes. |
-| [`ensure_pem_headers`](src/signing.rs#L496) | fn |  | private | Ensure a CSR string has PEM headers. |
-| [`validate_public_key_strength`](src/signing.rs#L510) | fn |  | private | Validate that the CSR's public key uses a cryptographically strong algorithm. |
-| [`load_private_key`](src/signing.rs#L540) | fn |  | private | Load a private key from PEM, supporting PKCS#8, PKCS#1, and SEC1 formats. |
-| [`pkcs1_to_pkcs8`](src/signing.rs#L578) | fn |  | private | Wrap PKCS#1 RSA private key DER in a PKCS#8 envelope. |
-| [`sec1_to_pkcs8`](src/signing.rs#L620) | fn |  | private | Wrap SEC1 EC private key DER in a PKCS#8 envelope. |
-| [`der_wrap`](src/signing.rs#L647) | fn |  | private | Wrap `data` in a DER TLV with the given `tag`. |
-| [`der_push_length`](src/signing.rs#L656) | fn |  | private | Encode a DER definite-length field (supports lengths up to 65535). |
+| [`fmt`](src/signing.rs) | trait impl method | `Debug for CsrSigner` | trait |  |
+| [`from_pem`](src/signing.rs) | method | `CsrSigner` | pub | Create a signer from PEM-encoded CA certificate and private key. |
+| [`from_mldsa_ca`](src/signing.rs) | method | `CsrSigner` | pub | Create a signer that issues only pure ML-DSA-87 certificates. |
+| [`with_mldsa_ca`](src/signing.rs) | method | `CsrSigner` | pub | Attach a pure ML-DSA-87 issuing CA (RFC 9881, #502). |
+| [`sign_csr`](src/signing.rs) | method | `CsrSigner` | pub | Sign a PKCS#10 CSR and return the signed client certificate with the certificate of the CA that issued it. |
+| [`sign_classical`](src/signing.rs) | method | `CsrSigner` | private | Issue a classical certificate for a CSR with a classical key. |
+| [`sign_ml_dsa`](src/signing.rs) | method | `CsrSigner` | private | Issue a pure ML-DSA-87 certificate for a CSR with an ML-DSA-87 key. |
+| [`sign_csr_with_algorithm`](src/signing.rs) | method | `CsrSigner` | pub | Sign a CSR under an explicitly selected CA `CaAlgorithm`. |
+| [`ca_certs_der`](src/signing.rs) | method | `CsrSigner` | pub | The certificates of the configured CAs, classical first, for CA distribution endpoints. |
+| [`organization`](src/signing.rs) | method | `CsrSigner` | pub | Organization name for /tls/config responses. |
+| [`issue_mldsa_unavailable`](src/signing.rs) | fn |  | pub | Fail-closed stub for post-quantum (ML-DSA) certificate issuance. |
+| [`ca_cert_for_key`](src/signing.rs) | fn |  | pub(crate) | The certificate in `ca_cert_pem` whose public key is `key`'s. |
+| [`csr_ml_dsa_algorithm`](src/signing.rs) | fn |  | private | The ML-DSA parameter set of a CSR's public key, or `None` for any other key. |
+| [`der_bytes`](src/signing.rs) | trait impl method | `PublicKeyData for CsrPublicKey` | trait |  |
+| [`algorithm`](src/signing.rs) | trait impl method | `PublicKeyData for CsrPublicKey` | trait |  |
+| [`csr_public_key`](src/signing.rs) | fn |  | private | The classical public key in a CSR. |
+| [`check_crypto_profile`](src/signing.rs) | fn |  | private | Refuse a certificate the active crypto profile would not accept from a client, so the enrollment server never issues one that cannot connect. |
+| [`csr_pem_to_der`](src/signing.rs) | fn |  | private | Decode a PEM-encoded (or raw base64) CSR into its DER bytes. |
+| [`ensure_pem_headers`](src/signing.rs) | fn |  | private | Ensure a CSR string has PEM headers. |
+| [`validate_public_key_strength`](src/signing.rs) | fn |  | private | Validate that the CSR's public key uses a cryptographically strong algorithm. |
+| [`load_private_key`](src/signing.rs) | fn |  | private | Load a private key from PEM, supporting PKCS#8, PKCS#1, and SEC1 formats. |
+| [`pkcs1_to_pkcs8`](src/signing.rs) | fn |  | private | Wrap PKCS#1 RSA private key DER in a PKCS#8 envelope. |
+| [`sec1_to_pkcs8`](src/signing.rs) | fn |  | private | Wrap SEC1 EC private key DER in a PKCS#8 envelope. |
+| [`der_wrap`](src/signing.rs) | fn |  | private | Wrap `data` in a DER TLV with the given `tag`. |
+| [`der_push_length`](src/signing.rs) | fn |  | private | Encode a DER definite-length field (supports lengths up to 65535). |
 
 </details>
 <!-- END GENERATED -->

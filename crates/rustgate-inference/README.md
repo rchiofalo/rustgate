@@ -67,13 +67,14 @@ AGPL-3.0-only, same as the rest of the workspace. See the workspace `LICENSE` an
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_inference["rustgate-inference"]
   c_rustgate_2d_server["rustgate-server"] -.-> c_rustgate_2d_inference
   c_rustgate_2d_inference --> c_rustgate_2d_core["rustgate-core"]
@@ -94,12 +95,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-inference"]
@@ -135,7 +136,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-21 functions in 7 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+21 functions in 7 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -149,9 +150,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`as_str`](src/config.rs#L61) | method | `ModelTarget` | pub | Stable string tag for log fields and metric labels. |
-| [`validate`](src/config.rs#L123) | method | `InferenceConfig` | pub | Validate the config. Returns |
-| [`default_reload_interval_secs`](src/config.rs#L164) | const fn |  | private |  |
+| [`as_str`](src/config.rs) | method | `ModelTarget` | pub | Stable string tag for log fields and metric labels. |
+| [`validate`](src/config.rs) | method | `InferenceConfig` | pub | Validate the config. |
+| [`default_reload_interval_secs`](src/config.rs) | const fn |  | private |  |
 
 </details>
 
@@ -167,10 +168,10 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`classification`](src/model.rs#L57) | method | `InferenceResult` | pub | Convenience constructor for the common classification case. |
-| [`name`](src/model.rs#L110) | trait method | `trait InferenceModel` | pub | The logical model name as known to operators and the config |
-| [`metadata`](src/model.rs#L115) | trait method | `trait InferenceModel` | pub | Static metadata about the model. Cheap — should not perform |
-| [`infer`](src/model.rs#L120) | async trait method | `trait InferenceModel` | pub | Run the model against one entity. The pipeline does not |
+| [`classification`](src/model.rs) | method | `InferenceResult` | pub | Convenience constructor for the common classification case. |
+| [`name`](src/model.rs) | trait method | `trait InferenceModel` | pub | The logical model name as known to operators and the config file. |
+| [`metadata`](src/model.rs) | trait method | `trait InferenceModel` | pub | Static metadata about the model. |
+| [`infer`](src/model.rs) | async trait method | `trait InferenceModel` | pub | Run the model against one entity. |
 
 </details>
 
@@ -179,13 +180,13 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/pipeline.rs#L53) | method | `Pipeline` | pub | Build a new pipeline with the given default confidence |
-| [`with_default_threshold`](src/pipeline.rs#L62) | method | `Pipeline` | pub | Pipeline with the workspace default threshold. |
-| [`reload`](src/pipeline.rs#L69) | method | `Pipeline` | pub | Replace the registered model list. Subsequent calls to |
-| [`registered_names`](src/pipeline.rs#L75) | method | `Pipeline` | pub | Snapshot the currently registered model names. Useful for |
-| [`threshold`](src/pipeline.rs#L84) | method | `Pipeline` | pub | The configured pipeline-wide default threshold. |
-| [`run`](src/pipeline.rs#L96) | async method | `Pipeline` | pub | Run every registered model against `entity` and collect the |
-| [`default`](src/pipeline.rs#L124) | trait impl method | `Default for Pipeline` | trait |  |
+| [`new`](src/pipeline.rs) | method | `Pipeline` | pub | Build a new pipeline with the given default confidence threshold. |
+| [`with_default_threshold`](src/pipeline.rs) | method | `Pipeline` | pub | Pipeline with the workspace default threshold. |
+| [`reload`](src/pipeline.rs) | method | `Pipeline` | pub | Replace the registered model list. |
+| [`registered_names`](src/pipeline.rs) | method | `Pipeline` | pub | Snapshot the currently registered model names. |
+| [`threshold`](src/pipeline.rs) | method | `Pipeline` | pub | The configured pipeline-wide default threshold. |
+| [`run`](src/pipeline.rs) | async method | `Pipeline` | pub | Run every registered model against `entity` and collect the results. |
+| [`default`](src/pipeline.rs) | trait impl method | `Default for Pipeline` | trait |  |
 
 </details>
 
@@ -194,9 +195,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`router_callback`](src/wiring.rs#L57) | fn |  | pub | Build an `OnRouted` callback wired against the given pipeline, |
-| [`annotate_message`](src/wiring.rs#L119) | fn |  | private | Build the annotated message for one [`crate::InferenceResult`]. |
-| [`attr_to_json`](src/wiring.rs#L161) | fn |  | private |  |
+| [`router_callback`](src/wiring.rs) | fn |  | pub | Build an `OnRouted` callback wired against the given pipeline, codec registry, and re-injection sink. |
+| [`annotate_message`](src/wiring.rs) | fn |  | private | Build the annotated message for one `crate::InferenceResult`. |
+| [`attr_to_json`](src/wiring.rs) | fn |  | private |  |
 
 </details>
 
@@ -205,10 +206,10 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/mock.rs#L33) | method | `MockInferenceModel` | pub | Build a mock that emits a fixed label and confidence on |
-| [`name`](src/mock.rs#L53) | trait impl method | `InferenceModel for MockInferenceModel` | trait |  |
-| [`metadata`](src/mock.rs#L57) | trait impl method | `InferenceModel for MockInferenceModel` | trait |  |
-| [`infer`](src/mock.rs#L61) | async trait impl method | `InferenceModel for MockInferenceModel` | trait |  |
+| [`new`](src/mock.rs) | method | `MockInferenceModel` | pub | Build a mock that emits a fixed label and confidence on every `infer` call. |
+| [`name`](src/mock.rs) | trait impl method | `InferenceModel for MockInferenceModel` | trait |  |
+| [`metadata`](src/mock.rs) | trait impl method | `InferenceModel for MockInferenceModel` | trait |  |
+| [`infer`](src/mock.rs) | async trait impl method | `InferenceModel for MockInferenceModel` | trait |  |
 
 </details>
 <!-- END GENERATED -->

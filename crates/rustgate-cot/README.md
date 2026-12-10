@@ -62,13 +62,14 @@ churned by the upgrade path.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_cot["rustgate-cot"]
   c_rustgate_2d_guard["rustgate-guard"] --> c_rustgate_2d_cot
   c_rustgate_2d_http["rustgate-http"] --> c_rustgate_2d_cot
@@ -96,12 +97,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-cot"]
@@ -125,43 +126,43 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-118 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+118 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 30 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`parse_accuracy`](src/lib.rs#L82) | fn |  | private | Parse a `ce`/`le` attribute. Non-numeric and non-finite values (`NaN`, |
-| [`arbitrary`](src/lib.rs#L132) | trait impl method | `Arbitrary for CotEvent` | trait | (`cfg(feature = "fuzz")`) |
-| [`is_sa_event`](src/lib.rs#L195) | fn |  | pub | Returns `true` if the CoT event type represents a Situational Awareness atom. |
-| [`sa_affiliation`](src/lib.rs#L203) | fn |  | pub | Extracts the SA affiliation from a CoT event type, if it is an SA atom. |
-| [`classify_legacy_sa_version`](src/lib.rs#L275) | fn |  | pub | Classifies a CoT XML payload's `<event version=…>` attribute as a |
-| [`auto_upgrade_sa_version`](src/lib.rs#L301) | fn |  | pub | Rewrites the `<event version=…>` attribute on a CoT payload to the |
-| [`find_event_attrs`](src/lib.rs#L318) | fn |  | private | Find the byte slice spanning the `<event …>` tag attributes — i.e. |
-| [`find_version_attr`](src/lib.rs#L339) | fn |  | private | Locate `version="…"` (or `version='…'`) inside a slice of `<event>` |
-| [`is_pre_2_0`](src/lib.rs#L377) | fn |  | private | Returns `true` when `value` parses as a CoT version strictly below |
-| [`rewrite_event_version`](src/lib.rs#L395) | fn |  | private | Rewrite the `<event version=…>` attribute (or insert one if absent) |
-| [`find_version_value_span`](src/lib.rs#L432) | fn |  | private | Returns `(value_start, value_end)` byte offsets inside an attribute |
-| [`find_subslice`](src/lib.rs#L467) | fn |  | private | Naive substring search bounded by `haystack.len()` — used only on |
-| [`how_origin`](src/lib.rs#L524) | fn |  | pub | Classifies a CoT `<event how>` attribute by origin. |
-| [`how_is_spec_conformant`](src/lib.rs#L542) | fn |  | pub | Returns `true` if `how` matches one of the values defined by MP090284. |
-| [`parse`](src/lib.rs#L553) | fn |  | pub | Parses a CoT XML byte slice into a [`CotEvent`]. |
-| [`parse_inner`](src/lib.rs#L567) | fn |  | private |  |
-| [`parse_f64`](src/lib.rs#L679) | fn |  | private |  |
-| [`check_range`](src/lib.rs#L688) | fn |  | private | Reject values outside `[min, max]` (inclusive). |
-| [`map_event_type`](src/lib.rs#L695) | fn |  | private |  |
-| [`compute_ttl`](src/lib.rs#L707) | fn |  | private |  |
-| [`parse_iso8601`](src/lib.rs#L717) | fn |  | private |  |
-| [`day_of_year`](src/lib.rs#L750) | fn |  | private |  |
-| [`fmt`](src/lib.rs#L788) | trait impl method | `Debug for MessageBuilder` | trait |  |
-| [`new`](src/lib.rs#L801) | method | `MessageBuilder` | pub |  |
-| [`with_on_sa_upgraded`](src/lib.rs#L810) | method | `MessageBuilder` | pub | Install the SA auto-upgrade observer. The callback fires once |
-| [`with_default_classification`](src/lib.rs#L821) | method | `MessageBuilder` | pub | Refs #849: install a per-listener default CAPCO classification |
-| [`build`](src/lib.rs#L842) | method | `MessageBuilder` | pub | Parse payload bytes and build a routable message. |
-| [`build_from_cot`](src/lib.rs#L882) | method | `MessageBuilder` | private |  |
-| [`build_raw`](src/lib.rs#L921) | method | `MessageBuilder` | private |  |
-| [`enrich_source`](src/lib.rs#L942) | method | `MessageBuilder` | private |  |
+| [`parse_accuracy`](src/lib.rs) | fn |  | private | Parse a `ce`/`le` attribute. |
+| [`arbitrary`](src/lib.rs) | trait impl method | `Arbitrary for CotEvent` | trait | (`cfg(feature = "fuzz")`) |
+| [`is_sa_event`](src/lib.rs) | fn |  | pub | Returns `true` if the CoT event type represents a Situational Awareness atom. |
+| [`sa_affiliation`](src/lib.rs) | fn |  | pub | Extracts the SA affiliation from a CoT event type, if it is an SA atom. |
+| [`classify_legacy_sa_version`](src/lib.rs) | fn |  | pub | Classifies a CoT XML payload's `<event version=…>` attribute as a legacy form, returning the `from_version` label that `auto_upgrade_sa_version` will fire on its callback. |
+| [`auto_upgrade_sa_version`](src/lib.rs) | fn |  | pub | Rewrites the `<event version=…>` attribute on a CoT payload to the current value when it carries a legacy form, invoking `on_upgrade` with the `from_version` label so the caller can update its metric/audit surface. |
+| [`find_event_attrs`](src/lib.rs) | fn |  | private | Find the byte slice spanning the `<event …>` tag attributes — i.e. the bytes between `<event` and the first `>` or `/>`. |
+| [`find_version_attr`](src/lib.rs) | fn |  | private | Locate `version="…"` (or `version='…'`) inside a slice of `<event>` attributes. |
+| [`is_pre_2_0`](src/lib.rs) | fn |  | private | Returns `true` when `value` parses as a CoT version strictly below `2.0`. |
+| [`rewrite_event_version`](src/lib.rs) | fn |  | private | Rewrite the `<event version=…>` attribute (or insert one if absent) to `target`. |
+| [`find_version_value_span`](src/lib.rs) | fn |  | private | Returns `(value_start, value_end)` byte offsets inside an attribute slice for an existing `version="…"` (or `version='…'`) attribute. |
+| [`find_subslice`](src/lib.rs) | fn |  | private | Naive substring search bounded by `haystack.len()` — used only on payload prefixes capped at 4 KiB so the linear scan is cheap. |
+| [`how_origin`](src/lib.rs) | fn |  | pub | Classifies a CoT `<event how>` attribute by origin. |
+| [`how_is_spec_conformant`](src/lib.rs) | fn |  | pub | Returns `true` if `how` matches one of the values defined by MP090284. |
+| [`parse`](src/lib.rs) | fn |  | pub | Parses a CoT XML byte slice into a `CotEvent`. |
+| [`parse_inner`](src/lib.rs) | fn |  | private |  |
+| [`parse_f64`](src/lib.rs) | fn |  | private |  |
+| [`check_range`](src/lib.rs) | fn |  | private | Reject values outside `min, max` (inclusive). |
+| [`map_event_type`](src/lib.rs) | fn |  | private |  |
+| [`compute_ttl`](src/lib.rs) | fn |  | private |  |
+| [`parse_iso8601`](src/lib.rs) | fn |  | private |  |
+| [`day_of_year`](src/lib.rs) | fn |  | private |  |
+| [`fmt`](src/lib.rs) | trait impl method | `Debug for MessageBuilder` | trait |  |
+| [`new`](src/lib.rs) | method | `MessageBuilder` | pub |  |
+| [`with_on_sa_upgraded`](src/lib.rs) | method | `MessageBuilder` | pub | Install the SA auto-upgrade observer. |
+| [`with_default_classification`](src/lib.rs) | method | `MessageBuilder` | pub | Refs #849: install a per-listener default CAPCO classification marking. |
+| [`build`](src/lib.rs) | method | `MessageBuilder` | pub | Parse payload bytes and build a routable message. |
+| [`build_from_cot`](src/lib.rs) | method | `MessageBuilder` | private |  |
+| [`build_raw`](src/lib.rs) | method | `MessageBuilder` | private |  |
+| [`enrich_source`](src/lib.rs) | method | `MessageBuilder` | private |  |
 
 </details>
 
@@ -170,23 +171,23 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`local_name`](src/cdi.rs#L87) | fn |  | private | Local-name predicate factored out of [`crate::mask`]: strip any namespace |
-| [`is_contact_element`](src/cdi.rs#L98) | fn |  | private | Return `true` when `name` is a `<contact>` element. Case-insensitive |
-| [`is_detail_element`](src/cdi.rs#L105) | fn |  | private | Return `true` when `name` is a `<detail>` element. The CDI marking |
-| [`is_point_element`](src/cdi.rs#L112) | fn |  | private | Return `true` when `name` is a `<point>` element. Mirrors |
-| [`is_marking_element`](src/cdi.rs#L118) | fn |  | private | Return `true` when `name` is a `<marking>` element — the wrapper the |
-| [`attr_name_is_pii`](src/cdi.rs#L126) | fn |  | private | Return `true` when `attr_name` matches any token in |
-| [`is_xml_intent`](src/cdi.rs#L154) | fn |  | private | Return `true` when the payload is XML-intent (first non-whitespace |
-| [`reader`](src/cdi.rs#L161) | fn |  | private | Build a [`Reader`] with the same defaults as the [`crate::mask`] family. |
-| [`strip_pii`](src/cdi.rs#L195) | fn |  | pub | Strip operator-identity PII fields from CoT `<contact>` and similar |
-| [`strip_pii_attrs`](src/cdi.rs#L231) | fn |  | private | Re-emit a Start/Empty tag with PII attribute values blanked. Returns |
-| [`degrade_position`](src/cdi.rs#L291) | fn |  | pub | Round CoT `<point>` lat/lon coordinates to a coarser grid. |
-| [`degrade_point_attrs`](src/cdi.rs#L341) | fn |  | private | Re-emit a `<point>` Start/Empty tag with `lat`/`lon` rounded to the |
-| [`raw_attribute`](src/cdi.rs#L382) | fn |  | private | Build an attribute whose value is already XML-escaped text. |
-| [`degrade_coordinate`](src/cdi.rs#L402) | fn |  | private | Round a coordinate attribute value (raw bytes from the CoT element) |
-| [`format_coordinate`](src/cdi.rs#L437) | fn |  | private | Format a coordinate in a CoT-friendly shape. |
-| [`inject_marking`](src/cdi.rs#L468) | fn |  | pub | Inject a CAPCO classification banner into the CoT `<detail>` element. |
-| [`sanitize_marking`](src/cdi.rs#L554) | fn |  | private | Strip control characters from a marking string. quick_xml escapes |
+| [`local_name`](src/cdi.rs) | fn |  | private | Local-name predicate factored out of `crate::mask`: strip any namespace prefix and return the local part for case-insensitive comparison. |
+| [`is_contact_element`](src/cdi.rs) | fn |  | private | Return `true` when `name` is a `<contact>` element. |
+| [`is_detail_element`](src/cdi.rs) | fn |  | private | Return `true` when `name` is a `<detail>` element. |
+| [`is_point_element`](src/cdi.rs) | fn |  | private | Return `true` when `name` is a `<point>` element. |
+| [`is_marking_element`](src/cdi.rs) | fn |  | private | Return `true` when `name` is a `<marking>` element — the wrapper the CDI marking injector uses to deposit the CAPCO banner. |
+| [`attr_name_is_pii`](src/cdi.rs) | fn |  | private | Return `true` when `attr_name` matches any token in `PII_CONTACT_ATTR_TOKENS` as a case-insensitive substring. |
+| [`is_xml_intent`](src/cdi.rs) | fn |  | private | Return `true` when the payload is XML-intent (first non-whitespace byte is `<`). |
+| [`reader`](src/cdi.rs) | fn |  | private | Build a `Reader` with the same defaults as the `crate::mask` family. |
+| [`strip_pii`](src/cdi.rs) | fn |  | pub | Strip operator-identity PII fields from CoT `<contact>` and similar `<detail>` children. |
+| [`strip_pii_attrs`](src/cdi.rs) | fn |  | private | Re-emit a Start/Empty tag with PII attribute values blanked. |
+| [`degrade_position`](src/cdi.rs) | fn |  | pub | Round CoT `<point>` lat/lon coordinates to a coarser grid. |
+| [`degrade_point_attrs`](src/cdi.rs) | fn |  | private | Re-emit a `<point>` Start/Empty tag with `lat`/`lon` rounded to the configured grid. |
+| [`raw_attribute`](src/cdi.rs) | fn |  | private | Build an attribute whose value is already XML-escaped text. |
+| [`degrade_coordinate`](src/cdi.rs) | fn |  | private | Round a coordinate attribute value (raw bytes from the CoT element) to the configured grid step in metres. |
+| [`format_coordinate`](src/cdi.rs) | fn |  | private | Format a coordinate in a CoT-friendly shape. |
+| [`inject_marking`](src/cdi.rs) | fn |  | pub | Inject a CAPCO classification banner into the CoT `<detail>` element. |
+| [`sanitize_marking`](src/cdi.rs) | fn |  | private | Strip control characters from a marking string. |
 
 </details>
 
@@ -195,35 +196,35 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`floats_equal`](src/delta.rs#L89) | fn |  | private | One byte of slack around each float compare. The CoT parsers on the |
-| [`fmt`](src/delta.rs#L186) | trait impl method | `Debug for DeltaEncoder` | trait |  |
-| [`new`](src/delta.rs#L233) | method | `DeltaEncoder` | pub | Build a new encoder with the given cache capacity and suppression |
-| [`len`](src/delta.rs#L242) | method | `DeltaEncoder` | pub | Number of UIDs currently cached. |
-| [`is_empty`](src/delta.rs#L247) | method | `DeltaEncoder` | pub | Whether the cache is empty (no UIDs seen yet). |
-| [`stats`](src/delta.rs#L252) | method | `DeltaEncoder` | pub | Cumulative encoder statistics since construction. |
-| [`encode`](src/delta.rs#L270) | method | `DeltaEncoder` | pub | Encode `raw` against the cached prior state for its `uid`. |
-| [`insert_snapshot`](src/delta.rs#L344) | method | `DeltaEncoder` | private | Insert a snapshot into the cache, counting any LRU eviction that |
-| [`clear`](src/delta.rs#L355) | method | `DeltaEncoder` | pub | Reset the cache. Subsequent events for any UID will be emitted as |
-| [`new`](src/delta.rs#L371) | method | `DeltaDecoder` | pub | Build a decoder with the given cache capacity. |
-| [`decode`](src/delta.rs#L394) | method | `DeltaDecoder` | pub | Consume an incoming message. |
-| [`len`](src/delta.rs#L416) | method | `DeltaDecoder` | pub | Number of UIDs currently cached. |
-| [`is_empty`](src/delta.rs#L421) | method | `DeltaDecoder` | pub | Whether the cache is empty. |
-| [`parse_snapshot`](src/delta.rs#L437) | fn |  | pub | Attempt to parse the head of `raw` into a [`CotSnapshot`]. |
-| [`handle_open`](src/delta.rs#L562) | fn |  | private | Dispatch a quick-xml Start or Empty event to the right branch of the |
-| [`append_tag_start`](src/delta.rs#L683) | fn |  | private | Rewrite a quick-xml `Start`/`Empty` event back into XML text inside the |
-| [`attr_to_string`](src/delta.rs#L709) | fn |  | private |  |
-| [`attr_to_f64`](src/delta.rs#L713) | fn |  | private |  |
-| [`is_delta_event`](src/delta.rs#L721) | fn |  | pub | Whether the raw bytes contain a `<delta` child under `<event>`. |
-| [`memmem`](src/delta.rs#L726) | fn |  | private |  |
-| [`build_delta_body`](src/delta.rs#L738) | fn |  | private | Render the delta body (the children of `<delta>`) given the cached |
-| [`is_position_only_change`](src/delta.rs#L768) | fn |  | private | Whether `prior` and `curr` differ only in `<point>` contents. |
-| [`format_point`](src/delta.rs#L779) | fn |  | private |  |
-| [`fmt_f64`](src/delta.rs#L790) | fn |  | private |  |
-| [`assemble_delta_xml`](src/delta.rs#L801) | fn |  | private |  |
-| [`assemble_full_xml`](src/delta.rs#L835) | fn |  | private |  |
-| [`escape`](src/delta.rs#L866) | fn |  | private |  |
-| [`merge_snapshots`](src/delta.rs#L883) | fn |  | private | Overlay `delta` onto `prior`, producing a merged snapshot. Fields that |
-| [`approx_distance_meters`](src/delta.rs#L932) | fn |  | private | Approximate ground distance in meters using an equirectangular |
+| [`floats_equal`](src/delta.rs) | fn |  | private | One byte of slack around each float compare. |
+| [`fmt`](src/delta.rs) | trait impl method | `Debug for DeltaEncoder` | trait |  |
+| [`new`](src/delta.rs) | method | `DeltaEncoder` | pub | Build a new encoder with the given cache capacity and suppression epsilon in meters. |
+| [`len`](src/delta.rs) | method | `DeltaEncoder` | pub | Number of UIDs currently cached. |
+| [`is_empty`](src/delta.rs) | method | `DeltaEncoder` | pub | Whether the cache is empty (no UIDs seen yet). |
+| [`stats`](src/delta.rs) | method | `DeltaEncoder` | pub | Cumulative encoder statistics since construction. |
+| [`encode`](src/delta.rs) | method | `DeltaEncoder` | pub | Encode `raw` against the cached prior state for its `uid`. |
+| [`insert_snapshot`](src/delta.rs) | method | `DeltaEncoder` | private | Insert a snapshot into the cache, counting any LRU eviction that displaces a different UID. |
+| [`clear`](src/delta.rs) | method | `DeltaEncoder` | pub | Reset the cache. |
+| [`new`](src/delta.rs) | method | `DeltaDecoder` | pub | Build a decoder with the given cache capacity. |
+| [`decode`](src/delta.rs) | method | `DeltaDecoder` | pub | Consume an incoming message. |
+| [`len`](src/delta.rs) | method | `DeltaDecoder` | pub | Number of UIDs currently cached. |
+| [`is_empty`](src/delta.rs) | method | `DeltaDecoder` | pub | Whether the cache is empty. |
+| [`parse_snapshot`](src/delta.rs) | fn |  | pub | Attempt to parse the head of `raw` into a `CotSnapshot`. |
+| [`handle_open`](src/delta.rs) | fn |  | private | Dispatch a quick-xml Start or Empty event to the right branch of the parser. |
+| [`append_tag_start`](src/delta.rs) | fn |  | private | Rewrite a quick-xml `Start`/`Empty` event back into XML text inside the `<detail>` capture buffer. |
+| [`attr_to_string`](src/delta.rs) | fn |  | private |  |
+| [`attr_to_f64`](src/delta.rs) | fn |  | private |  |
+| [`is_delta_event`](src/delta.rs) | fn |  | pub | Whether the raw bytes contain a `<delta` child under `<event>`. |
+| [`memmem`](src/delta.rs) | fn |  | private |  |
+| [`build_delta_body`](src/delta.rs) | fn |  | private | Render the delta body (the children of `<delta>`) given the cached `prior` and the new `curr` snapshot. |
+| [`is_position_only_change`](src/delta.rs) | fn |  | private | Whether `prior` and `curr` differ only in `<point>` contents. |
+| [`format_point`](src/delta.rs) | fn |  | private |  |
+| [`fmt_f64`](src/delta.rs) | fn |  | private |  |
+| [`assemble_delta_xml`](src/delta.rs) | fn |  | private |  |
+| [`assemble_full_xml`](src/delta.rs) | fn |  | private |  |
+| [`escape`](src/delta.rs) | fn |  | private |  |
+| [`merge_snapshots`](src/delta.rs) | fn |  | private | Overlay `delta` onto `prior`, producing a merged snapshot. |
+| [`approx_distance_meters`](src/delta.rs) | fn |  | private | Approximate ground distance in meters using an equirectangular projection. |
 
 </details>
 
@@ -232,25 +233,25 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`to_entity`](src/entity.rs#L104) | trait impl method | `EntityCodec for CotEntityCodec` | trait |  |
-| [`from_entity`](src/entity.rs#L108) | trait impl method | `EntityCodec for CotEntityCodec` | trait |  |
-| [`classify_kind`](src/entity.rs#L117) | fn |  | private | Dispatch the [`EntityKind`] from the CoT `type` string. |
-| [`decode_cot`](src/entity.rs#L150) | fn |  | private | Decode a CoT XML payload into the canonical [`Entity`] shape. |
-| [`attr_value_bytes`](src/entity.rs#L400) | fn |  | private | Approximate byte footprint of an [`AttributeValue`] for the |
-| [`insert_detail_attr`](src/entity.rs#L414) | fn |  | private | Insert one flattened `<detail>` attribute, enforcing the |
-| [`detail_attr_prefix`](src/entity.rs#L433) | fn |  | private | Dotted-path prefix for the current depth in the detail tree. The |
-| [`read_point_attrs`](src/entity.rs#L448) | fn |  | private | Read `lat`, `lon`, `hae`, `ce`, `le` attributes off a `<point>` tag. |
-| [`read_track_attrs`](src/entity.rs#L508) | fn |  | private | Read `speed` and `course` attributes off a `<track>` tag and |
-| [`parse_f64`](src/entity.rs#L539) | fn |  | private |  |
-| [`check_range`](src/entity.rs#L543) | fn |  | private |  |
-| [`parse_iso8601_to_systemtime`](src/entity.rs#L555) | fn |  | private | Best-effort ISO-8601 → `SystemTime`. Returns `None` for any |
-| [`day_of_year`](src/entity.rs#L581) | fn |  | private |  |
-| [`encode_cot`](src/entity.rs#L611) | fn |  | private | Encode an [`Entity`] back into a minimal CoT XML payload. |
-| [`kind_to_event_type`](src/entity.rs#L781) | fn |  | private | Render the [`EntityKind`] back to a CoT type string when the |
-| [`attr_str`](src/entity.rs#L794) | fn |  | private | Look up a string attribute under the `cot.<key>` namespace. |
-| [`attr_float`](src/entity.rs#L803) | fn |  | private | Look up a float attribute under the `cot.<key>` namespace. |
-| [`collect_detail_children`](src/entity.rs#L815) | fn |  | private | Triples of `(detail_element, attribute_or_text_key, value_string)` |
-| [`format_f64`](src/entity.rs#L847) | fn |  | private | Render an `f64` with the `{}` formatter. Whole-number floats render |
+| [`to_entity`](src/entity.rs) | trait impl method | `EntityCodec for CotEntityCodec` | trait |  |
+| [`from_entity`](src/entity.rs) | trait impl method | `EntityCodec for CotEntityCodec` | trait |  |
+| [`classify_kind`](src/entity.rs) | fn |  | private | Dispatch the `EntityKind` from the CoT `type` string. |
+| [`decode_cot`](src/entity.rs) | fn |  | private | Decode a CoT XML payload into the canonical `Entity` shape. |
+| [`attr_value_bytes`](src/entity.rs) | fn |  | private | Approximate byte footprint of an `AttributeValue` for the attribute-bag size cap. |
+| [`insert_detail_attr`](src/entity.rs) | fn |  | private | Insert one flattened `<detail>` attribute, enforcing the `MAX_ATTR_BAG_BYTES` running-size cap. |
+| [`detail_attr_prefix`](src/entity.rs) | fn |  | private | Dotted-path prefix for the current depth in the detail tree. |
+| [`read_point_attrs`](src/entity.rs) | fn |  | private | Read `lat`, `lon`, `hae`, `ce`, `le` attributes off a `<point>` tag. |
+| [`read_track_attrs`](src/entity.rs) | fn |  | private | Read `speed` and `course` attributes off a `<track>` tag and return both the `Velocity` and the per-attribute key/value pairs for the attribute bag. |
+| [`parse_f64`](src/entity.rs) | fn |  | private |  |
+| [`check_range`](src/entity.rs) | fn |  | private |  |
+| [`parse_iso8601_to_systemtime`](src/entity.rs) | fn |  | private | Best-effort ISO-8601 → `SystemTime`. |
+| [`day_of_year`](src/entity.rs) | fn |  | private |  |
+| [`encode_cot`](src/entity.rs) | fn |  | private | Encode an `Entity` back into a minimal CoT XML payload. |
+| [`kind_to_event_type`](src/entity.rs) | fn |  | private | Render the `EntityKind` back to a CoT type string when the entity carries no `cot.event_type` carry-over (i.e. it was built programmatically rather than parsed from CoT). |
+| [`attr_str`](src/entity.rs) | fn |  | private | Look up a string attribute under the `cot.<key>` namespace. |
+| [`attr_float`](src/entity.rs) | fn |  | private | Look up a float attribute under the `cot.<key>` namespace. |
+| [`collect_detail_children`](src/entity.rs) | fn |  | private | Triples of `(detail_element, attribute_or_text_key, value_string)` extracted from the entity's attributes bag for `cot.detail.<elem>.<k>` keys. |
+| [`format_f64`](src/entity.rs) | fn |  | private | Render an `f64` with the `{}` formatter. |
 
 </details>
 
@@ -259,26 +260,26 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`redacts_callsign_and_group`](src/mask.rs#L193) | method | `MaskDetailLevel` | pub | Return `true` when this level redacts `<contact callsign>` and |
-| [`redacts_takv_and_custom`](src/mask.rs#L200) | method | `MaskDetailLevel` | pub | Return `true` when this level redacts `<takv>`, `<status>`, and |
-| [`kind`](src/mask.rs#L255) | method | `MaskError` | pub | Return a short discriminant label suitable for structured logs and |
-| [`from`](src/mask.rs#L266) | trait impl method | `From<Error> for MaskError` | trait |  |
-| [`from`](src/mask.rs#L272) | trait impl method | `From<AttrError> for MaskError` | trait |  |
-| [`from`](src/mask.rs#L278) | trait impl method | `From<Error> for MaskError` | trait |  |
-| [`is_point_tag`](src/mask.rs#L301) | fn |  | private | Return `true` when `name` is a `<point>` element, tolerating case |
-| [`local_name`](src/mask.rs#L308) | fn |  | private | Strip the namespace prefix from a qualified XML name and return the |
-| [`is_contact_tag`](src/mask.rs#L318) | fn |  | private | Return `true` when `name` is a `<contact>` element (case-insensitive, |
-| [`is_group_affiliation_tag`](src/mask.rs#L325) | fn |  | private | Return `true` when `name` is a `<__group>` element (case-insensitive, |
-| [`is_takv_tag`](src/mask.rs#L333) | fn |  | private | Return `true` when `name` is a `<takv>` element (case-insensitive, |
-| [`is_status_tag`](src/mask.rs#L340) | fn |  | private | Return `true` when `name` is a `<status>` element (case-insensitive, |
-| [`attr_name_is_position_like`](src/mask.rs#L362) | fn |  | private | Return `true` when `attr_name` contains (case-insensitively) any of |
-| [`strip_coordinates`](src/mask.rs#L416) | fn |  | pub | Return a copy of `xml` with every `<point>` element's `lat`, `lon`, |
-| [`strip_coordinates_with_level`](src/mask.rs#L466) | fn |  | pub | Like [`strip_coordinates`] but applies the operator-selected |
-| [`mask_point_attrs`](src/mask.rs#L675) | fn |  | private | Build a new `<point>` start tag with the coordinate attributes |
-| [`mask_detail_attrs`](src/mask.rs#L723) | fn |  | private | Build a new start tag for a non-`<point>` element the configured |
-| [`attr_should_be_redacted_on_element`](src/mask.rs#L754) | fn |  | private | Decide whether `attr_name` on an element named `element_name` should |
-| [`any_attr_name_is_position_like`](src/mask.rs#L799) | fn |  | private | Return `true` if `e` has at least one attribute whose name matches |
-| [`check_attrs_round_trip_safe`](src/mask.rs#L828) | fn |  | private | Fail-closed if any attribute value on `e` contains a raw `"` byte. |
+| [`redacts_callsign_and_group`](src/mask.rs) | method | `MaskDetailLevel` | pub | Return `true` when this level redacts `<contact callsign>` and `<__group>` attributes. |
+| [`redacts_takv_and_custom`](src/mask.rs) | method | `MaskDetailLevel` | pub | Return `true` when this level redacts `<takv>`, `<status>`, and custom lat/lon-named attributes. |
+| [`kind`](src/mask.rs) | method | `MaskError` | pub | Return a short discriminant label suitable for structured logs and audit `reason` fields. |
+| [`from`](src/mask.rs) | trait impl method | `From<Error> for MaskError` | trait |  |
+| [`from`](src/mask.rs) | trait impl method | `From<AttrError> for MaskError` | trait |  |
+| [`from`](src/mask.rs) | trait impl method | `From<Error> for MaskError` | trait |  |
+| [`is_point_tag`](src/mask.rs) | fn |  | private | Return `true` when `name` is a `<point>` element, tolerating case and a namespace prefix. |
+| [`local_name`](src/mask.rs) | fn |  | private | Strip the namespace prefix from a qualified XML name and return the local part. |
+| [`is_contact_tag`](src/mask.rs) | fn |  | private | Return `true` when `name` is a `<contact>` element (case-insensitive, namespace-tolerant). |
+| [`is_group_affiliation_tag`](src/mask.rs) | fn |  | private | Return `true` when `name` is a `<__group>` element (case-insensitive, namespace-tolerant). |
+| [`is_takv_tag`](src/mask.rs) | fn |  | private | Return `true` when `name` is a `<takv>` element (case-insensitive, namespace-tolerant). |
+| [`is_status_tag`](src/mask.rs) | fn |  | private | Return `true` when `name` is a `<status>` element (case-insensitive, namespace-tolerant). |
+| [`attr_name_is_position_like`](src/mask.rs) | fn |  | private | Return `true` when `attr_name` contains (case-insensitively) any of the `POSITION_ATTR_TOKENS`. |
+| [`strip_coordinates`](src/mask.rs) | fn |  | pub | Return a copy of `xml` with every `<point>` element's `lat`, `lon`, and `hae` attributes overwritten with `"0.0"` at `MaskDetailLevel::Coarse`. |
+| [`strip_coordinates_with_level`](src/mask.rs) | fn |  | pub | Like `strip_coordinates` but applies the operator-selected `MaskDetailLevel`. |
+| [`mask_point_attrs`](src/mask.rs) | fn |  | private | Build a new `<point>` start tag with the coordinate attributes replaced. |
+| [`mask_detail_attrs`](src/mask.rs) | fn |  | private | Build a new start tag for a non-`<point>` element the configured `MaskDetailLevel` redacts. |
+| [`attr_should_be_redacted_on_element`](src/mask.rs) | fn |  | private | Decide whether `attr_name` on an element named `element_name` should be redacted under the configured `level`. |
+| [`any_attr_name_is_position_like`](src/mask.rs) | fn |  | private | Return `true` if `e` has at least one attribute whose name matches `attr_name_is_position_like`. |
+| [`check_attrs_round_trip_safe`](src/mask.rs) | fn |  | private | Fail-closed if any attribute value on `e` contains a raw `"` byte. |
 
 </details>
 
@@ -287,9 +288,9 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`init`](src/metrics.rs#L40) | fn |  | pub | Register CoT-parse metrics with the default Prometheus registry. |
-| [`parse_total`](src/metrics.rs#L82) | fn |  | pub | CoT parse counter, labelled by `result` (`ok` \| `err`). |
-| [`parse_seconds`](src/metrics.rs#L88) | fn |  | pub | CoT parse latency histogram in seconds. |
+| [`init`](src/metrics.rs) | fn |  | pub | Register CoT-parse metrics with the default Prometheus registry. |
+| [`parse_total`](src/metrics.rs) | fn |  | pub | CoT parse counter, labelled by `result` (`ok` \| `err`). |
+| [`parse_seconds`](src/metrics.rs) | fn |  | pub | CoT parse latency histogram in seconds. |
 
 </details>
 <!-- END GENERATED -->

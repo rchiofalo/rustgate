@@ -63,13 +63,14 @@ eventual-consistency contract between Send and Receive PEP evaluations.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_authz["rustgate-authz"]
   c_rustgate_2d_router["rustgate-router"] --> c_rustgate_2d_authz
   c_rustgate_2d_server["rustgate-server"] --> c_rustgate_2d_authz
@@ -90,12 +91,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-authz"]
@@ -152,7 +153,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-91 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+91 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -166,19 +167,19 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`from`](src/cache.rs#L62) | trait impl method | `From<&DecisionOutcome> for CachedOutcome` | trait |  |
-| [`from`](src/cache.rs#L72) | trait impl method | `From<CachedOutcome> for DecisionOutcome` | trait |  |
-| [`with_capacity`](src/cache.rs#L87) | method | `Shard` | private |  |
-| [`fmt`](src/cache.rs#L105) | trait impl method | `Debug for DecisionCache` | trait |  |
-| [`clone`](src/cache.rs#L116) | trait impl method | `Clone for DecisionCache` | trait |  |
-| [`default`](src/cache.rs#L125) | trait impl method | `Default for DecisionCache` | trait |  |
-| [`new`](src/cache.rs#L133) | method | `DecisionCache` | pub(crate) | Build a cache with `shards` (rounded up to a power of two) and |
-| [`shard_idx`](src/cache.rs#L149) | method | `DecisionCache` | private |  |
-| [`get`](src/cache.rs#L160) | method | `DecisionCache` | pub(crate) | Hit-path lookup. Returns a fresh [`DecisionOutcome`] on hit. |
-| [`insert`](src/cache.rs#L178) | method | `DecisionCache` | pub(crate) | Insert an outcome for `key`. Evicts the oldest entry in the |
-| [`hits`](src/cache.rs#L193) | method | `DecisionCache` | pub(crate) |  |
-| [`misses`](src/cache.rs#L197) | method | `DecisionCache` | pub(crate) |  |
-| [`total_entries`](src/cache.rs#L206) | method | `DecisionCache` | pub(crate) | Total live entries across all shards. Used by the (`cfg(feature = "metrics")`) |
+| [`from`](src/cache.rs) | trait impl method | `From<&DecisionOutcome> for CachedOutcome` | trait |  |
+| [`from`](src/cache.rs) | trait impl method | `From<CachedOutcome> for DecisionOutcome` | trait |  |
+| [`with_capacity`](src/cache.rs) | method | `Shard` | private |  |
+| [`fmt`](src/cache.rs) | trait impl method | `Debug for DecisionCache` | trait |  |
+| [`clone`](src/cache.rs) | trait impl method | `Clone for DecisionCache` | trait |  |
+| [`default`](src/cache.rs) | trait impl method | `Default for DecisionCache` | trait |  |
+| [`new`](src/cache.rs) | method | `DecisionCache` | pub(crate) | Build a cache with `shards` (rounded up to a power of two) and `capacity_per_shard` entries. |
+| [`shard_idx`](src/cache.rs) | method | `DecisionCache` | private |  |
+| [`get`](src/cache.rs) | method | `DecisionCache` | pub(crate) | Hit-path lookup. |
+| [`insert`](src/cache.rs) | method | `DecisionCache` | pub(crate) | Insert an outcome for `key`. |
+| [`hits`](src/cache.rs) | method | `DecisionCache` | pub(crate) |  |
+| [`misses`](src/cache.rs) | method | `DecisionCache` | pub(crate) |  |
+| [`total_entries`](src/cache.rs) | method | `DecisionCache` | pub(crate) | Total live entries across all shards. (`cfg(feature = "metrics")`) |
 
 </details>
 
@@ -187,22 +188,22 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/cedar_backend.rs#L69) | trait impl method | `Debug for CedarBackend` | trait |  |
-| [`from_source`](src/cedar_backend.rs#L83) | method | `CedarBackend` | pub | Build a new backend from a Cedar policy source string. |
-| [`from_file`](src/cedar_backend.rs#L98) | method | `CedarBackend` | pub | Load a Cedar policy from a file path. Convenience for server |
-| [`with_entities`](src/cedar_backend.rs#L109) | method | `CedarBackend` | pub | Builder: override the entity store. |
-| [`stable_id`](src/cedar_backend.rs#L115) | fn |  | private |  |
-| [`hex_encode`](src/cedar_backend.rs#L123) | fn |  | private |  |
-| [`action_name`](src/cedar_backend.rs#L133) | fn |  | private |  |
-| [`resource_uid_str`](src/cedar_backend.rs#L153) | fn |  | private | Build the resource entity UID literal, or return `None` if any |
-| [`escape`](src/cedar_backend.rs#L186) | fn |  | private | Minimal escape: strip double-quotes, backslashes, and control |
-| [`build_cedar_context`](src/cedar_backend.rs#L213) | fn |  | private | Build the Cedar request `Context` from a rustgate [`AuthzContext`]. |
-| [`evaluate_inner`](src/cedar_backend.rs#L257) | method | `CedarBackend` | private | Shared evaluator: builds the principal/action/resource UIDs and |
-| [`evaluate_route_inner`](src/cedar_backend.rs#L391) | method | `CedarBackend` | private | CJADC2 routing evaluator (closes #853). Issues a Cedar (`cfg(feature = "cjadc2")`) |
-| [`evaluate`](src/cedar_backend.rs#L528) | trait impl method | `PolicyEngine for CedarBackend` | trait |  |
-| [`evaluate_with_context`](src/cedar_backend.rs#L545) | trait impl method | `PolicyEngine for CedarBackend` | trait | Forward `context.classification` (refs #849) into Cedar as a |
-| [`evaluate_route`](src/cedar_backend.rs#L561) | trait impl method | `PolicyEngine for CedarBackend` | trait | CJADC2 routing PEP (closes #853). Delegates to (`cfg(feature = "cjadc2")`) |
-| [`policy_id`](src/cedar_backend.rs#L570) | trait impl method | `PolicyEngine for CedarBackend` | trait |  |
+| [`fmt`](src/cedar_backend.rs) | trait impl method | `Debug for CedarBackend` | trait |  |
+| [`from_source`](src/cedar_backend.rs) | method | `CedarBackend` | pub | Build a new backend from a Cedar policy source string. |
+| [`from_file`](src/cedar_backend.rs) | method | `CedarBackend` | pub | Load a Cedar policy from a file path. |
+| [`with_entities`](src/cedar_backend.rs) | method | `CedarBackend` | pub | Builder: override the entity store. |
+| [`stable_id`](src/cedar_backend.rs) | fn |  | private |  |
+| [`hex_encode`](src/cedar_backend.rs) | fn |  | private |  |
+| [`action_name`](src/cedar_backend.rs) | fn |  | private |  |
+| [`resource_uid_str`](src/cedar_backend.rs) | fn |  | private | Build the resource entity UID literal, or return `None` if any component escapes to the empty string. |
+| [`escape`](src/cedar_backend.rs) | fn |  | private | Minimal escape: strip double-quotes, backslashes, and control characters so the entity id remains a valid Cedar literal. |
+| [`build_cedar_context`](src/cedar_backend.rs) | fn |  | private | Build the Cedar request `Context` from a rustgate `AuthzContext`. |
+| [`evaluate_inner`](src/cedar_backend.rs) | method | `CedarBackend` | private | Shared evaluator: builds the principal/action/resource UIDs and dispatches to Cedar with the supplied `Context`. |
+| [`evaluate_route_inner`](src/cedar_backend.rs) | method | `CedarBackend` | private | CJADC2 routing evaluator (closes #853). (`cfg(feature = "cjadc2")`) |
+| [`evaluate`](src/cedar_backend.rs) | trait impl method | `PolicyEngine for CedarBackend` | trait |  |
+| [`evaluate_with_context`](src/cedar_backend.rs) | trait impl method | `PolicyEngine for CedarBackend` | trait | Forward `context.classification` (refs #849) into Cedar as a record under `context.classification.label` carrying the canonical CAPCO banner string. |
+| [`evaluate_route`](src/cedar_backend.rs) | trait impl method | `PolicyEngine for CedarBackend` | trait | CJADC2 routing PEP (closes #853). (`cfg(feature = "cjadc2")`) |
+| [`policy_id`](src/cedar_backend.rs) | trait impl method | `PolicyEngine for CedarBackend` | trait |  |
 
 </details>
 
@@ -211,18 +212,18 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`next_policy_epoch`](src/compile.rs#L22) | fn |  | private |  |
-| [`matches`](src/compile.rs#L75) | method | `SpiffePrefix` | pub(crate) | Return `true` if `id` is a segment-anchored extension of this |
-| [`compile`](src/compile.rs#L127) | method | `RuleSet` | pub | Validate and compile this rule set into a [`CompiledPolicy`]. |
-| [`resource_kind_tag`](src/compile.rs#L191) | fn |  | private |  |
-| [`compile_rule`](src/compile.rs#L202) | fn |  | private |  |
-| [`compile_subject`](src/compile.rs#L305) | fn |  | private |  |
-| [`normalize_spiffe_prefix`](src/compile.rs#L387) | fn |  | private | Normalise a `spiffe_prefix` rule so matching is segment-anchored. |
-| [`compute_policy_id`](src/compile.rs#L435) | fn |  | private |  |
-| [`matches`](src/compile.rs#L448) | method | `CompiledResourcePred` | pub(crate) |  |
-| [`is_match_all`](src/compile.rs#L475) | method | `CompiledSubjectPred` | pub(crate) | Returns `true` when every field is `None` / empty, meaning the |
-| [`matches`](src/compile.rs#L483) | method | `CompiledSubjectPred` | pub(crate) |  |
-| [`attr_matches`](src/compile.rs#L527) | fn |  | private |  |
+| [`next_policy_epoch`](src/compile.rs) | fn |  | private |  |
+| [`matches`](src/compile.rs) | method | `SpiffePrefix` | pub(crate) | Return `true` if `id` is a segment-anchored extension of this prefix, or equals the prefix exactly. |
+| [`compile`](src/compile.rs) | method | `RuleSet` | pub | Validate and compile this rule set into a `CompiledPolicy`. |
+| [`resource_kind_tag`](src/compile.rs) | fn |  | private |  |
+| [`compile_rule`](src/compile.rs) | fn |  | private |  |
+| [`compile_subject`](src/compile.rs) | fn |  | private |  |
+| [`normalize_spiffe_prefix`](src/compile.rs) | fn |  | private | Normalise a `spiffe_prefix` rule so matching is segment-anchored. |
+| [`compute_policy_id`](src/compile.rs) | fn |  | private |  |
+| [`matches`](src/compile.rs) | method | `CompiledResourcePred` | pub(crate) |  |
+| [`is_match_all`](src/compile.rs) | method | `CompiledSubjectPred` | pub(crate) | Returns `true` when every field is `None` / empty, meaning the predicate vacuously matches all subjects. |
+| [`matches`](src/compile.rs) | method | `CompiledSubjectPred` | pub(crate) |  |
+| [`attr_matches`](src/compile.rs) | fn |  | private |  |
 
 </details>
 
@@ -231,30 +232,30 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`evaluate`](src/engine.rs#L23) | trait method | `trait PolicyEngine` | pub | Evaluate the policy and return a [`DecisionOutcome`]. |
-| [`evaluate_with_context`](src/engine.rs#L49) | trait method (default) | `trait PolicyEngine` | pub | Evaluate the policy with an auxiliary [`AuthzContext`]. |
-| [`evaluate_route`](src/engine.rs#L92) | trait method (default) | `trait PolicyEngine` | pub | Evaluate the policy as a CJADC2 multi-domain *routing* request |
-| [`policy_id`](src/engine.rs#L102) | trait method | `trait PolicyEngine` | pub | Stable policy identifier (sha256 hex of the canonical rule set). |
-| [`cache_stats`](src/engine.rs#L108) | trait method (default) | `trait PolicyEngine` | pub | Snapshot of the backend's decision-cache counters, if it has one. |
-| [`compile_warnings`](src/engine.rs#L117) | trait method (default) | `trait PolicyEngine` | pub | Warnings emitted during policy compilation. |
-| [`new`](src/engine.rs#L131) | method | `NativeEngine` | pub | Compile `rules` and build a new engine with the default decision cache. |
-| [`with_cache_capacity`](src/engine.rs#L141) | method | `NativeEngine` | pub | Builder: override the decision cache sizing. `shards` is rounded |
-| [`empty`](src/engine.rs#L148) | method | `NativeEngine` | pub | Construct an empty, deny-by-default engine. Useful for tests and as |
-| [`compile_warnings`](src/engine.rs#L182) | method | `NativeEngine` | pub | Warnings emitted during policy compilation. |
-| [`cache_stats_direct`](src/engine.rs#L192) | method | `NativeEngine` | pub | Snapshot of the decision cache hit/miss counters (inherent variant). |
-| [`cache_entry_count`](src/engine.rs#L205) | method | `NativeEngine` | pub | Total live decision-cache entries across all shards. (`cfg(feature = "metrics")`) |
-| [`resource_hash`](src/engine.rs#L210) | fn |  | private |  |
-| [`evaluate`](src/engine.rs#L231) | trait impl method | `PolicyEngine for NativeEngine` | trait |  |
-| [`policy_id`](src/engine.rs#L258) | trait impl method | `PolicyEngine for NativeEngine` | trait |  |
-| [`cache_stats`](src/engine.rs#L262) | trait impl method | `PolicyEngine for NativeEngine` | trait |  |
-| [`compile_warnings`](src/engine.rs#L266) | trait impl method | `PolicyEngine for NativeEngine` | trait |  |
-| [`evaluate_uncached`](src/engine.rs#L272) | method | `NativeEngine` | private |  |
-| [`scan`](src/engine.rs#L336) | fn |  | private |  |
-| [`deny_from`](src/engine.rs#L364) | fn |  | private |  |
-| [`decision_label`](src/engine.rs#L373) | fn |  | private | (`cfg(feature = "metrics")`) |
-| [`subject_class`](src/engine.rs#L390) | fn |  | private | (`cfg(feature = "metrics")`) |
-| [`obligation_label`](src/engine.rs#L405) | fn |  | private | (`cfg(feature = "metrics")`) |
-| [`record_metrics`](src/engine.rs#L430) | method | `NativeEngine` | private | (`cfg(feature = "metrics")`) |
+| [`evaluate`](src/engine.rs) | trait method | `trait PolicyEngine` | pub | Evaluate the policy and return a `DecisionOutcome`. |
+| [`evaluate_with_context`](src/engine.rs) | trait method (default) | `trait PolicyEngine` | pub | Evaluate the policy with an auxiliary `AuthzContext`. |
+| [`evaluate_route`](src/engine.rs) | trait method (default) | `trait PolicyEngine` | pub | Evaluate the policy as a CJADC2 multi-domain *routing* request (closes #853). |
+| [`policy_id`](src/engine.rs) | trait method | `trait PolicyEngine` | pub | Stable policy identifier (sha256 hex of the canonical rule set). |
+| [`cache_stats`](src/engine.rs) | trait method (default) | `trait PolicyEngine` | pub | Snapshot of the backend's decision-cache counters, if it has one. |
+| [`compile_warnings`](src/engine.rs) | trait method (default) | `trait PolicyEngine` | pub | Warnings emitted during policy compilation. |
+| [`new`](src/engine.rs) | method | `NativeEngine` | pub | Compile `rules` and build a new engine with the default decision cache. |
+| [`with_cache_capacity`](src/engine.rs) | method | `NativeEngine` | pub | Builder: override the decision cache sizing. |
+| [`empty`](src/engine.rs) | method | `NativeEngine` | pub | Construct an empty, deny-by-default engine. |
+| [`compile_warnings`](src/engine.rs) | method | `NativeEngine` | pub | Warnings emitted during policy compilation. |
+| [`cache_stats_direct`](src/engine.rs) | method | `NativeEngine` | pub | Snapshot of the decision cache hit/miss counters (inherent variant). |
+| [`cache_entry_count`](src/engine.rs) | method | `NativeEngine` | pub | Total live decision-cache entries across all shards. (`cfg(feature = "metrics")`) |
+| [`resource_hash`](src/engine.rs) | fn |  | private |  |
+| [`evaluate`](src/engine.rs) | trait impl method | `PolicyEngine for NativeEngine` | trait |  |
+| [`policy_id`](src/engine.rs) | trait impl method | `PolicyEngine for NativeEngine` | trait |  |
+| [`cache_stats`](src/engine.rs) | trait impl method | `PolicyEngine for NativeEngine` | trait |  |
+| [`compile_warnings`](src/engine.rs) | trait impl method | `PolicyEngine for NativeEngine` | trait |  |
+| [`evaluate_uncached`](src/engine.rs) | method | `NativeEngine` | private |  |
+| [`scan`](src/engine.rs) | fn |  | private |  |
+| [`deny_from`](src/engine.rs) | fn |  | private |  |
+| [`decision_label`](src/engine.rs) | fn |  | private | (`cfg(feature = "metrics")`) |
+| [`subject_class`](src/engine.rs) | fn |  | private | (`cfg(feature = "metrics")`) |
+| [`obligation_label`](src/engine.rs) | fn |  | private | (`cfg(feature = "metrics")`) |
+| [`record_metrics`](src/engine.rs) | method | `NativeEngine` | private | (`cfg(feature = "metrics")`) |
 
 </details>
 
@@ -263,7 +264,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`validation`](src/error.rs#L33) | method | `AuthzError` | pub | Construct a validation error. |
+| [`validation`](src/error.rs) | method | `AuthzError` | pub | Construct a validation error. |
 
 </details>
 
@@ -272,11 +273,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`init`](src/metrics.rs#L43) | fn |  | pub | Register authz crate-side metrics with the default Prometheus registry. |
-| [`evaluations_total`](src/metrics.rs#L130) | fn |  | pub | Authz evaluation counter, labelled by `decision` and `subject_class`. |
-| [`evaluation_seconds`](src/metrics.rs#L141) | fn |  | pub | Authz evaluation latency histogram (seconds), labelled by `decision`. |
-| [`cache_size`](src/metrics.rs#L152) | fn |  | pub | Decision-cache live entry count gauge. |
-| [`obligations_emitted_total`](src/metrics.rs#L157) | fn |  | pub | Obligations-emitted counter, labelled by `obligation_type`. |
+| [`init`](src/metrics.rs) | fn |  | pub | Register authz crate-side metrics with the default Prometheus registry. |
+| [`evaluations_total`](src/metrics.rs) | fn |  | pub | Authz evaluation counter, labelled by `decision` and `subject_class`. |
+| [`evaluation_seconds`](src/metrics.rs) | fn |  | pub | Authz evaluation latency histogram (seconds), labelled by `decision`. |
+| [`cache_size`](src/metrics.rs) | fn |  | pub | Decision-cache live entry count gauge. |
+| [`obligations_emitted_total`](src/metrics.rs) | fn |  | pub | Obligations-emitted counter, labelled by `obligation_type`. |
 
 </details>
 
@@ -285,19 +286,19 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`priority`](src/model.rs#L258) | method | `Obligation` | pub | Return the canonical chaining group this obligation belongs to |
-| [`chain_sort_key`](src/model.rs#L309) | method | `Obligation` | pub | Composite sort key used by the stable-sort step before |
-| [`allow`](src/model.rs#L327) | method | `DecisionOutcome` | pub | Shorthand for an unconditional allow outcome with no obligations. |
-| [`deny`](src/model.rs#L336) | method | `DecisionOutcome` | pub | Shorthand for an unconditional deny outcome with no obligations. |
-| [`is_allow`](src/model.rs#L345) | method | `DecisionOutcome` | pub | Return true when the outcome is `Allow`. |
-| [`compute`](src/model.rs#L400) | method | `SubjectHash` | pub | Compute a 128-bit deterministic hash of the policy-relevant |
-| [`hash_identity_into`](src/model.rs#L429) | fn |  | private | Mix all policy-relevant fields of `id` into `h` in a canonical, |
-| [`from_identity`](src/model.rs#L507) | method | `Subject` | pub | Borrow an [`Identity`] as a [`Subject`], computing `subject_hash` |
-| [`with_hash`](src/model.rs#L514) | method | `Subject` | pub | Borrow an [`Identity`] as a [`Subject`] using a caller-provided, |
-| [`compute_hash`](src/model.rs#L530) | method | `Subject` | pub | Compatibility wrapper for the previous single-`u64` API used in |
-| [`hash_attr`](src/model.rs#L535) | fn |  | private |  |
-| [`kind_tag`](src/model.rs#L599) | method | `Resource` | pub(crate) | Numeric tag used when bucketing compiled rules by resource kind. |
-| [`with_classification`](src/model.rs#L668) | method | `AuthzContext` | pub | Builder: attach a [`rustgate_core::classification::ClassificationMarking`] |
+| [`priority`](src/model.rs) | method | `Obligation` | pub | Return the canonical chaining group this obligation belongs to (refs #882). |
+| [`chain_sort_key`](src/model.rs) | method | `Obligation` | pub | Composite sort key used by the stable-sort step before obligation actuation (refs #882). |
+| [`allow`](src/model.rs) | method | `DecisionOutcome` | pub | Shorthand for an unconditional allow outcome with no obligations. |
+| [`deny`](src/model.rs) | method | `DecisionOutcome` | pub | Shorthand for an unconditional deny outcome with no obligations. |
+| [`is_allow`](src/model.rs) | method | `DecisionOutcome` | pub | Return true when the outcome is `Allow`. |
+| [`compute`](src/model.rs) | method | `SubjectHash` | pub | Compute a 128-bit deterministic hash of the policy-relevant fields of `id`. |
+| [`hash_identity_into`](src/model.rs) | fn |  | private | Mix all policy-relevant fields of `id` into `h` in a canonical, length-delimited order. |
+| [`from_identity`](src/model.rs) | method | `Subject` | pub | Borrow an `Identity` as a `Subject`, computing `subject_hash` inline. |
+| [`with_hash`](src/model.rs) | method | `Subject` | pub | Borrow an `Identity` as a `Subject` using a caller-provided, precomputed hash. |
+| [`compute_hash`](src/model.rs) | method | `Subject` | pub | Compatibility wrapper for the previous single-`u64` API used in benches and tests. |
+| [`hash_attr`](src/model.rs) | fn |  | private |  |
+| [`kind_tag`](src/model.rs) | method | `Resource` | pub(crate) | Numeric tag used when bucketing compiled rules by resource kind. |
+| [`with_classification`](src/model.rs) | method | `AuthzContext` | pub | Builder: attach a `rustgate_core::classification::ClassificationMarking` to the context. |
 
 </details>
 
@@ -306,8 +307,8 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`parse_json`](src/parser.rs#L19) | fn |  | pub | Parse a JSON policy document into a validated [`RuleSet`]. |
-| [`validate`](src/parser.rs#L27) | fn |  | pub | Validate a [`RuleSet`] without parsing. Exposed for callers that |
+| [`parse_json`](src/parser.rs) | fn |  | pub | Parse a JSON policy document into a validated `RuleSet`. |
+| [`validate`](src/parser.rs) | fn |  | pub | Validate a `RuleSet` without parsing. |
 
 </details>
 
@@ -316,7 +317,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`default_effect_deny`](src/policy.rs#L40) | fn |  | private |  |
+| [`default_effect_deny`](src/policy.rs) | fn |  | private |  |
 
 </details>
 
@@ -325,10 +326,10 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`none`](src/route.rs#L164) | method | `RoutingDecision` | pub | The zero-routing decision: no destinations, no obligations. |
-| [`is_empty`](src/route.rs#L173) | method | `RoutingDecision` | pub | Return `true` when this decision names no destinations. The |
-| [`obligations_for`](src/route.rs#L182) | method | `RoutingDecision` | pub | Borrow the per-destination obligation vector for `destination`, |
-| [`merge`](src/route.rs#L197) | method | `RoutingDecision` | pub | Merge `other` into `self` using the aggregation contract: the |
+| [`none`](src/route.rs) | method | `RoutingDecision` | pub | The zero-routing decision: no destinations, no obligations. |
+| [`is_empty`](src/route.rs) | method | `RoutingDecision` | pub | Return `true` when this decision names no destinations. |
+| [`obligations_for`](src/route.rs) | method | `RoutingDecision` | pub | Borrow the per-destination obligation vector for `destination`, or return an empty slice if the destination has no obligations attached. |
+| [`merge`](src/route.rs) | method | `RoutingDecision` | pub | Merge `other` into `self` using the aggregation contract: the destination set is unioned (preserving first-seen order) and per-destination obligation vectors are concatenated. |
 
 </details>
 <!-- END GENERATED -->

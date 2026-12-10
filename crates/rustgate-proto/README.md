@@ -63,13 +63,14 @@ spoke.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_proto["rustgate-proto"]
   c_rustgate_2d_federation["rustgate-federation"] -.-> c_rustgate_2d_proto
   c_rustgate_2d_http["rustgate-http"] -.-> c_rustgate_2d_proto
@@ -94,12 +95,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-proto"]
@@ -159,7 +160,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-76 functions in 12 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+76 functions in 12 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -173,12 +174,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/codec.rs#L40) | method | `TakFrameCodec` | pub |  |
-| [`decode`](src/codec.rs#L49) | trait impl method | `Decoder for TakFrameCodec` | trait |  |
-| [`encode`](src/codec.rs#L108) | trait impl method | `Encoder<BytesMut> for TakFrameCodec` | trait |  |
-| [`decode_varint`](src/codec.rs#L131) | fn |  | pub(crate) | Decode a protobuf-style varint from the buffer. |
-| [`encode_varint`](src/codec.rs#L145) | fn |  | private | Encode a value as a protobuf-style varint. |
-| [`varint_encoded_len`](src/codec.rs#L154) | fn |  | private | Number of bytes needed to encode a value as a varint. |
+| [`new`](src/codec.rs) | method | `TakFrameCodec` | pub |  |
+| [`decode`](src/codec.rs) | trait impl method | `Decoder for TakFrameCodec` | trait |  |
+| [`encode`](src/codec.rs) | trait impl method | `Encoder<BytesMut> for TakFrameCodec` | trait |  |
+| [`decode_varint`](src/codec.rs) | fn |  | pub(crate) | Decode a protobuf-style varint from the buffer. |
+| [`encode_varint`](src/codec.rs) | fn |  | private | Encode a value as a protobuf-style varint. |
+| [`varint_encoded_len`](src/codec.rs) | fn |  | private | Number of bytes needed to encode a value as a varint. |
 
 </details>
 
@@ -187,8 +188,8 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`proto_to_xml`](src/convert/mod.rs#L29) | fn |  | pub | Convert serialized TAK protobuf bytes to CoT XML bytes. (`cfg(feature = "metrics")`) |
-| [`xml_to_proto`](src/convert/mod.rs#L48) | fn |  | pub | Convert CoT XML bytes to serialized TAK protobuf bytes. (`cfg(feature = "metrics")`) |
+| [`proto_to_xml`](src/convert/mod.rs) | fn |  | pub | Convert serialized TAK protobuf bytes to CoT XML bytes. (`cfg(feature = "metrics")`) |
+| [`xml_to_proto`](src/convert/mod.rs) | fn |  | pub | Convert CoT XML bytes to serialized TAK protobuf bytes. (`cfg(feature = "metrics")`) |
 
 </details>
 
@@ -197,17 +198,17 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`proto_to_xml`](src/convert/proto_to_xml.rs#L16) | fn |  | pub | Convert serialized TakMessage protobuf bytes to CoT XML bytes. |
-| [`build_xml`](src/convert/proto_to_xml.rs#L24) | fn |  | private |  |
-| [`write_attr`](src/convert/proto_to_xml.rs#L117) | fn |  | private |  |
-| [`xml_escape_into`](src/convert/proto_to_xml.rs#L125) | fn |  | private |  |
-| [`write_contact`](src/convert/proto_to_xml.rs#L138) | fn |  | private |  |
-| [`write_group`](src/convert/proto_to_xml.rs#L149) | fn |  | private |  |
-| [`write_precision_location`](src/convert/proto_to_xml.rs#L160) | fn |  | private |  |
-| [`write_status`](src/convert/proto_to_xml.rs#L171) | fn |  | private |  |
-| [`write_takv`](src/convert/proto_to_xml.rs#L177) | fn |  | private |  |
-| [`write_track`](src/convert/proto_to_xml.rs#L194) | fn |  | private |  |
-| [`is_safe_xml_fragment`](src/convert/proto_to_xml.rs#L207) | fn |  | private | Validate that an xmlDetail string is a well-formed XML fragment |
+| [`proto_to_xml`](src/convert/proto_to_xml.rs) | fn |  | pub | Convert serialized TakMessage protobuf bytes to CoT XML bytes. |
+| [`build_xml`](src/convert/proto_to_xml.rs) | fn |  | private |  |
+| [`write_attr`](src/convert/proto_to_xml.rs) | fn |  | private |  |
+| [`xml_escape_into`](src/convert/proto_to_xml.rs) | fn |  | private |  |
+| [`write_contact`](src/convert/proto_to_xml.rs) | fn |  | private |  |
+| [`write_group`](src/convert/proto_to_xml.rs) | fn |  | private |  |
+| [`write_precision_location`](src/convert/proto_to_xml.rs) | fn |  | private |  |
+| [`write_status`](src/convert/proto_to_xml.rs) | fn |  | private |  |
+| [`write_takv`](src/convert/proto_to_xml.rs) | fn |  | private |  |
+| [`write_track`](src/convert/proto_to_xml.rs) | fn |  | private |  |
+| [`is_safe_xml_fragment`](src/convert/proto_to_xml.rs) | fn |  | private | Validate that an xmlDetail string is a well-formed XML fragment that won't break the enclosing `<detail>` element. |
 
 </details>
 
@@ -216,11 +217,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`iso8601_to_millis`](src/convert/timestamp.rs#L14) | fn |  | pub | Convert an ISO 8601 UTC timestamp string to milliseconds since Unix epoch. |
-| [`millis_to_iso8601`](src/convert/timestamp.rs#L86) | fn |  | pub | Convert milliseconds since Unix epoch to ISO 8601 UTC string. |
-| [`parse_part`](src/convert/timestamp.rs#L101) | fn |  | private |  |
-| [`days_since_epoch`](src/convert/timestamp.rs#L114) | fn |  | private | Days since Unix epoch (1970-01-01) for a given date. |
-| [`date_from_epoch_days`](src/convert/timestamp.rs#L129) | fn |  | private | Convert epoch days back to (year, month, day). |
+| [`iso8601_to_millis`](src/convert/timestamp.rs) | fn |  | pub | Convert an ISO 8601 UTC timestamp string to milliseconds since Unix epoch. |
+| [`millis_to_iso8601`](src/convert/timestamp.rs) | fn |  | pub | Convert milliseconds since Unix epoch to ISO 8601 UTC string. |
+| [`parse_part`](src/convert/timestamp.rs) | fn |  | private |  |
+| [`days_since_epoch`](src/convert/timestamp.rs) | fn |  | private | Days since Unix epoch (1970-01-01) for a given date. |
+| [`date_from_epoch_days`](src/convert/timestamp.rs) | fn |  | private | Convert epoch days back to (year, month, day). |
 
 </details>
 
@@ -229,12 +230,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`xml_to_proto`](src/convert/xml_to_proto.rs#L65) | fn |  | pub | Convert raw CoT XML bytes to serialized TakMessage protobuf bytes. |
-| [`full_to_cot_event`](src/convert/xml_to_proto.rs#L78) | fn |  | private |  |
-| [`build_detail`](src/convert/xml_to_proto.rs#L118) | fn |  | private |  |
-| [`serialize_typed_details_to_xml`](src/convert/xml_to_proto.rs#L172) | fn |  | private | Serialize typed detail fields that have no protobuf counterpart back into |
-| [`push_xml_attr`](src/convert/xml_to_proto.rs#L240) | fn |  | private | Append ` key="value"` to an XML buffer with proper escaping. |
-| [`xml_escape_attr_into`](src/convert/xml_to_proto.rs#L249) | fn |  | private | Escape special XML characters in attribute values to prevent injection. |
+| [`xml_to_proto`](src/convert/xml_to_proto.rs) | fn |  | pub | Convert raw CoT XML bytes to serialized TakMessage protobuf bytes. |
+| [`full_to_cot_event`](src/convert/xml_to_proto.rs) | fn |  | private |  |
+| [`build_detail`](src/convert/xml_to_proto.rs) | fn |  | private |  |
+| [`serialize_typed_details_to_xml`](src/convert/xml_to_proto.rs) | fn |  | private | Serialize typed detail fields that have no protobuf counterpart back into the xml_detail string so they survive proto round-trips. |
+| [`push_xml_attr`](src/convert/xml_to_proto.rs) | fn |  | private | Append ` key="value"` to an XML buffer with proper escaping. |
+| [`xml_escape_attr_into`](src/convert/xml_to_proto.rs) | fn |  | private | Escape special XML characters in attribute values to prevent injection. |
 
 </details>
 
@@ -243,7 +244,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`from`](src/error.rs#L51) | trait impl method | `From<ProtoError> for Error` | trait |  |
+| [`from`](src/error.rs) | trait impl method | `From<ProtoError> for Error` | trait |  |
 
 </details>
 
@@ -252,9 +253,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`init`](src/metrics.rs#L41) | fn |  | pub | Register protobuf&lt;-&gt;XML translation metrics with the default |
-| [`decode_total`](src/metrics.rs#L85) | fn |  | pub | Decode-attempt counter, labelled by `kind` and `result`. |
-| [`decode_seconds`](src/metrics.rs#L96) | fn |  | pub | Decode-latency histogram (seconds), labelled by `kind`. |
+| [`init`](src/metrics.rs) | fn |  | pub | Register protobuf&lt;-&gt;XML translation metrics with the default Prometheus registry. |
+| [`decode_total`](src/metrics.rs) | fn |  | pub | Decode-attempt counter, labelled by `kind` and `result`. |
+| [`decode_seconds`](src/metrics.rs) | fn |  | pub | Decode-latency histogram (seconds), labelled by `kind`. |
 
 </details>
 
@@ -263,17 +264,17 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`build_protocol_support_xml`](src/negotiate.rs#L74) | fn |  | pub | Build the XML `<event type="t-x-takp-v">` advertisement sent to new clients. |
-| [`build_tak_response`](src/negotiate.rs#L105) | fn |  | pub | Build a 0xBF-framed TakResponse (server's step-3 acknowledgement). |
-| [`parse_tak_request`](src/negotiate.rs#L149) | fn |  | pub | Negotiate a protocol version from a TakControl request (step 2). |
-| [`require_version`](src/negotiate.rs#L170) | fn |  | private | Validate a `uint32` TakControl version field, rejecting the proto3 |
-| [`negotiate_version`](src/negotiate.rs#L179) | fn |  | private | Compute the highest mutually supported version from a client's |
-| [`read_tak_request`](src/negotiate.rs#L213) | async fn |  | pub | Read and negotiate one TakRequest frame from an async reader. |
-| [`read_tak_request_with_timeout`](src/negotiate.rs#L225) | async fn |  | pub | Variant of [`read_tak_request`] that takes an explicit timeout. |
-| [`read_tak_request_inner`](src/negotiate.rs#L240) | async fn |  | private | Inner implementation of [`read_tak_request`] without the timeout wrapper. |
-| [`write_attr`](src/negotiate.rs#L292) | fn |  | private |  |
-| [`xml_escape_into`](src/negotiate.rs#L300) | fn |  | private |  |
-| [`encode_varint`](src/negotiate.rs#L314) | fn |  | private | Encode a value as a protobuf-style varint into a Vec. |
+| [`build_protocol_support_xml`](src/negotiate.rs) | fn |  | pub | Build the XML `<event type="t-x-takp-v">` advertisement sent to new clients. |
+| [`build_tak_response`](src/negotiate.rs) | fn |  | pub | Build a 0xBF-framed TakResponse (server's step-3 acknowledgement). |
+| [`parse_tak_request`](src/negotiate.rs) | fn |  | pub | Negotiate a protocol version from a TakControl request (step 2). |
+| [`require_version`](src/negotiate.rs) | fn |  | private | Validate a `uint32` TakControl version field, rejecting the proto3 unset/zero sentinel. |
+| [`negotiate_version`](src/negotiate.rs) | fn |  | private | Compute the highest mutually supported version from a client's min..max range and the server's `MIN_PROTO_VERSION`..=`MAX_PROTO_VERSION`. |
+| [`read_tak_request`](src/negotiate.rs) | async fn |  | pub | Read and negotiate one TakRequest frame from an async reader. |
+| [`read_tak_request_with_timeout`](src/negotiate.rs) | async fn |  | pub | Variant of `read_tak_request` that takes an explicit timeout. |
+| [`read_tak_request_inner`](src/negotiate.rs) | async fn |  | private | Inner implementation of `read_tak_request` without the timeout wrapper. |
+| [`write_attr`](src/negotiate.rs) | fn |  | private |  |
+| [`xml_escape_into`](src/negotiate.rs) | fn |  | private |  |
+| [`encode_varint`](src/negotiate.rs) | fn |  | private | Encode a value as a protobuf-style varint into a Vec. |
 
 </details>
 
@@ -282,11 +283,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`protocol_id`](src/proto_codec.rs#L26) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
-| [`framing`](src/proto_codec.rs#L30) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
-| [`decode_payload`](src/proto_codec.rs#L34) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
-| [`encode_payload`](src/proto_codec.rs#L40) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
-| [`detect`](src/proto_codec.rs#L46) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
+| [`protocol_id`](src/proto_codec.rs) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
+| [`framing`](src/proto_codec.rs) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
+| [`decode_payload`](src/proto_codec.rs) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
+| [`encode_payload`](src/proto_codec.rs) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
+| [`detect`](src/proto_codec.rs) | trait impl method | `Codec for TakProtobufCodec` | trait |  |
 
 </details>
 
@@ -295,32 +296,32 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`parse_full`](src/xml_full.rs#L160) | fn |  | pub | Parse CoT XML into a [`FullCotEvent`] with all protobuf-mappable fields. |
-| [`is_known_detail`](src/xml_full.rs#L236) | fn |  | private |  |
-| [`parse_event_attrs`](src/xml_full.rs#L254) | fn |  | private |  |
-| [`validate_timestamp`](src/xml_full.rs#L298) | fn |  | private | Validate that a CoT timestamp attribute parses as ISO 8601. |
-| [`parse_point_attrs`](src/xml_full.rs#L310) | fn |  | private |  |
-| [`parse_f64`](src/xml_full.rs#L336) | fn |  | private |  |
-| [`check_range`](src/xml_full.rs#L344) | fn |  | private | Reject values outside `[min, max]` (inclusive) or non-finite. |
-| [`parse_known_start`](src/xml_full.rs#L352) | fn |  | private | Parse a known detail child element that was a Start event (has children). |
-| [`parse_known_empty`](src/xml_full.rs#L424) | fn |  | private | Parse a known detail child element that was an Empty event (self-closing). |
-| [`parse_contact`](src/xml_full.rs#L448) | fn |  | private |  |
-| [`parse_group`](src/xml_full.rs#L461) | fn |  | private |  |
-| [`parse_precision_location`](src/xml_full.rs#L474) | fn |  | private |  |
-| [`parse_status`](src/xml_full.rs#L487) | fn |  | private |  |
-| [`parse_takv`](src/xml_full.rs#L498) | fn |  | private |  |
-| [`parse_track`](src/xml_full.rs#L513) | fn |  | private |  |
-| [`parse_link`](src/xml_full.rs#L526) | fn |  | private |  |
-| [`parse_remarks_start`](src/xml_full.rs#L553) | fn |  | private | Parse a `<remarks>` Start element, reading text content until the closing tag. |
-| [`parse_remarks_empty`](src/xml_full.rs#L598) | fn |  | private | Parse attributes from a self-closing `<remarks/>` element. |
-| [`parse_color`](src/xml_full.rs#L616) | fn |  | private |  |
-| [`parse_labels`](src/xml_full.rs#L627) | fn |  | private |  |
-| [`parse_usericon`](src/xml_full.rs#L637) | fn |  | private |  |
-| [`parse_marti_start`](src/xml_full.rs#L648) | fn |  | private | Parse a `<marti>` Start element, collecting `<dest callsign="..."/>` children. |
-| [`capture_unknown_start`](src/xml_full.rs#L677) | fn |  | private | Capture an unknown XML element (Start event) as raw bytes for xmlDetail. |
-| [`capture_unknown_empty`](src/xml_full.rs#L707) | fn |  | private | Capture an unknown XML element (Empty/self-closing) as raw bytes. |
-| [`write_opening_tag`](src/xml_full.rs#L713) | fn |  | private | Write the opening tag name and attributes (without &gt; or /&gt;). |
-| [`write_event_to_buf`](src/xml_full.rs#L726) | fn |  | private | Write a quick_xml event back to a byte buffer as raw XML. |
+| [`parse_full`](src/xml_full.rs) | fn |  | pub | Parse CoT XML into a `FullCotEvent` with all protobuf-mappable fields. |
+| [`is_known_detail`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_event_attrs`](src/xml_full.rs) | fn |  | private |  |
+| [`validate_timestamp`](src/xml_full.rs) | fn |  | private | Validate that a CoT timestamp attribute parses as ISO 8601. |
+| [`parse_point_attrs`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_f64`](src/xml_full.rs) | fn |  | private |  |
+| [`check_range`](src/xml_full.rs) | fn |  | private | Reject values outside `min, max` (inclusive) or non-finite. |
+| [`parse_known_start`](src/xml_full.rs) | fn |  | private | Parse a known detail child element that was a Start event (has children). |
+| [`parse_known_empty`](src/xml_full.rs) | fn |  | private | Parse a known detail child element that was an Empty event (self-closing). |
+| [`parse_contact`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_group`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_precision_location`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_status`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_takv`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_track`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_link`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_remarks_start`](src/xml_full.rs) | fn |  | private | Parse a `<remarks>` Start element, reading text content until the closing tag. |
+| [`parse_remarks_empty`](src/xml_full.rs) | fn |  | private | Parse attributes from a self-closing `<remarks/>` element. |
+| [`parse_color`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_labels`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_usericon`](src/xml_full.rs) | fn |  | private |  |
+| [`parse_marti_start`](src/xml_full.rs) | fn |  | private | Parse a `<marti>` Start element, collecting `<dest callsign="..."/>` children. |
+| [`capture_unknown_start`](src/xml_full.rs) | fn |  | private | Capture an unknown XML element (Start event) as raw bytes for xmlDetail. |
+| [`capture_unknown_empty`](src/xml_full.rs) | fn |  | private | Capture an unknown XML element (Empty/self-closing) as raw bytes. |
+| [`write_opening_tag`](src/xml_full.rs) | fn |  | private | Write the opening tag name and attributes (without &gt; or /&gt;). |
+| [`write_event_to_buf`](src/xml_full.rs) | fn |  | private | Write a quick_xml event back to a byte buffer as raw XML. |
 
 </details>
 

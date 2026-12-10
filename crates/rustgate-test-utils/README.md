@@ -68,13 +68,14 @@ when a provider is already in place.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_test_2d_utils["rustgate-test-utils"]
   class c_rustgate_2d_test_2d_utils ops
   class c_rustgate_2d_test_2d_utils focus
@@ -90,12 +91,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-test-utils"]
@@ -115,7 +116,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-35 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+35 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -129,24 +130,24 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`ensure_crypto_provider`](src/certs.rs#L30) | fn |  | private |  |
-| [`generate_server_keypair`](src/certs.rs#L44) | fn |  | pub | Generate a fresh server key pair for use with |
-| [`extract_serial_from_pem`](src/certs.rs#L50) | fn |  | private | Extract the serial number from a PEM-encoded certificate. |
-| [`new`](src/certs.rs#L71) | method | `TestCa` | pub | Create a new test CA with the given common name. |
-| [`self_signed_twin`](src/certs.rs#L96) | method | `TestCa` | pub | A self-signed certificate with this CA's name and key but a different |
-| [`issue_server_cert`](src/certs.rs#L112) | method | `TestCa` | pub | Issue a server certificate with the given common name and SANs. |
-| [`issue_server_cert_with_key`](src/certs.rs#L125) | method | `TestCa` | pub | Issue a server certificate reusing an existing key pair. |
-| [`issue_client_cert_no_cn`](src/certs.rs#L157) | method | `TestCa` | pub | Issue a client certificate with no CN — for testing error paths. |
-| [`issue_expired_client_cert`](src/certs.rs#L182) | method | `TestCa` | pub | Issue an already-expired client certificate for testing rejection paths. |
-| [`issue_near_expiry_server_cert`](src/certs.rs#L215) | method | `TestCa` | pub | Issue a server certificate that expires in `days_remaining` days. |
-| [`generate_crl`](src/certs.rs#L255) | method | `TestCa` | pub | Generate a Certificate Revocation List (CRL) revoking the given certificates. |
-| [`issue_server_auth_only_cert`](src/certs.rs#L289) | method | `TestCa` | pub | Issue a certificate with only `ServerAuth` EKU and no SANs. |
-| [`generate_expired_crl`](src/certs.rs#L315) | method | `TestCa` | pub | Generate an already-expired CRL for testing stale CRL detection. |
-| [`issue_client_cert_with_attrs`](src/certs.rs#L354) | method | `TestCa` | pub | Issue a client certificate with rich subject and SAN fields for |
-| [`issue_near_expiry_client_cert`](src/certs.rs#L420) | method | `TestCa` | pub | Issue a client certificate that expires `seconds_remaining` seconds |
-| [`issue_client_cert_with_serial`](src/certs.rs#L458) | method | `TestCa` | pub | Issue a client certificate with an explicit serial number. |
-| [`issue_client_cert`](src/certs.rs#L484) | method | `TestCa` | pub | Issue a client certificate with the given CN and OU fields. |
-| [`fmt`](src/certs.rs#L512) | trait impl method | `Debug for TestCa` | trait |  |
+| [`ensure_crypto_provider`](src/certs.rs) | fn |  | private |  |
+| [`generate_server_keypair`](src/certs.rs) | fn |  | pub | Generate a fresh server key pair for use with `TestCa::issue_server_cert_with_key`. |
+| [`extract_serial_from_pem`](src/certs.rs) | fn |  | private | Extract the serial number from a PEM-encoded certificate. |
+| [`new`](src/certs.rs) | method | `TestCa` | pub | Create a new test CA with the given common name. |
+| [`self_signed_twin`](src/certs.rs) | method | `TestCa` | pub | A self-signed certificate with this CA's name and key but a different serial: what someone holding the CA's private key could mint. |
+| [`issue_server_cert`](src/certs.rs) | method | `TestCa` | pub | Issue a server certificate with the given common name and SANs. |
+| [`issue_server_cert_with_key`](src/certs.rs) | method | `TestCa` | pub | Issue a server certificate reusing an existing key pair. |
+| [`issue_client_cert_no_cn`](src/certs.rs) | method | `TestCa` | pub | Issue a client certificate with no CN — for testing error paths. |
+| [`issue_expired_client_cert`](src/certs.rs) | method | `TestCa` | pub | Issue an already-expired client certificate for testing rejection paths. |
+| [`issue_near_expiry_server_cert`](src/certs.rs) | method | `TestCa` | pub | Issue a server certificate that expires in `days_remaining` days. |
+| [`generate_crl`](src/certs.rs) | method | `TestCa` | pub | Generate a Certificate Revocation List (CRL) revoking the given certificates. |
+| [`issue_server_auth_only_cert`](src/certs.rs) | method | `TestCa` | pub | Issue a certificate with only `ServerAuth` EKU and no SANs. |
+| [`generate_expired_crl`](src/certs.rs) | method | `TestCa` | pub | Generate an already-expired CRL for testing stale CRL detection. |
+| [`issue_client_cert_with_attrs`](src/certs.rs) | method | `TestCa` | pub | Issue a client certificate with rich subject and SAN fields for testing the ABAC attribute extraction pipeline. |
+| [`issue_near_expiry_client_cert`](src/certs.rs) | method | `TestCa` | pub | Issue a client certificate that expires `seconds_remaining` seconds from now. |
+| [`issue_client_cert_with_serial`](src/certs.rs) | method | `TestCa` | pub | Issue a client certificate with an explicit serial number. |
+| [`issue_client_cert`](src/certs.rs) | method | `TestCa` | pub | Issue a client certificate with the given CN and OU fields. |
+| [`fmt`](src/certs.rs) | trait impl method | `Debug for TestCa` | trait |  |
 
 </details>
 
@@ -155,12 +156,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`der_bytes`](src/mldsa.rs#L48) | trait impl method | `PublicKeyData for Signer` | trait |  |
-| [`algorithm`](src/mldsa.rs#L52) | trait impl method | `PublicKeyData for Signer` | trait |  |
-| [`sign`](src/mldsa.rs#L58) | trait impl method | `SigningKey for Signer` | trait |  |
-| [`validity`](src/mldsa.rs#L69) | fn |  | private |  |
-| [`generate_mldsa_ca`](src/mldsa.rs#L84) | fn |  | pub | Generate a self-signed ML-DSA-87 CA certificate with the given Common Name. |
-| [`issue_leaf_with_spki`](src/mldsa.rs#L132) | fn |  | pub | Issue an end-entity certificate signed by an [`MlDsaTestCa`], carrying a |
+| [`der_bytes`](src/mldsa.rs) | trait impl method | `PublicKeyData for Signer` | trait |  |
+| [`algorithm`](src/mldsa.rs) | trait impl method | `PublicKeyData for Signer` | trait |  |
+| [`sign`](src/mldsa.rs) | trait impl method | `SigningKey for Signer` | trait |  |
+| [`validity`](src/mldsa.rs) | fn |  | private |  |
+| [`generate_mldsa_ca`](src/mldsa.rs) | fn |  | pub | Generate a self-signed ML-DSA-87 CA certificate with the given Common Name. |
+| [`issue_leaf_with_spki`](src/mldsa.rs) | fn |  | pub | Issue an end-entity certificate signed by an `MlDsaTestCa`, carrying a caller-supplied `SubjectPublicKeyInfo`. |
 
 </details>
 
@@ -169,9 +170,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`parse_certs`](src/tls.rs#L14) | fn |  | pub | Parse PEM-encoded certificates into DER form. |
-| [`parse_key`](src/tls.rs#L21) | fn |  | pub | Parse a PEM-encoded private key into DER form. |
-| [`build_client_tls_config`](src/tls.rs#L27) | fn |  | pub | Build a `rustls::ClientConfig` for mTLS with the given client cert/key |
+| [`parse_certs`](src/tls.rs) | fn |  | pub | Parse PEM-encoded certificates into DER form. |
+| [`parse_key`](src/tls.rs) | fn |  | pub | Parse a PEM-encoded private key into DER form. |
+| [`build_client_tls_config`](src/tls.rs) | fn |  | pub | Build a `rustls::ClientConfig` for mTLS with the given client cert/key and a CA certificate to trust. |
 
 </details>
 
@@ -180,14 +181,14 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`start`](src/nats.rs#L55) | async method | `TestNatsServer` | pub | Start a `nats-server` with JetStream on an ephemeral port. |
-| [`try_start`](src/nats.rs#L87) | async method | `TestNatsServer` | private | Single startup attempt.  Returns `Err(reason)` on failure. |
-| [`jetstream_ready`](src/nats.rs#L168) | async method | `TestNatsServer` | private | Wait for the JetStream subsystem to be ready on `url`, bounded by |
-| [`free_port`](src/nats.rs#L186) | method | `TestNatsServer` | private | Find a free TCP port by binding to `:0`. |
-| [`url`](src/nats.rs#L192) | method | `TestNatsServer` | pub | NATS connection URL (e.g. `nats://127.0.0.1:4222`). |
-| [`port`](src/nats.rs#L197) | method | `TestNatsServer` | pub | The TCP port the server is listening on. |
-| [`jetstream`](src/nats.rs#L202) | async method | `TestNatsServer` | pub | Create a JetStream context connected to this server. |
-| [`drop`](src/nats.rs#L211) | trait impl method | `Drop for TestNatsServer` | trait |  |
+| [`start`](src/nats.rs) | async method | `TestNatsServer` | pub | Start a `nats-server` with JetStream on an ephemeral port. |
+| [`try_start`](src/nats.rs) | async method | `TestNatsServer` | private | Single startup attempt. |
+| [`jetstream_ready`](src/nats.rs) | async method | `TestNatsServer` | private | Wait for the JetStream subsystem to be ready on `url`, bounded by `deadline`. |
+| [`free_port`](src/nats.rs) | method | `TestNatsServer` | private | Find a free TCP port by binding to `:0`. |
+| [`url`](src/nats.rs) | method | `TestNatsServer` | pub | NATS connection URL (e.g. `nats://127.0.0.1:4222`). |
+| [`port`](src/nats.rs) | method | `TestNatsServer` | pub | The TCP port the server is listening on. |
+| [`jetstream`](src/nats.rs) | async method | `TestNatsServer` | pub | Create a JetStream context connected to this server. |
+| [`drop`](src/nats.rs) | trait impl method | `Drop for TestNatsServer` | trait |  |
 
 </details>
 <!-- END GENERATED -->

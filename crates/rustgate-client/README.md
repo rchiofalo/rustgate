@@ -65,13 +65,14 @@ receive every inbound frame on the connection.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_client["rustgate-client"]
   c_rustgate_2d_client --> c_rustgate_2d_core["rustgate-core"]
   c_rustgate_2d_client --> c_rustgate_2d_transport["rustgate-transport"]
@@ -90,12 +91,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-client"]
@@ -113,30 +114,30 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-30 functions in 3 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+30 functions in 3 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 17 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`to_framed`](src/lib.rs#L147) | method | `Codec` | private |  |
-| [`builder`](src/lib.rs#L205) | method | `ClientConfig` | pub | Start a new builder. |
-| [`fmt`](src/lib.rs#L211) | trait impl method | `Debug for ClientConfig` | trait |  |
-| [`server_addr`](src/lib.rs#L238) | method | `ClientConfigBuilder` | pub | Set the `host:port` of the server to dial. |
-| [`server_name`](src/lib.rs#L272) | method | `ClientConfigBuilder` | pub | Override the SNI / server name presented during the TLS handshake. |
-| [`mtls_pem_files`](src/lib.rs#L278) | method | `ClientConfigBuilder` | pub | Configure mTLS using PEM files on disk. |
-| [`mtls_pem_bytes`](src/lib.rs#L293) | method | `ClientConfigBuilder` | pub | Configure mTLS using in-memory PEM byte buffers. |
-| [`codec`](src/lib.rs#L303) | method | `ClientConfigBuilder` | pub | Choose the wire codec. Defaults to [`Codec::LengthPrefixed4`]. |
-| [`plaintext`](src/lib.rs#L309) | method | `ClientConfigBuilder` | pub | Disable TLS entirely. Intended for tests against a plaintext listener. |
-| [`connect_timeout`](src/lib.rs#L317) | method | `ClientConfigBuilder` | pub | Cap how long [`Client::connect`] will wait before erroring out. |
-| [`reconnect`](src/lib.rs#L323) | method | `ClientConfigBuilder` | pub | Enable auto-reconnect with the given backoff policy. |
-| [`build`](src/lib.rs#L330) | method | `ClientConfigBuilder` | pub | Finalise the builder. Returns an error if required fields are missing |
-| [`connect`](src/lib.rs#L396) | async method | `Client` | pub | Connect to a rustgate server using the supplied configuration. |
-| [`send`](src/lib.rs#L434) | async method | `Client` | pub | Send a payload to the server. |
-| [`subscribe`](src/lib.rs#L450) | method | `Client` | pub | Subscribe to inbound messages. Returns a stream that yields every |
-| [`disconnect`](src/lib.rs#L460) | async method | `Client` | pub | Gracefully disconnect: signal the background loop to shut down, |
-| [`drop`](src/lib.rs#L479) | trait impl method | `Drop for ClientInner` | trait |  |
+| [`to_framed`](src/lib.rs) | method | `Codec` | private |  |
+| [`builder`](src/lib.rs) | method | `ClientConfig` | pub | Start a new builder. |
+| [`fmt`](src/lib.rs) | trait impl method | `Debug for ClientConfig` | trait |  |
+| [`server_addr`](src/lib.rs) | method | `ClientConfigBuilder` | pub | Set the `host:port` of the server to dial. |
+| [`server_name`](src/lib.rs) | method | `ClientConfigBuilder` | pub | Override the SNI / server name presented during the TLS handshake. |
+| [`mtls_pem_files`](src/lib.rs) | method | `ClientConfigBuilder` | pub | Configure mTLS using PEM files on disk. |
+| [`mtls_pem_bytes`](src/lib.rs) | method | `ClientConfigBuilder` | pub | Configure mTLS using in-memory PEM byte buffers. |
+| [`codec`](src/lib.rs) | method | `ClientConfigBuilder` | pub | Choose the wire codec. |
+| [`plaintext`](src/lib.rs) | method | `ClientConfigBuilder` | pub | Disable TLS entirely. |
+| [`connect_timeout`](src/lib.rs) | method | `ClientConfigBuilder` | pub | Cap how long `Client::connect` will wait before erroring out. |
+| [`reconnect`](src/lib.rs) | method | `ClientConfigBuilder` | pub | Enable auto-reconnect with the given backoff policy. |
+| [`build`](src/lib.rs) | method | `ClientConfigBuilder` | pub | Finalise the builder. |
+| [`connect`](src/lib.rs) | async method | `Client` | pub | Connect to a rustgate server using the supplied configuration. |
+| [`send`](src/lib.rs) | async method | `Client` | pub | Send a payload to the server. |
+| [`subscribe`](src/lib.rs) | method | `Client` | pub | Subscribe to inbound messages. |
+| [`disconnect`](src/lib.rs) | async method | `Client` | pub | Gracefully disconnect: signal the background loop to shut down, flush pending writes, send a TLS close_notify, and await tasks. |
+| [`drop`](src/lib.rs) | trait impl method | `Drop for ClientInner` | trait |  |
 
 </details>
 
@@ -145,13 +146,13 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`poll_read`](src/connect.rs#L30) | trait impl method | `AsyncRead for Stream` | trait |  |
-| [`poll_write`](src/connect.rs#L43) | trait impl method | `AsyncWrite for Stream` | trait |  |
-| [`poll_flush`](src/connect.rs#L54) | trait impl method | `AsyncWrite for Stream` | trait |  |
-| [`poll_shutdown`](src/connect.rs#L64) | trait impl method | `AsyncWrite for Stream` | trait |  |
-| [`dial`](src/connect.rs#L75) | async fn |  | pub(crate) |  |
-| [`dial_inner`](src/connect.rs#L87) | async fn |  | private |  |
-| [`build_tls_config`](src/connect.rs#L111) | fn |  | private |  |
+| [`poll_read`](src/connect.rs) | trait impl method | `AsyncRead for Stream` | trait |  |
+| [`poll_write`](src/connect.rs) | trait impl method | `AsyncWrite for Stream` | trait |  |
+| [`poll_flush`](src/connect.rs) | trait impl method | `AsyncWrite for Stream` | trait |  |
+| [`poll_shutdown`](src/connect.rs) | trait impl method | `AsyncWrite for Stream` | trait |  |
+| [`dial`](src/connect.rs) | async fn |  | pub(crate) |  |
+| [`dial_inner`](src/connect.rs) | async fn |  | private |  |
+| [`build_tls_config`](src/connect.rs) | fn |  | private |  |
 
 </details>
 
@@ -160,12 +161,12 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`default`](src/reconnect.rs#L34) | trait impl method | `Default for ReconnectPolicy` | trait |  |
-| [`run`](src/reconnect.rs#L43) | async fn |  | pub(crate) |  |
-| [`read_loop`](src/reconnect.rs#L163) | async fn |  | private |  |
-| [`write_loop`](src/reconnect.rs#L188) | async fn |  | private |  |
-| [`is_fatal_dial_error`](src/reconnect.rs#L224) | fn |  | private |  |
-| [`compute_backoff`](src/reconnect.rs#L231) | fn |  | private |  |
+| [`default`](src/reconnect.rs) | trait impl method | `Default for ReconnectPolicy` | trait |  |
+| [`run`](src/reconnect.rs) | async fn |  | pub(crate) |  |
+| [`read_loop`](src/reconnect.rs) | async fn |  | private |  |
+| [`write_loop`](src/reconnect.rs) | async fn |  | private |  |
+| [`is_fatal_dial_error`](src/reconnect.rs) | fn |  | private |  |
+| [`compute_backoff`](src/reconnect.rs) | fn |  | private |  |
 
 </details>
 <!-- END GENERATED -->

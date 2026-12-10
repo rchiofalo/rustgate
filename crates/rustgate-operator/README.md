@@ -190,13 +190,14 @@ HorizontalPodAutoscaler integration remain deferred.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_operator["rustgate-operator"]
   class c_rustgate_2d_operator ops
   class c_rustgate_2d_operator focus
@@ -212,12 +213,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-operator (lib)"]
@@ -282,7 +283,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-107 functions in 13 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+107 functions in 13 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>lib: crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -296,17 +297,17 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`default`](src/crd.rs#L121) | trait impl method | `Default for RustgateClusterSpec` | trait |  |
-| [`default_replicas`](src/crd.rs#L135) | fn |  | private |  |
-| [`default_image`](src/crd.rs#L139) | fn |  | private |  |
-| [`default_image_pull_policy`](src/crd.rs#L143) | fn |  | private |  |
-| [`default_service_port`](src/crd.rs#L147) | fn |  | private |  |
-| [`default_termination_grace`](src/crd.rs#L151) | fn |  | private |  |
-| [`default_issuer_kind`](src/crd.rs#L175) | fn |  | private |  |
-| [`default`](src/crd.rs#L193) | trait impl method | `Default for FederationConfig` | trait |  |
-| [`default_federation_port`](src/crd.rs#L201) | fn |  | private |  |
-| [`new`](src/crd.rs#L272) | method | `RustgateCluster` | pub | Construct a freshly-defaulted `RustgateCluster` with the given name |
-| [`validate`](src/crd.rs#L290) | method | `RustgateCluster` | pub | Validate the spec. Returns an [`OperatorError::InvalidSpec`] on the |
+| [`default`](src/crd.rs) | trait impl method | `Default for RustgateClusterSpec` | trait |  |
+| [`default_replicas`](src/crd.rs) | fn |  | private |  |
+| [`default_image`](src/crd.rs) | fn |  | private |  |
+| [`default_image_pull_policy`](src/crd.rs) | fn |  | private |  |
+| [`default_service_port`](src/crd.rs) | fn |  | private |  |
+| [`default_termination_grace`](src/crd.rs) | fn |  | private |  |
+| [`default_issuer_kind`](src/crd.rs) | fn |  | private |  |
+| [`default`](src/crd.rs) | trait impl method | `Default for FederationConfig` | trait |  |
+| [`default_federation_port`](src/crd.rs) | fn |  | private |  |
+| [`new`](src/crd.rs) | method | `RustgateCluster` | pub | Construct a freshly-defaulted `RustgateCluster` with the given name and namespace. |
+| [`validate`](src/crd.rs) | method | `RustgateCluster` | pub | Validate the spec. |
 
 </details>
 
@@ -315,9 +316,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`invalid_spec`](src/error.rs#L65) | method | `OperatorError` | pub | Construct an [`OperatorError::InvalidSpec`] from any displayable. |
-| [`from`](src/error.rs#L73) | trait impl method | `From<Error> for OperatorError` | trait |  |
-| [`from`](src/error.rs#L79) | trait impl method | `From<Error> for OperatorError` | trait |  |
+| [`invalid_spec`](src/error.rs) | method | `OperatorError` | pub | Construct an `OperatorError::InvalidSpec` from any displayable. |
+| [`from`](src/error.rs) | trait impl method | `From<Error> for OperatorError` | trait |  |
+| [`from`](src/error.rs) | trait impl method | `From<Error> for OperatorError` | trait |  |
 
 </details>
 
@@ -326,9 +327,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`reconcile`](src/reconcile.rs#L62) | fn |  | pub | Run a single reconcile pass for the given cluster. |
-| [`ready_condition`](src/reconcile.rs#L87) | fn |  | pub | Build the terminal `Ready=True` condition for a fully-rolled-out |
-| [`failure_condition`](src/reconcile.rs#L101) | fn |  | pub | Build the failure condition for a rejected reconcile attempt. |
+| [`reconcile`](src/reconcile.rs) | fn |  | pub | Run a single reconcile pass for the given cluster. |
+| [`ready_condition`](src/reconcile.rs) | fn |  | pub | Build the terminal `Ready=True` condition for a fully-rolled-out cluster. |
+| [`failure_condition`](src/reconcile.rs) | fn |  | pub | Build the failure condition for a rejected reconcile attempt. |
 
 </details>
 
@@ -337,25 +338,25 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`to_yaml`](src/render.rs#L44) | method | `RenderedManifest` | pub | Serialize the manifest as YAML (suitable for `kubectl apply -f -`). |
-| [`render_all`](src/render.rs#L55) | fn |  | pub | Render every manifest the operator owns for the given cluster. |
-| [`headless_service_name`](src/render.rs#L69) | fn |  | private | `metadata.name` for the headless StatefulSet service. |
-| [`client_service_name`](src/render.rs#L74) | fn |  | private | `metadata.name` for the client-facing service. |
-| [`configmap_name`](src/render.rs#L79) | fn |  | private | `metadata.name` for the rendered ConfigMap. |
-| [`certificate_name`](src/render.rs#L84) | fn |  | private | `metadata.name` for the cert-manager Certificate. |
-| [`tls_secret_name`](src/render.rs#L89) | fn |  | private | `Secret` name that the Certificate writes to (and the StatefulSet mounts). |
-| [`labels`](src/render.rs#L94) | fn |  | private | Standard labels applied to every owned object. |
-| [`owner_references`](src/render.rs#L116) | fn |  | private | Build the owner-references slice that ties a child object to its parent |
-| [`render_headless_service`](src/render.rs#L130) | fn |  | private |  |
-| [`render_client_service`](src/render.rs#L170) | fn |  | private |  |
-| [`render_rustgate_toml`](src/render.rs#L232) | fn |  | pub | Render the `rustgate.toml` the operator embeds in the ConfigMap. |
-| [`render_federation_peers_json`](src/render.rs#L272) | fn |  | pub | Render the `federation-peers.json` the server ingests via |
-| [`pod_dns`](src/render.rs#L294) | fn |  | pub | Stable pod DNS name for replica `i`. Mirrors the layout the StatefulSet |
-| [`render_configmap`](src/render.rs#L309) | fn |  | private |  |
-| [`render_certificate`](src/render.rs#L333) | fn |  | private |  |
-| [`render_statefulset`](src/render.rs#L373) | fn |  | private |  |
-| [`volume_claim_template`](src/render.rs#L512) | fn |  | private | Build a `volumeClaimTemplate` entry. An empty `storage_class` means |
-| [`render_all_yaml`](src/render.rs#L534) | fn |  | pub | Convenience: render every owned manifest as a single multi-document YAML |
+| [`to_yaml`](src/render.rs) | method | `RenderedManifest` | pub | Serialize the manifest as YAML (suitable for `kubectl apply -f -`). |
+| [`render_all`](src/render.rs) | fn |  | pub | Render every manifest the operator owns for the given cluster. |
+| [`headless_service_name`](src/render.rs) | fn |  | private | `metadata.name` for the headless StatefulSet service. |
+| [`client_service_name`](src/render.rs) | fn |  | private | `metadata.name` for the client-facing service. |
+| [`configmap_name`](src/render.rs) | fn |  | private | `metadata.name` for the rendered ConfigMap. |
+| [`certificate_name`](src/render.rs) | fn |  | private | `metadata.name` for the cert-manager Certificate. |
+| [`tls_secret_name`](src/render.rs) | fn |  | private | `Secret` name that the Certificate writes to (and the StatefulSet mounts). |
+| [`labels`](src/render.rs) | fn |  | private | Standard labels applied to every owned object. |
+| [`owner_references`](src/render.rs) | fn |  | private | Build the owner-references slice that ties a child object to its parent `RustgateCluster`. |
+| [`render_headless_service`](src/render.rs) | fn |  | private |  |
+| [`render_client_service`](src/render.rs) | fn |  | private |  |
+| [`render_rustgate_toml`](src/render.rs) | fn |  | pub | Render the `rustgate.toml` the operator embeds in the ConfigMap. |
+| [`render_federation_peers_json`](src/render.rs) | fn |  | pub | Render the `federation-peers.json` the server ingests via `--federation-peers-file`. |
+| [`pod_dns`](src/render.rs) | fn |  | pub | Stable pod DNS name for replica `i`. |
+| [`render_configmap`](src/render.rs) | fn |  | private |  |
+| [`render_certificate`](src/render.rs) | fn |  | private |  |
+| [`render_statefulset`](src/render.rs) | fn |  | private |  |
+| [`volume_claim_template`](src/render.rs) | fn |  | private | Build a `volumeClaimTemplate` entry. |
+| [`render_all_yaml`](src/render.rs) | fn |  | pub | Convenience: render every owned manifest as a single multi-document YAML stream. |
 
 </details>
 
@@ -364,13 +365,13 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`apply_all`](src/apply.rs#L74) | async fn |  | pub | Apply every rendered manifest server-side. Returns a list of refs to |
-| [`apply_one`](src/apply.rs#L96) | async fn |  | private |  |
-| [`parse_gvk`](src/apply.rs#L191) | fn |  | private |  |
-| [`pluralize`](src/apply.rs#L209) | fn |  | private | Heuristic pluralisation. The renderer only emits a small, known set |
-| [`is_cluster_scoped`](src/apply.rs#L235) | fn |  | private | Returns true for kinds the operator might apply that live at the |
-| [`owner_reference`](src/apply.rs#L252) | fn |  | pub | Build an owner reference back-pointer for any child object. The |
-| [`type_meta`](src/apply.rs#L274) | fn |  | pub | Synthesize a `TypeMeta` for the kube DynamicObject API surface. |
+| [`apply_all`](src/apply.rs) | async fn |  | pub | Apply every rendered manifest server-side. |
+| [`apply_one`](src/apply.rs) | async fn |  | private |  |
+| [`parse_gvk`](src/apply.rs) | fn |  | private |  |
+| [`pluralize`](src/apply.rs) | fn |  | private | Heuristic pluralisation. |
+| [`is_cluster_scoped`](src/apply.rs) | fn |  | private | Returns true for kinds the operator might apply that live at the cluster scope. |
+| [`owner_reference`](src/apply.rs) | fn |  | pub | Build an owner reference back-pointer for any child object. |
+| [`type_meta`](src/apply.rs) | fn |  | pub | Synthesize a `TypeMeta` for the kube DynamicObject API surface. |
 
 </details>
 
@@ -379,18 +380,18 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/controller.rs#L87) | trait impl method | `Debug for Context` | trait |  |
-| [`run`](src/controller.rs#L100) | async fn |  | pub | Build a Controller for `RustgateCluster` and run it to completion. |
-| [`reconcile_fn`](src/controller.rs#L151) | async fn |  | pub | The reconcile function — top of the apply pipeline. Returns an |
-| [`error_policy`](src/controller.rs#L261) | fn |  | pub | kube_runtime error policy. Called when [`reconcile_fn`] returns |
-| [`read_observed_status`](src/controller.rs#L272) | async fn |  | private |  |
-| [`build_status`](src/controller.rs#L293) | fn |  | private |  |
-| [`condition_to_kube`](src/controller.rs#L321) | fn |  | private |  |
-| [`patch_status`](src/controller.rs#L331) | async fn |  | private |  |
-| [`to_kube_status_value`](src/controller.rs#L353) | fn |  | private |  |
-| [`applied_summary`](src/controller.rs#L357) | fn |  | private |  |
-| [`from`](src/controller.rs#L384) | method | `ObjectKey` | private |  |
-| [`kube_reachable`](src/controller.rs#L394) | async fn |  | pub | Health probe: returns true when the kube client can reach the API |
+| [`fmt`](src/controller.rs) | trait impl method | `Debug for Context` | trait |  |
+| [`run`](src/controller.rs) | async fn |  | pub | Build a Controller for `RustgateCluster` and run it to completion. |
+| [`reconcile_fn`](src/controller.rs) | async fn |  | pub | The reconcile function — top of the apply pipeline. |
+| [`error_policy`](src/controller.rs) | fn |  | pub | kube_runtime error policy. |
+| [`read_observed_status`](src/controller.rs) | async fn |  | private |  |
+| [`build_status`](src/controller.rs) | fn |  | private |  |
+| [`condition_to_kube`](src/controller.rs) | fn |  | private |  |
+| [`patch_status`](src/controller.rs) | async fn |  | private |  |
+| [`to_kube_status_value`](src/controller.rs) | fn |  | private |  |
+| [`applied_summary`](src/controller.rs) | fn |  | private |  |
+| [`from`](src/controller.rs) | method | `ObjectKey` | private |  |
+| [`kube_reachable`](src/controller.rs) | async fn |  | pub | Health probe: returns true when the kube client can reach the API server. |
 
 </details>
 
@@ -399,12 +400,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`reporter`](src/events.rs#L35) | fn |  | pub | Reporter identity baked into every Event. The Kubernetes Event |
-| [`new`](src/events.rs#L51) | method | `EventRecorder` | pub |  |
-| [`info`](src/events.rs#L58) | async method | `EventRecorder` | pub | Emit a `Normal` Event on the given cluster. |
-| [`warning`](src/events.rs#L64) | async method | `EventRecorder` | pub | Emit a `Warning` Event on the given cluster. |
-| [`publish`](src/events.rs#L69) | async method | `EventRecorder` | private |  |
-| [`fmt`](src/events.rs#L87) | trait impl method | `Debug for EventRecorder` | trait |  |
+| [`reporter`](src/events.rs) | fn |  | pub | Reporter identity baked into every Event. |
+| [`new`](src/events.rs) | method | `EventRecorder` | pub |  |
+| [`info`](src/events.rs) | async method | `EventRecorder` | pub | Emit a `Normal` Event on the given cluster. |
+| [`warning`](src/events.rs) | async method | `EventRecorder` | pub | Emit a `Warning` Event on the given cluster. |
+| [`publish`](src/events.rs) | async method | `EventRecorder` | private |  |
+| [`fmt`](src/events.rs) | trait impl method | `Debug for EventRecorder` | trait |  |
 
 </details>
 
@@ -413,11 +414,11 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`router`](src/health.rs#L49) | fn |  | pub | Build the HTTP router. Pure-function — the binding is done by |
-| [`healthz`](src/health.rs#L58) | async fn |  | private |  |
-| [`readyz`](src/health.rs#L62) | async fn |  | private |  |
-| [`metrics_handler`](src/health.rs#L70) | async fn |  | private |  |
-| [`serve`](src/health.rs#L92) | async fn |  | pub | Serve the HTTP endpoints. Returns when the shutdown receiver flips |
+| [`router`](src/health.rs) | fn |  | pub | Build the HTTP router. |
+| [`healthz`](src/health.rs) | async fn |  | private |  |
+| [`readyz`](src/health.rs) | async fn |  | private |  |
+| [`metrics_handler`](src/health.rs) | async fn |  | private |  |
+| [`serve`](src/health.rs) | async fn |  | pub | Serve the HTTP endpoints. |
 
 </details>
 
@@ -426,20 +427,20 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`default_replicas`](src/kube_types.rs#L73) | fn |  | private |  |
-| [`default_image`](src/kube_types.rs#L77) | fn |  | private |  |
-| [`default_image_pull_policy`](src/kube_types.rs#L81) | fn |  | private |  |
-| [`default_service_port`](src/kube_types.rs#L85) | fn |  | private |  |
-| [`default_termination_grace`](src/kube_types.rs#L89) | fn |  | private |  |
-| [`default_federation_port`](src/kube_types.rs#L93) | fn |  | private |  |
-| [`default_issuer_kind`](src/kube_types.rs#L97) | fn |  | private |  |
-| [`default`](src/kube_types.rs#L121) | trait impl method | `Default for FederationConfigKube` | trait |  |
-| [`to_render_cluster`](src/kube_types.rs#L175) | fn |  | pub | Convert the controller-side resource into the renderer's view by |
-| [`to_kube_status`](src/kube_types.rs#L184) | fn |  | pub | Convert the renderer's status back into the controller-side wire |
-| [`_shape_sync_check`](src/kube_types.rs#L204) | fn |  | private |  |
-| [`_federation_sync`](src/kube_types.rs#L250) | fn |  | private |  |
-| [`_storage_sync`](src/kube_types.rs#L264) | fn |  | private |  |
-| [`_certmgr_sync`](src/kube_types.rs#L284) | fn |  | private |  |
+| [`default_replicas`](src/kube_types.rs) | fn |  | private |  |
+| [`default_image`](src/kube_types.rs) | fn |  | private |  |
+| [`default_image_pull_policy`](src/kube_types.rs) | fn |  | private |  |
+| [`default_service_port`](src/kube_types.rs) | fn |  | private |  |
+| [`default_termination_grace`](src/kube_types.rs) | fn |  | private |  |
+| [`default_federation_port`](src/kube_types.rs) | fn |  | private |  |
+| [`default_issuer_kind`](src/kube_types.rs) | fn |  | private |  |
+| [`default`](src/kube_types.rs) | trait impl method | `Default for FederationConfigKube` | trait |  |
+| [`to_render_cluster`](src/kube_types.rs) | fn |  | pub | Convert the controller-side resource into the renderer's view by round-tripping through JSON. |
+| [`to_kube_status`](src/kube_types.rs) | fn |  | pub | Convert the renderer's status back into the controller-side wire shape, ready for a `patch_status` call. |
+| [`_shape_sync_check`](src/kube_types.rs) | fn |  | private |  |
+| [`_federation_sync`](src/kube_types.rs) | fn |  | private |  |
+| [`_storage_sync`](src/kube_types.rs) | fn |  | private |  |
+| [`_certmgr_sync`](src/kube_types.rs) | fn |  | private |  |
 
 </details>
 
@@ -448,18 +449,18 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/leader.rs#L74) | method | `LeaderConfig` | pub | Build a default config given the operator's running namespace and |
-| [`new`](src/leader.rs#L93) | method | `LeaderGate` | pub |  |
-| [`new_held`](src/leader.rs#L102) | method | `LeaderGate` | pub | Construct a gate that's already in the held state. Used by |
-| [`is_leader`](src/leader.rs#L109) | async method | `LeaderGate` | pub | Returns true when this replica currently holds the lease. |
-| [`set`](src/leader.rs#L113) | async method | `LeaderGate` | private |  |
-| [`fmt`](src/leader.rs#L134) | trait impl method | `Debug for LeaderElector` | trait |  |
-| [`new`](src/leader.rs#L142) | method | `LeaderElector` | pub |  |
-| [`run`](src/leader.rs#L147) | async method | `LeaderElector` | pub | Run the election loop. Returns when the future is cancelled. |
-| [`tick`](src/leader.rs#L186) | async method | `LeaderElector` | private |  |
-| [`patch_spec`](src/leader.rs#L263) | async method | `LeaderElector` | private |  |
-| [`release`](src/leader.rs#L275) | async method | `LeaderElector` | private |  |
-| [`default_identity`](src/leader.rs#L304) | fn |  | pub | Build a default identity string for the operator process. Uses |
+| [`new`](src/leader.rs) | method | `LeaderConfig` | pub | Build a default config given the operator's running namespace and pod name. |
+| [`new`](src/leader.rs) | method | `LeaderGate` | pub |  |
+| [`new_held`](src/leader.rs) | method | `LeaderGate` | pub | Construct a gate that's already in the held state. |
+| [`is_leader`](src/leader.rs) | async method | `LeaderGate` | pub | Returns true when this replica currently holds the lease. |
+| [`set`](src/leader.rs) | async method | `LeaderGate` | private |  |
+| [`fmt`](src/leader.rs) | trait impl method | `Debug for LeaderElector` | trait |  |
+| [`new`](src/leader.rs) | method | `LeaderElector` | pub |  |
+| [`run`](src/leader.rs) | async method | `LeaderElector` | pub | Run the election loop. |
+| [`tick`](src/leader.rs) | async method | `LeaderElector` | private |  |
+| [`patch_spec`](src/leader.rs) | async method | `LeaderElector` | private |  |
+| [`release`](src/leader.rs) | async method | `LeaderElector` | private |  |
+| [`default_identity`](src/leader.rs) | fn |  | pub | Build a default identity string for the operator process. |
 
 </details>
 
@@ -468,14 +469,14 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`init`](src/metrics.rs#L46) | fn |  | pub | Initialise the operator's metrics on the given registry. Idempotent — |
-| [`fallback_counter_vec`](src/metrics.rs#L115) | fn |  | private |  |
-| [`reconcile`](src/metrics.rs#L132) | fn |  | pub | Increment the reconcile counter for the given outcome (`"ok"` or |
-| [`reconcile_timer`](src/metrics.rs#L147) | fn |  | pub | Returns a histogram timer guard. Drop the guard to record elapsed |
-| [`apply`](src/metrics.rs#L166) | fn |  | pub | Increment the apply counter for a given object kind and outcome. |
-| [`set_clusters_total`](src/metrics.rs#L180) | fn |  | pub | Record the current number of watched clusters. |
-| [`set_leader`](src/metrics.rs#L193) | fn |  | pub | Update the leader gauge — pass `true` when this replica acquires the |
-| [`set_last_reconcile_now`](src/metrics.rs#L207) | fn |  | pub | Record the Unix time (in seconds) of the most recent successful |
+| [`init`](src/metrics.rs) | fn |  | pub | Initialise the operator's metrics on the given registry. |
+| [`fallback_counter_vec`](src/metrics.rs) | fn |  | private |  |
+| [`reconcile`](src/metrics.rs) | fn |  | pub | Increment the reconcile counter for the given outcome (`"ok"` or `"err"`). |
+| [`reconcile_timer`](src/metrics.rs) | fn |  | pub | Returns a histogram timer guard. |
+| [`apply`](src/metrics.rs) | fn |  | pub | Increment the apply counter for a given object kind and outcome. |
+| [`set_clusters_total`](src/metrics.rs) | fn |  | pub | Record the current number of watched clusters. |
+| [`set_leader`](src/metrics.rs) | fn |  | pub | Update the leader gauge — pass `true` when this replica acquires the lease, `false` when it loses or releases it. |
+| [`set_last_reconcile_now`](src/metrics.rs) | fn |  | pub | Record the Unix time (in seconds) of the most recent successful reconcile pass — feeds the "operator-staleness" alert that fires when the value lags too far behind `now`. |
 
 </details>
 
@@ -484,13 +485,13 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`main`](src/main.rs#L92) | fn |  | private |  |
-| [`init_tracing`](src/main.rs#L109) | fn |  | private |  |
-| [`run_render`](src/main.rs#L119) | fn |  | private |  |
-| [`run_validate`](src/main.rs#L138) | fn |  | private |  |
-| [`run_controller`](src/main.rs#L162) | fn |  | private | (`cfg(not(feature = "controller"))`) |
-| [`run_controller`](src/main.rs#L171) | fn |  | private | (`cfg(feature = "controller")`) |
-| [`read_cluster`](src/main.rs#L337) | fn |  | private |  |
+| [`main`](src/main.rs) | fn |  | private |  |
+| [`init_tracing`](src/main.rs) | fn |  | private |  |
+| [`run_render`](src/main.rs) | fn |  | private |  |
+| [`run_validate`](src/main.rs) | fn |  | private |  |
+| [`run_controller`](src/main.rs) | fn |  | private | (`cfg(not(feature = "controller"))`) |
+| [`run_controller`](src/main.rs) | fn |  | private | (`cfg(feature = "controller")`) |
+| [`read_cluster`](src/main.rs) | fn |  | private |  |
 
 </details>
 <!-- END GENERATED -->

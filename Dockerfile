@@ -62,11 +62,15 @@ COPY crates/rustgate-correlation/Cargo.toml crates/rustgate-correlation/Cargo.to
 COPY crates/rustgate-operator/Cargo.toml    crates/rustgate-operator/Cargo.toml
 COPY crates/rustgate-inference/Cargo.toml   crates/rustgate-inference/Cargo.toml
 COPY crates/rustgate-codec-schema/Cargo.toml crates/rustgate-codec-schema/Cargo.toml
+# The repository-task crate is a workspace member too; without its manifest
+# `cargo` cannot load the workspace.
+COPY xtask/Cargo.toml                       xtask/Cargo.toml
 
 # Stub lib.rs / main.rs so cargo can resolve and fetch deps.
 RUN for d in crates/*/; do mkdir -p "$d/src" && echo "" > "$d/src/lib.rs"; done \
     && mkdir -p crates/rustgate-server/src && echo "fn main() {}" > crates/rustgate-server/src/main.rs \
-    && mkdir -p crates/rustgate-operator/src && echo "fn main() {}" > crates/rustgate-operator/src/main.rs
+    && mkdir -p crates/rustgate-operator/src && echo "fn main() {}" > crates/rustgate-operator/src/main.rs \
+    && mkdir -p xtask/src && echo "fn main() {}" > xtask/src/main.rs
 
 # Proto files are needed at build time by rustgate-proto and rustgate-federation.
 COPY crates/rustgate-proto/proto crates/rustgate-proto/proto
@@ -79,7 +83,7 @@ RUN cargo build --release --features nats,enrollment,proto,full-detail,metrics,f
 # Now copy real source and build for real.
 COPY . .
 # Touch all source files so cargo sees them as newer than the stubs.
-RUN find crates -name "*.rs" -exec touch {} +
+RUN find crates xtask -name "*.rs" -exec touch {} +
 RUN cargo build --release --features nats,enrollment,proto,full-detail,metrics,federation,federation-ha,websocket,otel,mqtt,http
 
 # ── Runtime stage ────────────────────────────────────────────────────────

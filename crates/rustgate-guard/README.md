@@ -97,13 +97,14 @@ that a label is present and parseable; it does not create labels.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_guard["rustgate-guard"]
   c_rustgate_2d_server["rustgate-server"] -.-> c_rustgate_2d_guard
   c_rustgate_2d_guard --> c_rustgate_2d_archive["rustgate-archive"]
@@ -127,12 +128,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-guard"]
@@ -147,49 +148,49 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-40 functions in 2 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+40 functions in 2 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 36 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`as_label`](src/lib.rs#L109) | method | `GuardDirection` | pub | Stable lowercase tag for Prometheus labels and audit fields. |
-| [`as_audit`](src/lib.rs#L120) | method | `GuardDirection` | private | Audit-friendly PascalCase rendering used inside the |
-| [`fmt`](src/lib.rs#L130) | trait impl method | `Display for GuardDirection` | trait |  |
-| [`default_low_to_high_max_bps`](src/lib.rs#L212) | fn |  | private |  |
-| [`default_high_to_low_max_bps`](src/lib.rs#L215) | fn |  | private |  |
-| [`default_mandatory_marking`](src/lib.rs#L218) | fn |  | private |  |
-| [`default_audit_log_path`](src/lib.rs#L221) | fn |  | private |  |
-| [`default_direction`](src/lib.rs#L224) | fn |  | private |  |
-| [`default_warmup_log_only`](src/lib.rs#L227) | fn |  | private |  |
-| [`default_audit_chain_fail_open`](src/lib.rs#L230) | fn |  | private |  |
-| [`default`](src/lib.rs#L238) | trait impl method | `Default for GuardConfig` | trait | Fail-closed v1 defaults — see the field-level `#[serde(default)]` |
-| [`defaults_for_v1`](src/lib.rs#L287) | method | `GuardConfig` | pub | Sensible v1 defaults: a 1 MiB/s `LowToHigh` admission cap, a |
-| [`validate`](src/lib.rs#L311) | method | `GuardConfig` | pub | Validate a deserialized config before it is handed to |
-| [`release_audit_path`](src/lib.rs#L338) | method | `GuardConfig` | pub | Release a previously-claimed audit-log path so the same guard can |
-| [`claimed_audit_paths`](src/lib.rs#L347) | fn |  | private | Process-wide set of audit-log paths already claimed by a validated |
-| [`reason_token`](src/lib.rs#L454) | method | `GuardError` | pub | Stable, low-cardinality token naming the rejection reason. |
-| [`fmt`](src/lib.rs#L487) | trait impl method | `Debug for CrossDomainGuard` | trait |  |
-| [`new`](src/lib.rs#L533) | method | `CrossDomainGuard` | pub | Build a guard from a parsed [`GuardConfig`]. |
-| [`evaluate`](src/lib.rs#L646) | method | `CrossDomainGuard` | pub | Evaluate a single message crossing the boundary. |
-| [`audit_records_written`](src/lib.rs#L793) | method | `CrossDomainGuard` | pub | Number of audit records this guard has written. Exposed so |
-| [`bucket_for`](src/lib.rs#L800) | method | `CrossDomainGuard` | private | Borrow the configured throughput cap for a direction. The |
-| [`write_audit_record`](src/lib.rs#L815) | method | `CrossDomainGuard` | private | Write one `boundary.evaluate` record through the hash-chain |
-| [`fmt`](src/lib.rs#L932) | trait impl method | `Debug for GuardGate` | trait |  |
-| [`new`](src/lib.rs#L949) | method | `GuardGate` | pub | Build a gate from a validated config, constructing the underlying |
-| [`from_guard`](src/lib.rs#L957) | method | `GuardGate` | pub | Wrap an already-constructed guard. |
-| [`evaluate`](src/lib.rs#L974) | method | `GuardGate` | pub | Evaluate one message crossing the boundary in `direction`. |
-| [`sha256_hex`](src/lib.rs#L980) | fn |  | private | Compute the lowercase hex SHA-256 of a payload. |
-| [`write_chain_break_marker`](src/lib.rs#L993) | fn |  | private | Write the sanctioned `boundary.chain_break` continuity record through a |
-| [`extract_marking`](src/lib.rs#L1036) | fn |  | private | Extract the CAPCO marking string from a CoT XML payload's |
-| [`xml_envelope_uninspectable`](src/lib.rs#L1078) | fn |  | private | Return `true` when the payload *looks like* XML (leading `<`) but the |
-| [`count_markings`](src/lib.rs#L1107) | fn |  | private | Count `<marking>` elements anywhere in an XML payload. |
-| [`extract_msg_uid`](src/lib.rs#L1136) | fn |  | private | Extract the CoT envelope `uid` attribute from a payload, if any. |
-| [`is_xml_intent`](src/lib.rs#L1168) | fn |  | private | Return `true` when the payload's first non-whitespace byte is `<`. |
-| [`local_name`](src/lib.rs#L1176) | fn |  | private | Strip namespace prefix and return the local element name. |
-| [`check_classification_authorized`](src/lib.rs#L1194) | fn |  | private | Decide whether a parsed CAPCO marking is authorized for the given |
-| [`current_timestamp_rfc3339`](src/lib.rs#L1234) | fn |  | private | Format `SystemTime::now()` as RFC 3339 UTC with second precision. |
+| [`as_label`](src/lib.rs) | method | `GuardDirection` | pub | Stable lowercase tag for Prometheus labels and audit fields. |
+| [`as_audit`](src/lib.rs) | method | `GuardDirection` | private | Audit-friendly PascalCase rendering used inside the `boundary.evaluate` event records. |
+| [`fmt`](src/lib.rs) | trait impl method | `Display for GuardDirection` | trait |  |
+| [`default_low_to_high_max_bps`](src/lib.rs) | fn |  | private |  |
+| [`default_high_to_low_max_bps`](src/lib.rs) | fn |  | private |  |
+| [`default_mandatory_marking`](src/lib.rs) | fn |  | private |  |
+| [`default_audit_log_path`](src/lib.rs) | fn |  | private |  |
+| [`default_direction`](src/lib.rs) | fn |  | private |  |
+| [`default_warmup_log_only`](src/lib.rs) | fn |  | private |  |
+| [`default_audit_chain_fail_open`](src/lib.rs) | fn |  | private |  |
+| [`default`](src/lib.rs) | trait impl method | `Default for GuardConfig` | trait | Fail-closed v1 defaults — see the field-level `#serde(default)` functions. |
+| [`defaults_for_v1`](src/lib.rs) | method | `GuardConfig` | pub | Sensible v1 defaults: a 1 MiB/s `LowToHigh` admission cap, a 256 KiB/s `HighToLow` release cap (tighter on the more security-sensitive direction), `mandatory_marking = true` (fail-closed by default), and an audit log path under `/var/log/rustgate/boundary-audit.jsonl`. |
+| [`validate`](src/lib.rs) | method | `GuardConfig` | pub | Validate a deserialized config before it is handed to `CrossDomainGuard::new`. |
+| [`release_audit_path`](src/lib.rs) | method | `GuardConfig` | pub | Release a previously-claimed audit-log path so the same guard can be reconfigured/reloaded without tripping `GuardConfigError::DuplicateAuditPath` against itself. |
+| [`claimed_audit_paths`](src/lib.rs) | fn |  | private | Process-wide set of audit-log paths already claimed by a validated `GuardConfig`. |
+| [`reason_token`](src/lib.rs) | method | `GuardError` | pub | Stable, low-cardinality token naming the rejection reason. |
+| [`fmt`](src/lib.rs) | trait impl method | `Debug for CrossDomainGuard` | trait |  |
+| [`new`](src/lib.rs) | method | `CrossDomainGuard` | pub | Build a guard from a parsed `GuardConfig`. |
+| [`evaluate`](src/lib.rs) | method | `CrossDomainGuard` | pub | Evaluate a single message crossing the boundary. |
+| [`audit_records_written`](src/lib.rs) | method | `CrossDomainGuard` | pub | Number of audit records this guard has written. |
+| [`bucket_for`](src/lib.rs) | method | `CrossDomainGuard` | private | Borrow the configured throughput cap for a direction. |
+| [`write_audit_record`](src/lib.rs) | method | `CrossDomainGuard` | private | Write one `boundary.evaluate` record through the hash-chain writer. |
+| [`fmt`](src/lib.rs) | trait impl method | `Debug for GuardGate` | trait |  |
+| [`new`](src/lib.rs) | method | `GuardGate` | pub | Build a gate from a validated config, constructing the underlying `CrossDomainGuard` (which opens / resumes the audit chain). |
+| [`from_guard`](src/lib.rs) | method | `GuardGate` | pub | Wrap an already-constructed guard. |
+| [`evaluate`](src/lib.rs) | method | `GuardGate` | pub | Evaluate one message crossing the boundary in `direction`. |
+| [`sha256_hex`](src/lib.rs) | fn |  | private | Compute the lowercase hex SHA-256 of a payload. |
+| [`write_chain_break_marker`](src/lib.rs) | fn |  | private | Write the sanctioned `boundary.chain_break` continuity record through a freshly-genesis-linked `HashChainWriter`. |
+| [`extract_marking`](src/lib.rs) | fn |  | private | Extract the CAPCO marking string from a CoT XML payload's `<marking value="..."/>` child of `<detail>`. |
+| [`xml_envelope_uninspectable`](src/lib.rs) | fn |  | private | Return `true` when the payload *looks like* XML (leading `<`) but the parser hits a structural error before a clean end-of-document — i.e. the guard **cannot fully inspect** the envelope for a marking. |
+| [`count_markings`](src/lib.rs) | fn |  | private | Count `<marking>` elements anywhere in an XML payload. |
+| [`extract_msg_uid`](src/lib.rs) | fn |  | private | Extract the CoT envelope `uid` attribute from a payload, if any. |
+| [`is_xml_intent`](src/lib.rs) | fn |  | private | Return `true` when the payload's first non-whitespace byte is `<`. |
+| [`local_name`](src/lib.rs) | fn |  | private | Strip namespace prefix and return the local element name. |
+| [`check_classification_authorized`](src/lib.rs) | fn |  | private | Decide whether a parsed CAPCO marking is authorized for the given direction. |
+| [`current_timestamp_rfc3339`](src/lib.rs) | fn |  | private | Format `SystemTime::now()` as RFC 3339 UTC with second precision. |
 
 </details>
 
@@ -198,10 +199,10 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`init`](src/metrics.rs#L46) | fn |  | pub | Register all guard metrics with the default Prometheus registry. |
-| [`evaluations_total`](src/metrics.rs#L87) | fn |  | pub | Counter `rustgate_guard_evaluations_total{direction, decision}`. |
-| [`throughput_bps`](src/metrics.rs#L98) | fn |  | pub | Gauge `rustgate_guard_throughput_bps{direction}`. |
-| [`rejections_total`](src/metrics.rs#L109) | fn |  | pub | Counter `rustgate_guard_rejections_total{direction, reason}`. |
+| [`init`](src/metrics.rs) | fn |  | pub | Register all guard metrics with the default Prometheus registry. |
+| [`evaluations_total`](src/metrics.rs) | fn |  | pub | Counter `rustgate_guard_evaluations_total{direction, decision}`. |
+| [`throughput_bps`](src/metrics.rs) | fn |  | pub | Gauge `rustgate_guard_throughput_bps{direction}`. |
+| [`rejections_total`](src/metrics.rs) | fn |  | pub | Counter `rustgate_guard_rejections_total{direction, reason}`. |
 
 </details>
 <!-- END GENERATED -->

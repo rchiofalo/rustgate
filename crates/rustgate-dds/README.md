@@ -160,13 +160,14 @@ cargo nextest run -p rustgate-dds --features dds-mock
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_dds["rustgate-dds"]
   c_rustgate_2d_server["rustgate-server"] -.-> c_rustgate_2d_dds
   c_rustgate_2d_dds --> c_rustgate_2d_core["rustgate-core"]
@@ -187,12 +188,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-dds"]
@@ -245,7 +246,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-76 functions in 10 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+76 functions in 10 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -259,10 +260,10 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`default`](src/bridge.rs#L126) | trait impl method | `Default for History` | trait |  |
-| [`subscribe_topic`](src/bridge.rs#L210) | async trait method | `trait DdsBridge` | pub | Subscribe to a single DDS topic. |
-| [`publish_sample`](src/bridge.rs#L229) | async trait method | `trait DdsBridge` | pub | Publish a single DDS sample. |
-| [`shutdown`](src/bridge.rs#L237) | async trait method | `trait DdsBridge` | pub | Tear down the underlying DDS participant. |
+| [`default`](src/bridge.rs) | trait impl method | `Default for History` | trait |  |
+| [`subscribe_topic`](src/bridge.rs) | async trait method | `trait DdsBridge` | pub | Subscribe to a single DDS topic. |
+| [`publish_sample`](src/bridge.rs) | async trait method | `trait DdsBridge` | pub | Publish a single DDS sample. |
+| [`shutdown`](src/bridge.rs) | async trait method | `trait DdsBridge` | pub | Tear down the underlying DDS participant. |
 
 </details>
 
@@ -271,9 +272,9 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`default`](src/config.rs#L85) | trait impl method | `Default for DdsConfig` | trait |  |
-| [`default_domain_id`](src/config.rs#L94) | fn |  | private |  |
-| [`default_participant_name`](src/config.rs#L98) | fn |  | private |  |
+| [`default`](src/config.rs) | trait impl method | `Default for DdsConfig` | trait |  |
+| [`default_domain_id`](src/config.rs) | fn |  | private |  |
+| [`default_participant_name`](src/config.rs) | fn |  | private |  |
 
 </details>
 
@@ -282,7 +283,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`is_participant_unavailable`](src/error.rs#L79) | method | `DdsError` | pub | Returns `true` when the variant indicates that a retry on |
+| [`is_participant_unavailable`](src/error.rs) | method | `DdsError` | pub | Returns `true` when the variant indicates that a retry on reconnect is the right next step. |
 
 </details>
 
@@ -291,16 +292,16 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/mapper.rs#L93) | method | `PropertyMapper` | pub | Construct a mapper from the configured rule list. |
-| [`len`](src/mapper.rs#L98) | method | `PropertyMapper` | pub | Number of configured rules. Surfaced for diagnostics. |
-| [`is_empty`](src/mapper.rs#L103) | method | `PropertyMapper` | pub | Returns `true` when the rule list is empty. |
-| [`entity_to_dds`](src/mapper.rs#L116) | method | `PropertyMapper` | pub | Project an entity onto a DDS sample property bag. |
-| [`dds_to_entity_overlay`](src/mapper.rs#L135) | method | `PropertyMapper` | pub | Reverse projection: inbound DDS property bag → partial entity |
-| [`resolve_entity_path`](src/mapper.rs#L179) | fn |  | private | Resolve a dotted path against an entity into a JSON value. |
-| [`apply_overlay`](src/mapper.rs#L211) | fn |  | private | Apply a single inbound rule by writing the value into the |
-| [`json_number`](src/mapper.rs#L282) | fn |  | private |  |
-| [`attribute_to_json`](src/mapper.rs#L288) | fn |  | private |  |
-| [`json_to_attribute`](src/mapper.rs#L297) | fn |  | private |  |
+| [`new`](src/mapper.rs) | method | `PropertyMapper` | pub | Construct a mapper from the configured rule list. |
+| [`len`](src/mapper.rs) | method | `PropertyMapper` | pub | Number of configured rules. |
+| [`is_empty`](src/mapper.rs) | method | `PropertyMapper` | pub | Returns `true` when the rule list is empty. |
+| [`entity_to_dds`](src/mapper.rs) | method | `PropertyMapper` | pub | Project an entity onto a DDS sample property bag. |
+| [`dds_to_entity_overlay`](src/mapper.rs) | method | `PropertyMapper` | pub | Reverse projection: inbound DDS property bag → partial entity overlay. |
+| [`resolve_entity_path`](src/mapper.rs) | fn |  | private | Resolve a dotted path against an entity into a JSON value. |
+| [`apply_overlay`](src/mapper.rs) | fn |  | private | Apply a single inbound rule by writing the value into the matching slot on the overlay. |
+| [`json_number`](src/mapper.rs) | fn |  | private |  |
+| [`attribute_to_json`](src/mapper.rs) | fn |  | private |  |
+| [`json_to_attribute`](src/mapper.rs) | fn |  | private |  |
 
 </details>
 
@@ -309,19 +310,19 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`spawn_outbound`](src/wiring.rs#L113) | fn |  | pub | Spawn the outbound wiring task. |
-| [`spawn_inbound`](src/wiring.rs#L135) | fn |  | pub | Spawn the inbound wiring task. |
-| [`run_outbound`](src/wiring.rs#L151) | async fn |  | private | Internal: outbound loop. Drains the receiver until shutdown, |
-| [`build_outbound_bindings`](src/wiring.rs#L185) | fn |  | private | Build the per-`entity-kind` binding table from the config. |
-| [`handle_outbound`](src/wiring.rs#L236) | async fn |  | private | Project a single message through the binding table and either |
-| [`dispatch_entity`](src/wiring.rs#L263) | async fn |  | pub | Project an `Entity` and dispatch it through the bridge. This is |
-| [`enqueue_with_lww`](src/wiring.rs#L323) | fn |  | private | Push a pending publish onto the queue, applying last-writer-wins |
-| [`drain_offline_queue`](src/wiring.rs#L334) | async fn |  | private | Drain queued publishes until the queue is empty or the bridge |
-| [`run_inbound`](src/wiring.rs#L382) | async fn |  | private | Internal: inbound loop. Opens one subscription per configured |
-| [`run_inbound_subscription`](src/wiring.rs#L414) | async fn |  | private |  |
-| [`sample_to_message`](src/wiring.rs#L454) | fn |  | private | Project a single DDS sample into a `RoutableMessage` the router |
-| [`build_entity_from_overlay`](src/wiring.rs#L517) | fn |  | private | Compose an `Entity` from the overlay produced by the property |
-| [`guid_to_hex`](src/wiring.rs#L551) | fn |  | private | Render a 16-byte DDS GUID as a 32-char lowercase hex string. Used |
+| [`spawn_outbound`](src/wiring.rs) | fn |  | pub | Spawn the outbound wiring task. |
+| [`spawn_inbound`](src/wiring.rs) | fn |  | pub | Spawn the inbound wiring task. |
+| [`run_outbound`](src/wiring.rs) | async fn |  | private | Internal: outbound loop. |
+| [`build_outbound_bindings`](src/wiring.rs) | fn |  | private | Build the per-`entity-kind` binding table from the config. |
+| [`handle_outbound`](src/wiring.rs) | async fn |  | private | Project a single message through the binding table and either publish or queue. |
+| [`dispatch_entity`](src/wiring.rs) | async fn |  | pub | Project an `Entity` and dispatch it through the bridge. |
+| [`enqueue_with_lww`](src/wiring.rs) | fn |  | private | Push a pending publish onto the queue, applying last-writer-wins against any earlier entry with the same `(topic, uid)`. |
+| [`drain_offline_queue`](src/wiring.rs) | async fn |  | private | Drain queued publishes until the queue is empty or the bridge returns ParticipantUnavailable again. |
+| [`run_inbound`](src/wiring.rs) | async fn |  | private | Internal: inbound loop. |
+| [`run_inbound_subscription`](src/wiring.rs) | async fn |  | private |  |
+| [`sample_to_message`](src/wiring.rs) | fn |  | private | Project a single DDS sample into a `RoutableMessage` the router can fan out. |
+| [`build_entity_from_overlay`](src/wiring.rs) | fn |  | private | Compose an `Entity` from the overlay produced by the property map plus fall-backs derived from the sample itself (the hex-rendered source GUID when the property map did not bind `uid`). |
+| [`guid_to_hex`](src/wiring.rs) | fn |  | private | Render a 16-byte DDS GUID as a 32-char lowercase hex string. |
 
 </details>
 
@@ -330,12 +331,12 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`build_bindings_for_test`](src/wiring.rs#L568) | fn |  | pub | Construct a wiring-internal binding table directly from the |
-| [`fresh_queue`](src/wiring.rs#L573) | fn |  | pub | Fresh empty offline queue for tests. |
-| [`dispatch_for_test`](src/wiring.rs#L578) | async fn |  | pub | Re-export of the dispatch helper. |
-| [`queue_depth`](src/wiring.rs#L588) | fn |  | pub | Inspect the current queue depth. |
-| [`queue_keys`](src/wiring.rs#L593) | fn |  | pub | Inspect the queue contents (topic, uid) pairs in order. |
-| [`guid_to_hex_for_test`](src/wiring.rs#L601) | fn |  | pub | Render a GUID exactly as the wiring does for fallback UIDs. |
+| [`build_bindings_for_test`](src/wiring.rs) | fn |  | pub | Construct a wiring-internal binding table directly from the config slice. |
+| [`fresh_queue`](src/wiring.rs) | fn |  | pub | Fresh empty offline queue for tests. |
+| [`dispatch_for_test`](src/wiring.rs) | async fn |  | pub | Re-export of the dispatch helper. |
+| [`queue_depth`](src/wiring.rs) | fn |  | pub | Inspect the current queue depth. |
+| [`queue_keys`](src/wiring.rs) | fn |  | pub | Inspect the queue contents (topic, uid) pairs in order. |
+| [`guid_to_hex_for_test`](src/wiring.rs) | fn |  | pub | Render a GUID exactly as the wiring does for fallback UIDs. |
 
 </details>
 
@@ -344,20 +345,20 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`fmt`](src/mock.rs#L73) | trait impl method | `Debug for MockDdsBridge` | trait |  |
-| [`default`](src/mock.rs#L87) | trait impl method | `Default for MockDdsBridge` | trait |  |
-| [`new`](src/mock.rs#L94) | method | `MockDdsBridge` | pub | Construct a fresh bridge in the available state. |
-| [`set_unavailable`](src/mock.rs#L110) | method | `MockDdsBridge` | pub | Toggle the transient-unavailable kill-switch. When `true`, |
-| [`is_unavailable`](src/mock.rs#L116) | method | `MockDdsBridge` | pub | Returns `true` when the bridge is currently in the transient- |
-| [`is_shutdown`](src/mock.rs#L121) | method | `MockDdsBridge` | pub | Returns `true` once `shutdown()` has been called. |
-| [`published`](src/mock.rs#L127) | method | `MockDdsBridge` | pub | Inspect the per-topic publish log. Used by tests to assert |
-| [`published_count`](src/mock.rs#L137) | method | `MockDdsBridge` | pub | Total samples logged across every topic. |
-| [`inject_sample`](src/mock.rs#L146) | method | `MockDdsBridge` | pub | Inject a synthetic sample. Used by tests to drive the inbound |
-| [`channel_for`](src/mock.rs#L161) | method | `MockDdsBridge` | private |  |
-| [`check_available`](src/mock.rs#L170) | method | `MockDdsBridge` | private |  |
-| [`subscribe_topic`](src/mock.rs#L187) | async trait impl method | `DdsBridge for MockDdsBridge` | trait |  |
-| [`publish_sample`](src/mock.rs#L199) | async trait impl method | `DdsBridge for MockDdsBridge` | trait |  |
-| [`shutdown`](src/mock.rs#L217) | async trait impl method | `DdsBridge for MockDdsBridge` | trait |  |
+| [`fmt`](src/mock.rs) | trait impl method | `Debug for MockDdsBridge` | trait |  |
+| [`default`](src/mock.rs) | trait impl method | `Default for MockDdsBridge` | trait |  |
+| [`new`](src/mock.rs) | method | `MockDdsBridge` | pub | Construct a fresh bridge in the available state. |
+| [`set_unavailable`](src/mock.rs) | method | `MockDdsBridge` | pub | Toggle the transient-unavailable kill-switch. |
+| [`is_unavailable`](src/mock.rs) | method | `MockDdsBridge` | pub | Returns `true` when the bridge is currently in the transient- unavailable state. |
+| [`is_shutdown`](src/mock.rs) | method | `MockDdsBridge` | pub | Returns `true` once `shutdown()` has been called. |
+| [`published`](src/mock.rs) | method | `MockDdsBridge` | pub | Inspect the per-topic publish log. |
+| [`published_count`](src/mock.rs) | method | `MockDdsBridge` | pub | Total samples logged across every topic. |
+| [`inject_sample`](src/mock.rs) | method | `MockDdsBridge` | pub | Inject a synthetic sample. |
+| [`channel_for`](src/mock.rs) | method | `MockDdsBridge` | private |  |
+| [`check_available`](src/mock.rs) | method | `MockDdsBridge` | private |  |
+| [`subscribe_topic`](src/mock.rs) | async trait impl method | `DdsBridge for MockDdsBridge` | trait |  |
+| [`publish_sample`](src/mock.rs) | async trait impl method | `DdsBridge for MockDdsBridge` | trait |  |
+| [`shutdown`](src/mock.rs) | async trait impl method | `DdsBridge for MockDdsBridge` | trait |  |
 
 </details>
 
@@ -366,18 +367,18 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`from_sample`](src/real.rs#L114) | method | `DdsPayloadWire` | private |  |
-| [`into_sample`](src/real.rs#L132) | method | `DdsPayloadWire` | private |  |
-| [`map_qos`](src/real.rs#L153) | fn |  | pub(crate) | Map our [`QosProfile`] shape to rustdds's `QosPolicies` bag. |
-| [`fmt`](src/real.rs#L206) | trait impl method | `Debug for RealDdsBridge` | trait |  |
-| [`new`](src/real.rs#L226) | method | `RealDdsBridge` | pub | Construct a new bridge attached to the given DDS domain. |
-| [`domain_id`](src/real.rs#L240) | method | `RealDdsBridge` | pub | DDS domain ID this bridge is bound to. |
-| [`participant`](src/real.rs#L250) | method | `RealDdsBridge` | pub | Borrow the underlying rustdds participant. |
-| [`get_or_create_topic`](src/real.rs#L254) | method | `RealDdsBridge` | private |  |
-| [`ensure_writer`](src/real.rs#L286) | method | `RealDdsBridge` | private |  |
-| [`subscribe_topic`](src/real.rs#L315) | async trait impl method | `DdsBridge for RealDdsBridge` | trait |  |
-| [`publish_sample`](src/real.rs#L354) | async trait impl method | `DdsBridge for RealDdsBridge` | trait |  |
-| [`shutdown`](src/real.rs#L379) | async trait impl method | `DdsBridge for RealDdsBridge` | trait |  |
+| [`from_sample`](src/real.rs) | method | `DdsPayloadWire` | private |  |
+| [`into_sample`](src/real.rs) | method | `DdsPayloadWire` | private |  |
+| [`map_qos`](src/real.rs) | fn |  | pub(crate) | Map our `QosProfile` shape to rustdds's `QosPolicies` bag. |
+| [`fmt`](src/real.rs) | trait impl method | `Debug for RealDdsBridge` | trait |  |
+| [`new`](src/real.rs) | method | `RealDdsBridge` | pub | Construct a new bridge attached to the given DDS domain. |
+| [`domain_id`](src/real.rs) | method | `RealDdsBridge` | pub | DDS domain ID this bridge is bound to. |
+| [`participant`](src/real.rs) | method | `RealDdsBridge` | pub | Borrow the underlying rustdds participant. |
+| [`get_or_create_topic`](src/real.rs) | method | `RealDdsBridge` | private |  |
+| [`ensure_writer`](src/real.rs) | method | `RealDdsBridge` | private |  |
+| [`subscribe_topic`](src/real.rs) | async trait impl method | `DdsBridge for RealDdsBridge` | trait |  |
+| [`publish_sample`](src/real.rs) | async trait impl method | `DdsBridge for RealDdsBridge` | trait |  |
+| [`shutdown`](src/real.rs) | async trait impl method | `DdsBridge for RealDdsBridge` | trait |  |
 
 </details>
 
@@ -386,19 +387,19 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`chatter`](src/ros2.rs#L101) | method | `Ros2TopicConfig` | pub | Construct a config for `/chatter` carrying `std_msgs/String` — |
-| [`fmt`](src/ros2.rs#L143) | trait impl method | `Debug for Ros2Bridge` | trait |  |
-| [`from_real`](src/ros2.rs#L156) | method | `Ros2Bridge` | pub | Construct a ROS 2 bridge sharing the rustdds participant |
-| [`from_participant`](src/ros2.rs#L169) | method | `Ros2Bridge` | pub | Construct a ROS 2 bridge wrapping an existing rustdds |
-| [`spawn_spinner`](src/ros2.rs#L219) | async method | `Ros2Bridge` | pub | Spawn the ROS 2 node's spinner task. ROS 2 discovery, |
-| [`build_topic`](src/ros2.rs#L232) | method | `Ros2Bridge` | private | Build a ROS 2 topic handle from a [`Ros2TopicConfig`]. |
-| [`get_or_create_publisher`](src/ros2.rs#L245) | async method | `Ros2Bridge` | private | Get-or-create a ROS 2 publisher for the given config. |
-| [`subscribe_ros2`](src/ros2.rs#L275) | async method | `Ros2Bridge` | pub | Subscribe to a ROS 2 topic. Returns a sample stream identical |
-| [`subscribe_topic`](src/ros2.rs#L322) | async trait impl method | `DdsBridge for Ros2Bridge` | trait | `topic` is interpreted as the ROS 2 topic name. The package |
-| [`publish_sample`](src/ros2.rs#L335) | async trait impl method | `DdsBridge for Ros2Bridge` | trait |  |
-| [`shutdown`](src/ros2.rs#L354) | async trait impl method | `DdsBridge for Ros2Bridge` | trait |  |
-| [`guid_to_bytes`](src/ros2.rs#L360) | fn |  | private |  |
-| [`ros2_timestamp_to_system`](src/ros2.rs#L364) | fn |  | private |  |
+| [`chatter`](src/ros2.rs) | method | `Ros2TopicConfig` | pub | Construct a config for `/chatter` carrying `std_msgs/String` — the canonical ROS 2 "hello world" topic. |
+| [`fmt`](src/ros2.rs) | trait impl method | `Debug for Ros2Bridge` | trait |  |
+| [`from_real`](src/ros2.rs) | method | `Ros2Bridge` | pub | Construct a ROS 2 bridge sharing the rustdds participant owned by `real`. |
+| [`from_participant`](src/ros2.rs) | method | `Ros2Bridge` | pub | Construct a ROS 2 bridge wrapping an existing rustdds participant. |
+| [`spawn_spinner`](src/ros2.rs) | async method | `Ros2Bridge` | pub | Spawn the ROS 2 node's spinner task. |
+| [`build_topic`](src/ros2.rs) | method | `Ros2Bridge` | private | Build a ROS 2 topic handle from a `Ros2TopicConfig`. |
+| [`get_or_create_publisher`](src/ros2.rs) | async method | `Ros2Bridge` | private | Get-or-create a ROS 2 publisher for the given config. |
+| [`subscribe_ros2`](src/ros2.rs) | async method | `Ros2Bridge` | pub | Subscribe to a ROS 2 topic. |
+| [`subscribe_topic`](src/ros2.rs) | async trait impl method | `DdsBridge for Ros2Bridge` | trait | `topic` is interpreted as the ROS 2 topic name. |
+| [`publish_sample`](src/ros2.rs) | async trait impl method | `DdsBridge for Ros2Bridge` | trait |  |
+| [`shutdown`](src/ros2.rs) | async trait impl method | `DdsBridge for Ros2Bridge` | trait |  |
+| [`guid_to_bytes`](src/ros2.rs) | fn |  | private |  |
+| [`ros2_timestamp_to_system`](src/ros2.rs) | fn |  | private |  |
 
 </details>
 <!-- END GENERATED -->

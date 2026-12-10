@@ -16,15 +16,28 @@ pub const MD_BEGIN: &str =
 /// Closes every generated block.
 pub const MD_END: &str = "<!-- END GENERATED -->";
 
-/// One colour per group, so a crate's group reads at a glance.
-const CLASS_DEFS: &str = "  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
-  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
-  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
-  classDef focus stroke-width:4px
-";
+/// Colours for the groups, in the order the root `Cargo.toml` lists them;
+/// a seventh group reuses the first colour.
+const PALETTE: [&str; 6] = [
+    "fill:#eceff1,stroke:#455a64,color:#1c262b",
+    "fill:#fff3e0,stroke:#ef6c00,color:#4a2600",
+    "fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a",
+    "fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a",
+    "fill:#fffde7,stroke:#f9a825,color:#3e2f00",
+    "fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d",
+];
+
+/// One `classDef` per group, so a crate's group reads at a glance, and the
+/// `focus` and `gated` styles.
+fn class_defs(ws: &Workspace) -> String {
+    let mut out = String::new();
+    for (i, group) in ws.groups.iter().enumerate() {
+        let colour = PALETTE[i % PALETTE.len()];
+        let _ = writeln!(out, "  classDef {} {colour}", group.id);
+    }
+    out.push_str("  classDef focus stroke-width:4px\n  classDef gated stroke-dasharray:4 3\n");
+    out
+}
 
 const LEGEND: &str = "Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: \
 an optional dependency, enabled by a feature. Dev-dependencies are not shown.";
@@ -74,35 +87,41 @@ fn class_lines(ws: &Workspace, drawn: &BTreeSet<&str>) -> String {
     out
 }
 
-/// Workspace crates reachable from `start` through its dependencies.
-fn reachable<'a>(ws: &'a Workspace, start: &str) -> BTreeSet<&'a str> {
+/// Workspace crates reachable from `start` through its dependencies, or
+/// through its required dependencies only when `required_only`.
+fn reachable<'a>(ws: &'a Workspace, start: &str, required_only: bool) -> BTreeSet<&'a str> {
+    let next = |c: &'a Crate| -> Vec<&'a str> {
+        c.deps
+            .iter()
+            .filter(|(_, optional)| !required_only || !**optional)
+            .map(|(d, _)| d.as_str())
+            .collect()
+    };
     let mut seen = BTreeSet::new();
-    let mut stack: Vec<&str> = ws
-        .crates
-        .get(start)
-        .map(|c| c.deps.keys().map(String::as_str).collect())
-        .unwrap_or_default();
+    let mut stack: Vec<&str> = ws.crates.get(start).map(next).unwrap_or_default();
     while let Some(n) = stack.pop() {
         if let Some((name, c)) = ws.crates.get_key_value(n)
             && seen.insert(name.as_str())
         {
-            stack.extend(c.deps.keys().map(String::as_str));
+            stack.extend(next(c));
         }
     }
     seen
 }
 
 /// Dependency edges not implied by a longer path (transitive reduction),
-/// so the workspace graph draws only the edges that add information.
+/// so the workspace graph draws only the edges that add information. A
+/// required edge is only implied by a path of required edges, so a
+/// required dependency is never hidden behind optional ones.
 fn reduced_edges(ws: &Workspace) -> Vec<(&str, &str, bool)> {
     let mut edges = Vec::new();
     for c in ws.crates.values() {
         for (dep, optional) in &c.deps {
             let implied = c
                 .deps
-                .keys()
-                .filter(|other| *other != dep)
-                .any(|other| reachable(ws, other).contains(dep.as_str()));
+                .iter()
+                .filter(|(other, other_optional)| *other != dep && (*optional || !**other_optional))
+                .any(|(other, _)| reachable(ws, other, !optional).contains(dep.as_str()));
             if !implied {
                 edges.push((c.name.as_str(), dep.as_str(), *optional));
             }
@@ -115,7 +134,7 @@ fn reduced_edges(ws: &Workspace) -> Vec<(&str, &str, bool)> {
 pub fn workspace_block(ws: &Workspace) -> String {
     // Left to right, each group a column stacked top to bottom: the graph
     // stays as wide as the six groups, not as wide as the widest layer.
-    let mut g = format!("```mermaid\nflowchart LR\n{CLASS_DEFS}");
+    let mut g = format!("```mermaid\nflowchart LR\n{}", class_defs(ws));
     let mut drawn = BTreeSet::new();
     for group in &ws.groups {
         let _ = writeln!(g, "  subgraph g_{}[\"{}\"]", group.id, label(&group.title));
@@ -142,14 +161,18 @@ Each crate's own README draws its direct dependencies and dependents.\n{MD_END}"
 pub fn crate_block(ws: &Workspace, c: &Crate, targets: &[(String, Vec<Module>)]) -> String {
     let dependents = ws.dependents(&c.name);
     let me = id(&c.name);
-    let mut g = format!("```mermaid\nflowchart LR\n{CLASS_DEFS}");
+    let mut g = format!("```mermaid\nflowchart LR\n{}", class_defs(ws));
     let mut drawn: BTreeSet<&str> = BTreeSet::from([c.name.as_str()]);
     let _ = writeln!(g, "  {me}[\"{}\"]", label(&c.name));
     if dependents.len() > MAX_DRAWN_DEPENDENTS {
+        // Solid if any of them needs this crate, dashed if all only
+        // depend on it behind a feature.
+        let all_optional = dependents.iter().all(|(_, optional)| *optional);
         let _ = writeln!(
             g,
-            "  dependents[\"{} workspace crates (listed below)\"] --> {me}",
-            dependents.len()
+            "  dependents[\"{} workspace crates (listed below)\"] {} {me}",
+            dependents.len(),
+            arrow(all_optional)
         );
     } else {
         for (d, optional) in &dependents {
@@ -197,16 +220,16 @@ pub fn crate_block(ws: &Workspace, c: &Crate, targets: &[(String, Vec<Module>)])
         "{MD_BEGIN}\n## Place in the workspace\n\n**Group:** {group}\n\n{g}\n{LEGEND} The whole \
 workspace is drawn in the [top-level README](../../README.md#architecture).\n\n\
 **Depends on:** {depends_on}\n\n**Used by:** {used_by}\n\n{inside}{MD_END}",
-        inside = inside_block(c, targets),
+        inside = inside_block(ws, c, targets),
     )
 }
 
 /// "Inside the crate": the module graph, then every function, one table
 /// per module.
-fn inside_block(c: &Crate, targets: &[(String, Vec<Module>)]) -> String {
+fn inside_block(ws: &Workspace, c: &Crate, targets: &[(String, Vec<Module>)]) -> String {
     let multi = targets.len() > 1;
     let mut out = String::from("## Inside the crate\n\n");
-    out.push_str(&modules_graph(c, targets, multi));
+    out.push_str(&modules_graph(ws, c, targets, multi));
 
     let total: usize = targets
         .iter()
@@ -217,10 +240,10 @@ fn inside_block(c: &Crate, targets: &[(String, Vec<Module>)]) -> String {
     let _ = write!(
         out,
         "\n### Functions\n\n{total} functions in {modules} modules. Every function outside \
-test code is listed: free functions, methods, trait methods, trait impl methods and functions \
-nested in other functions, and functions written inside a `macro_rules!` body in this crate. \
-Functions that a macro from another crate generates are not, since only this crate's source is \
-read. Each name links to its line in the source.\n"
+test code is listed: free functions, methods, trait methods, trait impl methods, `extern` \
+functions, functions nested in other functions or in `const` blocks, and functions written inside \
+a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates \
+is not, since only this crate's source files are read. Each name links to its source file.\n"
     );
     for (target, mods) in targets {
         for m in mods {
@@ -245,15 +268,19 @@ fn module_name(target: &str, path: &str, multi: bool) -> String {
     }
 }
 
-fn modules_graph(c: &Crate, targets: &[(String, Vec<Module>)], multi: bool) -> String {
+fn modules_graph(
+    ws: &Workspace,
+    c: &Crate,
+    targets: &[(String, Vec<Module>)],
+    multi: bool,
+) -> String {
     let count: usize = targets.iter().map(|(_, m)| m.len()).sum();
     if count <= 1 {
         return "One module: the crate root.\n".to_string();
     }
     let class = c.group.as_str();
     let nid = |target: &str, path: &str| id(&format!("m {target} {path}"));
-    let mut g =
-        format!("```mermaid\nflowchart LR\n{CLASS_DEFS}  classDef gated stroke-dasharray:4 3\n");
+    let mut g = format!("```mermaid\nflowchart LR\n{}", class_defs(ws));
     let mut gated = Vec::new();
     let mut plain = Vec::new();
     for (target, mods) in targets {
@@ -267,13 +294,14 @@ fn modules_graph(c: &Crate, targets: &[(String, Vec<Module>)], multi: bool) -> S
             } else {
                 m.path.rsplit("::").next().unwrap_or(&m.path).to_string()
             };
-            let text = match &m.cfg {
-                Some(cfg) => format!("{leaf}<br/>{cfg}"),
-                None => leaf,
+            let text = if m.cfg.is_empty() {
+                leaf
+            } else {
+                format!("{leaf}<br/>{}", m.cfg.join("<br/>"))
             };
             let node = nid(target, &m.path);
             let _ = writeln!(g, "  {node}[\"{}\"]", label(&text));
-            if m.cfg.is_some() {
+            if !m.cfg.is_empty() {
                 gated.push(node)
             } else {
                 plain.push(node)
@@ -310,11 +338,11 @@ fn module_table(target: &str, m: &Module, multi: bool) -> String {
     let name = module_name(target, &m.path, multi);
     let n = m.functions.len();
     let noun = if n == 1 { "function" } else { "functions" };
-    let gate = m
-        .cfg
-        .as_deref()
-        .map(|c| format!(", <code>{}</code>", html(c)))
-        .unwrap_or_default();
+    let gate = if m.cfg.is_empty() {
+        String::new()
+    } else {
+        format!(", <code>{}</code>", html(&m.cfg.join(" + ")))
+    };
     let mut out = format!(
         "\n<details>\n<summary><code>{}</code> (<code>{}</code>{gate}): {n} {noun}</summary>\n\n",
         html(&name),
@@ -343,16 +371,17 @@ fn function_row(file: &str, f: &Function) -> String {
         .map(|o| format!("`{}`", cell(o)))
         .unwrap_or_default();
     let mut desc = f.doc.as_deref().map(markdown_text).unwrap_or_default();
-    if let Some(cfg) = &f.cfg {
+    if !f.cfg.is_empty() {
         if !desc.is_empty() {
             desc.push(' ');
         }
-        let _ = write!(desc, "(`{}`)", cell(cfg));
+        let _ = write!(desc, "(`{}`)", cell(&f.cfg.join(" + ")));
     }
+    // The link names the file, not the line: a line number would change
+    // with every edit above the function and make most code changes stale.
     format!(
-        "| [`{name}`]({file}#L{line}) | {kind} | {owner} | {vis} | {desc} |\n",
+        "| [`{name}`]({file}) | {kind} | {owner} | {vis} | {desc} |\n",
         name = f.name,
-        line = f.line,
         kind = f.kind,
         vis = f.visibility,
     )
@@ -371,11 +400,18 @@ fn html(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// A doc line as table-cell Markdown: `<` and `>` outside code spans are
-/// escaped so GitHub does not read `Vec<u8>` as an HTML tag.
+/// A doc sentence as table-cell Markdown. Intra-doc links such as
+/// ``[`Io`](Self::Io)`` or ``[`Io`]`` become their text, since their targets
+/// do not resolve from a README. `<` and `>` outside code spans are escaped
+/// so GitHub does not read `Vec<u8>` as an HTML tag; with an unmatched
+/// backtick they are escaped everywhere.
 fn markdown_text(text: &str) -> String {
+    let text = cell(&strip_doc_links(text));
+    if text.matches('`').count() % 2 == 1 {
+        return text.replace('<', "&lt;").replace('>', "&gt;");
+    }
     let mut out = String::new();
-    for (i, part) in cell(text).split('`').enumerate() {
+    for (i, part) in text.split('`').enumerate() {
         if i > 0 {
             out.push('`');
         }
@@ -385,6 +421,39 @@ fn markdown_text(text: &str) -> String {
             out.push_str(part);
         }
     }
+    out
+}
+
+/// Replace rustdoc links with their text: `[text](target)` where the target
+/// is not a web URL, and bare `[text]` reference links.
+fn strip_doc_links(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find(']') else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        let inner = &after[..close];
+        let tail = &after[close + 1..];
+        if let Some(target_and_rest) = tail.strip_prefix('(')
+            && let Some(end) = target_and_rest.find(')')
+        {
+            let target = &target_and_rest[..end];
+            if target.starts_with("http://") || target.starts_with("https://") {
+                out.push_str(&rest[open..open + 1 + close + 1 + 1 + end + 1]);
+            } else {
+                out.push_str(inner);
+            }
+            rest = &target_and_rest[end + 1..];
+        } else {
+            out.push_str(inner);
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
     out
 }
 
@@ -503,12 +572,28 @@ fn validate_diagram(body: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Replace the text between `MD_BEGIN` and `MD_END`, markers included, with
-/// `block`. `None` when the markers are missing or out of order.
-pub fn splice(text: &str, block: &str) -> Option<String> {
-    let start = text.find(MD_BEGIN)?;
-    let end = text[start..].find(MD_END)? + start + MD_END.len();
-    Some(format!("{}{block}{}", &text[..start], &text[end..]))
+/// Replace the generated block in `text` with `block`. `Ok(None)` when the
+/// text has no block yet. An error when the markers are broken: an opening
+/// marker without a closing one, or more than one block, since replacing
+/// either could delete hand-written text.
+pub fn splice(text: &str, block: &str) -> Result<Option<String>, String> {
+    let begins = text.matches(MD_BEGIN).count();
+    if begins == 0 {
+        return if text.contains(MD_END) {
+            Err("a closing generated-block marker without an opening one".into())
+        } else {
+            Ok(None)
+        };
+    }
+    if begins > 1 || text.matches(MD_END).count() > 1 {
+        return Err("more than one generated block".into());
+    }
+    let start = text.find(MD_BEGIN).unwrap_or_default();
+    let Some(end_rel) = text[start..].find(MD_END) else {
+        return Err("an opening generated-block marker without a closing one".into());
+    };
+    let end = start + end_rel + MD_END.len();
+    Ok(Some(format!("{}{block}{}", &text[..start], &text[end..])))
 }
 
 #[cfg(test)]
@@ -520,6 +605,25 @@ mod tests {
         assert_ne!(id("a-b"), id("a_b"));
         assert_ne!(id("a_b"), id("a__b"));
         assert_eq!(id("rustgate-core"), "c_rustgate_2d_core");
+    }
+
+    #[test]
+    fn doc_links_become_text_and_html_is_escaped() {
+        assert_eq!(
+            markdown_text("See [`Io`](Self::Io) and [`Foo`]."),
+            "See `Io` and `Foo`."
+        );
+        assert_eq!(
+            markdown_text("A [site](https://x.test/a)."),
+            "A [site](https://x.test/a)."
+        );
+        assert_eq!(
+            markdown_text("Vec<u8> and `Vec<u8>`"),
+            "Vec&lt;u8&gt; and `Vec<u8>`"
+        );
+        // An unmatched backtick: nothing after it may become raw HTML.
+        assert_eq!(markdown_text("half `open <b>"), "half `open &lt;b&gt;");
+        assert_eq!(markdown_text("a | b"), "a \\| b");
     }
 
     #[test]
@@ -544,7 +648,12 @@ mod tests {
     #[test]
     fn splice_replaces_only_the_block() {
         let text = format!("head\n{MD_BEGIN}\nold\n{MD_END}\ntail\n");
-        assert_eq!(splice(&text, "NEW"), Some("head\nNEW\ntail\n".to_string()));
-        assert_eq!(splice("no markers", "NEW"), None);
+        assert_eq!(
+            splice(&text, "NEW"),
+            Ok(Some("head\nNEW\ntail\n".to_string()))
+        );
+        assert_eq!(splice("no markers", "NEW"), Ok(None));
+        assert!(splice(&format!("{MD_BEGIN}\nno end"), "NEW").is_err());
+        assert!(splice(&format!("{text}{text}"), "NEW").is_err());
     }
 }

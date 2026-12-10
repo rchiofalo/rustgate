@@ -178,11 +178,18 @@ impl Workspace {
                 .targets
                 .iter()
                 .filter_map(|t| {
-                    let kind = t.kind.first()?;
-                    match kind.as_str() {
-                        "lib" | "proc-macro" => Some(("lib".to_string(), t.src_path.clone())),
-                        "bin" => Some((format!("bin {}", t.name), t.src_path.clone())),
-                        _ => None,
+                    // A library target can list several kinds at once
+                    // (`["lib", "cdylib"]`); any library kind counts.
+                    let is = |k: &str| t.kind.iter().any(|x| x == k);
+                    if ["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"]
+                        .iter()
+                        .any(|k| is(k))
+                    {
+                        Some(("lib".to_string(), t.src_path.clone()))
+                    } else if is("bin") {
+                        Some((format!("bin {}", t.name), t.src_path.clone()))
+                    } else {
+                        None
                     }
                 })
                 .collect();

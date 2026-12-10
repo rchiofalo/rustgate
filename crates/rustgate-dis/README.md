@@ -96,13 +96,14 @@ and `NOTICE`.
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
   c_rustgate_2d_dis["rustgate-dis"]
   c_rustgate_2d_server["rustgate-server"] --> c_rustgate_2d_dis
   c_rustgate_2d_dis --> c_rustgate_2d_core["rustgate-core"]
@@ -122,12 +123,12 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 ```mermaid
 flowchart LR
-  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
   classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
   classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
-  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
-  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
-  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-dis"]
@@ -159,7 +160,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-35 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+35 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -173,20 +174,20 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`to_entity`](src/codec.rs#L98) | trait impl method | `EntityCodec for DisCodec` | trait |  |
-| [`from_entity`](src/codec.rs#L102) | trait impl method | `EntityCodec for DisCodec` | trait |  |
-| [`decode_entity_state`](src/codec.rs#L115) | fn |  | private | Decode an Entity State PDU into the canonical [`Entity`] shape. |
-| [`ecef_position`](src/codec.rs#L157) | fn |  | private | Convert ECEF Cartesian metres to a [`Position`] in WGS-84 |
-| [`linear_velocity_to_canonical`](src/codec.rs#L177) | fn |  | private | Convert a linear-velocity Cartesian triplet (m/s) into the |
-| [`classify_kind`](src/codec.rs#L199) | fn |  | private | Map the IEEE 1278.1 entity-type kind / domain pair to the |
-| [`populate_attributes`](src/codec.rs#L223) | fn |  | private | Populate the `Entity::attributes` bag with every decoded field. |
-| [`insert_entity_type`](src/codec.rs#L315) | fn |  | private | Insert the seven scalar fields of an [`EntityType`] under a |
-| [`encode_entity_state`](src/codec.rs#L351) | fn |  | private | Encode an [`Entity`] as an Entity State PDU. |
-| [`parse_entity_id`](src/codec.rs#L496) | fn |  | private | Recover the (site, application, entity) triple from a UID matching |
-| [`entity_id_from_attrs`](src/codec.rs#L516) | fn |  | private | Recover the (site, application, entity) triple from the |
-| [`entity_type_from_attrs`](src/codec.rs#L527) | fn |  | private | Recover an [`EntityType`] from the attribute-bag carry under the |
-| [`attr_int`](src/codec.rs#L546) | fn |  | private | Look up an integer attribute under the `dis.<key>` namespace. |
-| [`attr_float`](src/codec.rs#L554) | fn |  | private | Look up a float attribute under the `dis.<key>` namespace. |
+| [`to_entity`](src/codec.rs) | trait impl method | `EntityCodec for DisCodec` | trait |  |
+| [`from_entity`](src/codec.rs) | trait impl method | `EntityCodec for DisCodec` | trait |  |
+| [`decode_entity_state`](src/codec.rs) | fn |  | private | Decode an Entity State PDU into the canonical `Entity` shape. |
+| [`ecef_position`](src/codec.rs) | fn |  | private | Convert ECEF Cartesian metres to a `Position` in WGS-84 decimal degrees. |
+| [`linear_velocity_to_canonical`](src/codec.rs) | fn |  | private | Convert a linear-velocity Cartesian triplet (m/s) into the canonical `Velocity` polar form. |
+| [`classify_kind`](src/codec.rs) | fn |  | private | Map the IEEE 1278.1 entity-type kind / domain pair to the canonical `EntityKind`. |
+| [`populate_attributes`](src/codec.rs) | fn |  | private | Populate the `Entity::attributes` bag with every decoded field. |
+| [`insert_entity_type`](src/codec.rs) | fn |  | private | Insert the seven scalar fields of an `EntityType` under a shared key prefix. |
+| [`encode_entity_state`](src/codec.rs) | fn |  | private | Encode an `Entity` as an Entity State PDU. |
+| [`parse_entity_id`](src/codec.rs) | fn |  | private | Recover the (site, application, entity) triple from a UID matching the canonical `dis-<site>-<app>-<entity>` shape. |
+| [`entity_id_from_attrs`](src/codec.rs) | fn |  | private | Recover the (site, application, entity) triple from the attribute-bag carry. |
+| [`entity_type_from_attrs`](src/codec.rs) | fn |  | private | Recover an `EntityType` from the attribute-bag carry under the given key prefix (`"entity_type"` or `"alternative_entity_type"`). |
+| [`attr_int`](src/codec.rs) | fn |  | private | Look up an integer attribute under the `dis.<key>` namespace. |
+| [`attr_float`](src/codec.rs) | fn |  | private | Look up a float attribute under the `dis.<key>` namespace. |
 
 </details>
 
@@ -195,8 +196,8 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`wgs84_to_ecef`](src/coord.rs#L66) | fn |  | pub | Convert WGS-84 geodetic coordinates to ECEF Cartesian metres. |
-| [`ecef_to_wgs84`](src/coord.rs#L104) | fn |  | pub | Convert ECEF Cartesian metres to WGS-84 geodetic coordinates. |
+| [`wgs84_to_ecef`](src/coord.rs) | fn |  | pub | Convert WGS-84 geodetic coordinates to ECEF Cartesian metres. |
+| [`ecef_to_wgs84`](src/coord.rs) | fn |  | pub | Convert ECEF Cartesian metres to WGS-84 geodetic coordinates. |
 
 </details>
 
@@ -205,18 +206,18 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`decode`](src/entity_state.rs#L83) | method | `EntityId` | pub | Decode the 6-byte wire form from `buf`. |
-| [`encode_into`](src/entity_state.rs#L99) | method | `EntityId` | pub | Append the 6-byte wire form to `out`. |
-| [`from_u8`](src/entity_state.rs#L130) | method | `ForceId` | pub | Decode a wire byte into a typed [`ForceId`]. |
-| [`to_u8`](src/entity_state.rs#L143) | method | `ForceId` | pub | Convert back to the wire byte. Round-trips |
-| [`decode`](src/entity_state.rs#L183) | method | `EntityType` | pub | Decode the 8-byte wire form from `buf`. |
-| [`encode_into`](src/entity_state.rs#L203) | method | `EntityType` | pub | Append the 8-byte wire form to `out`. |
-| [`decode`](src/entity_state.rs#L239) | method | `DeadReckoningParameters` | pub | Decode the 40-byte wire form from `buf`. |
-| [`encode_into`](src/entity_state.rs#L269) | method | `DeadReckoningParameters` | pub | Append the 40-byte wire form to `out`. |
-| [`decode`](src/entity_state.rs#L353) | method | `EntityStatePdu` | pub | Decode an Entity State PDU (header + body) from `buf`. |
-| [`encode`](src/entity_state.rs#L454) | method | `EntityStatePdu` | pub | Encode the Entity State PDU into a freshly-allocated `Vec<u8>`. |
-| [`decode_marking`](src/entity_state.rs#L507) | fn |  | private | Decode the 11-byte marking field as ASCII, stripping trailing |
-| [`encode_marking`](src/entity_state.rs#L522) | fn |  | private | Encode the marking string into 11 bytes, NUL-padding short |
+| [`decode`](src/entity_state.rs) | method | `EntityId` | pub | Decode the 6-byte wire form from `buf`. |
+| [`encode_into`](src/entity_state.rs) | method | `EntityId` | pub | Append the 6-byte wire form to `out`. |
+| [`from_u8`](src/entity_state.rs) | method | `ForceId` | pub | Decode a wire byte into a typed `ForceId`. |
+| [`to_u8`](src/entity_state.rs) | method | `ForceId` | pub | Convert back to the wire byte. |
+| [`decode`](src/entity_state.rs) | method | `EntityType` | pub | Decode the 8-byte wire form from `buf`. |
+| [`encode_into`](src/entity_state.rs) | method | `EntityType` | pub | Append the 8-byte wire form to `out`. |
+| [`decode`](src/entity_state.rs) | method | `DeadReckoningParameters` | pub | Decode the 40-byte wire form from `buf`. |
+| [`encode_into`](src/entity_state.rs) | method | `DeadReckoningParameters` | pub | Append the 40-byte wire form to `out`. |
+| [`decode`](src/entity_state.rs) | method | `EntityStatePdu` | pub | Decode an Entity State PDU (header + body) from `buf`. |
+| [`encode`](src/entity_state.rs) | method | `EntityStatePdu` | pub | Encode the Entity State PDU into a freshly-allocated `Vec<u8>`. |
+| [`decode_marking`](src/entity_state.rs) | fn |  | private | Decode the 11-byte marking field as ASCII, stripping trailing NUL padding. |
+| [`encode_marking`](src/entity_state.rs) | fn |  | private | Encode the marking string into 11 bytes, NUL-padding short strings and truncating strings longer than 11 ASCII characters. |
 
 </details>
 
@@ -232,13 +233,13 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`from_u8`](src/header.rs#L68) | method | `PduType` | pub | Decode a wire byte into a typed [`PduType`]. |
-| [`to_u8`](src/header.rs#L78) | method | `PduType` | pub | Convert back to the wire byte. Round-trips |
-| [`from_u8`](src/header.rs#L111) | method | `ProtocolFamily` | pub | Decode a wire byte into a typed [`ProtocolFamily`]. |
-| [`to_u8`](src/header.rs#L120) | method | `ProtocolFamily` | pub | Convert back to the wire byte. |
-| [`new`](src/header.rs#L166) | method | `PduHeader` | pub | Build a new header for the given PDU type and length, defaulting |
-| [`decode`](src/header.rs#L182) | method | `PduHeader` | pub | Decode the 12-byte common header from the start of `buf`. |
-| [`encode_into`](src/header.rs#L212) | method | `PduHeader` | pub | Encode the header into the supplied byte sink. |
+| [`from_u8`](src/header.rs) | method | `PduType` | pub | Decode a wire byte into a typed `PduType`. |
+| [`to_u8`](src/header.rs) | method | `PduType` | pub | Convert back to the wire byte. |
+| [`from_u8`](src/header.rs) | method | `ProtocolFamily` | pub | Decode a wire byte into a typed `ProtocolFamily`. |
+| [`to_u8`](src/header.rs) | method | `ProtocolFamily` | pub | Convert back to the wire byte. |
+| [`new`](src/header.rs) | method | `PduHeader` | pub | Build a new header for the given PDU type and length, defaulting to IEEE 1278.1-2012 protocol version, zero exercise / timestamp / padding. |
+| [`decode`](src/header.rs) | method | `PduHeader` | pub | Decode the 12-byte common header from the start of `buf`. |
+| [`encode_into`](src/header.rs) | method | `PduHeader` | pub | Encode the header into the supplied byte sink. |
 
 </details>
 <!-- END GENERATED -->
