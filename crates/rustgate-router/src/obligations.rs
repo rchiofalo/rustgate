@@ -21,7 +21,8 @@
 //!   [`Obligation::MaskPayload`]-equivalent erasure (#1545): they may be
 //!   position-bearing protocols (DIS, Link 16, ASTERIX, …) the dispatcher
 //!   has no masker for, so forwarding would leak coordinates. MAVLink has
-//!   a registered masker (a point-less frame still forwards). XML-intent
+//!   its own fail-closed handling (ADR 0040): a frame classified as
+//!   position-free forwards, any other is masked or withheld. XML-intent
 //!   payloads that fail to parse also erase, so malformed input cannot
 //!   leak coordinates either.
 //! - [`Obligation::MaskPayload`] — the payload body is replaced with an
@@ -32,8 +33,9 @@
 //!   scaffold. Strips operator-identity attributes (`callsign`, `phone`,
 //!   `email`, IM/chat tokens) from CoT `<contact>` and `<detail>`
 //!   children via [`rustgate_cot::cdi::strip_pii`]. Non-XML payloads
-//!   pass through unmodified; XML-intent parse failures fail-closed to
-//!   `MaskPayload`-equivalent erasure.
+//!   pass through unmodified, except MAVLink, where a frame with an
+//!   identity or free text is withheld (ADR 0040); XML-intent parse
+//!   failures fail-closed to `MaskPayload`-equivalent erasure.
 //! - [`Obligation::DegradePosition`] — refs #857. Rounds CoT
 //!   `<point lat lon>` coordinates to a coarser grid sized in metres
 //!   via [`rustgate_cot::cdi::degrade_position`]. Same recovery
@@ -80,9 +82,10 @@
 //!   protocol the dispatcher has no coordinate masker for, so forwarding
 //!   it would leak the coordinates `MaskPoint` was meant to strip. The
 //!   audit `recovery` token is `"dropped"`; `source_protocol` still names
-//!   the upstream so an operator can prioritise a per-codec masker. The
-//!   MAVLink path is the exception — it has a masker, so a frame it cannot
-//!   place (a non-position frame) forwards as `forwarded_binary`.
+//!   the upstream so an operator can prioritise a per-codec masker.
+//!   MAVLink has its own masker: `GLOBAL_POSITION_INT` is masked in
+//!   place, a frame classified as carrying no position forwards, and any
+//!   other MAVLink frame is withheld from the recipient (ADR 0040).
 //! - Payload starts with `<` but fails to parse or trips the attribute
 //!   budget → **fail-closed**: empty the body and coerce the message
 //!   type to `Other("masked")`, the same state [`Obligation::MaskPayload`]
@@ -389,6 +392,15 @@ pub enum ObligationError {
         /// fail-closed site.
         variant: String,
     },
+
+    /// A MAVLink frame was withheld because `obligation` cannot remove
+    /// what it may carry (ADR 0040). The audit record is emitted before
+    /// returning; callers drop the outbound copy, as for `Unknown`.
+    #[error("MAVLink frame withheld by `{obligation}`")]
+    Withheld {
+        /// The obligation that withheld the frame.
+        obligation: &'static str,
+    },
 }
 
 /// Return `true` when the obligation slice contains at least one
@@ -518,13 +530,26 @@ pub fn apply_obligations_with_limiter(
     ordered.sort_by_cached_key(Obligation::chain_sort_key);
     for obligation in &ordered {
         match obligation {
+            // ADR 0040: on a MAVLink frame the redactors either clean it
+            // or withhold it from this recipient.
+            Obligation::MaskPoint if is_mavlink(msg) => {
+                apply_mavlink_position(msg, "MaskPoint", policy_id, rate_limiter)?;
+            }
             Obligation::MaskPoint => apply_mask_point(msg, policy_id, rate_limiter),
             Obligation::MaskPayload => apply_mask_payload(msg),
-            Obligation::MaskCommand => apply_mask_command(msg, policy_id, rate_limiter),
+            Obligation::MaskCommand => apply_mask_command(msg, policy_id, rate_limiter)?,
             // Audit-only obligations handled at the call site.
             Obligation::TagClassified | Obligation::AuditExtended => {}
             // Refs #857 — cross-domain inspection scaffold.
+            Obligation::StripPii if is_mavlink(msg) => {
+                apply_mavlink_strip_pii(msg, policy_id, rate_limiter)?;
+            }
             Obligation::StripPii => apply_strip_pii(msg, policy_id, rate_limiter),
+            // MAVLink has no precision-reducing actuator, so
+            // DegradePosition masks MAVLink positions fully.
+            Obligation::DegradePosition { .. } if is_mavlink(msg) => {
+                apply_mavlink_position(msg, "DegradePosition", policy_id, rate_limiter)?;
+            }
             Obligation::DegradePosition { precision_meters } => {
                 apply_degrade_position(msg, *precision_meters, policy_id, rate_limiter);
             }
@@ -620,9 +645,7 @@ pub fn apply_obligations_with_limiter(
 ///    separate `protocol_class` field for drill-down, and
 ///    `source_protocol` names the upstream so an operator can prioritise
 ///    a per-codec masker (the proper, non-interim fix). See ADR 0027.
-///    MAVLink is handled earlier (it has a registered masker; a frame it
-///    cannot place, e.g. `HEARTBEAT`, is genuinely point-less and still
-///    forwards as `forwarded_binary`).
+///    MAVLink is handled earlier by [`apply_mavlink_position`] (ADR 0040).
 ///
 /// 2. **XML-intent parse failure** (payload starts with `<` but
 ///    quick_xml errors, or the `<point>` attribute budget is exceeded)
@@ -646,30 +669,6 @@ fn apply_mask_point(
     policy_id: &str,
     rate_limiter: Option<&ObligationRateLimiter>,
 ) {
-    // MAVLink frames are binary, not XML. A GLOBAL_POSITION_INT frame has
-    // its coordinates zeroed (CRC recomputed); any other MAVLink frame
-    // has no `<point>` analogue and forwards unmodified, audited in the
-    // same `forwarded_binary` bucket the legacy non-XML path used.
-    if msg.metadata.source_protocol == rustgate_core::message::SOURCE_MAVLINK {
-        if let Some(masked) = rustgate_mavlink::mask_position(&msg.payload) {
-            msg.payload = masked;
-        } else {
-            audit::authz_obligation_failed(
-                &msg.source.cn,
-                "MaskPoint",
-                audit::OBLIGATION_REASON_MASK_POINT_NON_XML,
-                audit::classify_mask_recovery_for(&msg.metadata.source_protocol),
-                &msg.metadata.source_protocol,
-                msg.destination.kind_str(),
-                policy_id,
-            );
-            if let Some(limiter) = rate_limiter {
-                limiter.observe_failure(audit::OBLIGATION_REASON_MASK_POINT_NON_XML);
-            }
-        }
-        return;
-    }
-
     // XML-intent is decided from the payload itself: first
     // non-whitespace byte is `<`. A non-XML payload cannot host a
     // `<point>` element, but it may still carry coordinates in a binary
@@ -795,39 +794,27 @@ fn apply_mask_payload(msg: &mut RoutableMessage) {
     msg.metadata.message_type = MessageType::Other("masked".into());
 }
 
-/// Refuse to forward a MAVLink actuation/command frame (`COMMAND_LONG`,
-/// `COMMAND_INT`, `MANUAL_CONTROL`) — ADR 0020 §7.
+/// `MaskCommand` (ADR 0020 §7, ADR 0040): withhold a MAVLink frame that is
+/// a command or vehicle input, so a recipient that relays frames to a
+/// vehicle cannot command it or feed it data.
 ///
-/// A command frame is neutralised by replacing it with a benign zeroed
-/// HEARTBEAT (the same redaction [`apply_mask_payload`] applies to a
-/// stripped MAVLink frame), so the recipient cannot act on the command
-/// but the link does not appear to drop. Non-MAVLink payloads and
-/// non-command MAVLink frames (telemetry) pass through unmodified —
-/// `MaskCommand` gates actuation, not observation.
+/// Anything not classified as plain telemetry counts, including an
+/// unparseable frame. Non-MAVLink payloads pass through unmodified.
 fn apply_mask_command(
-    msg: &mut RoutableMessage,
+    msg: &RoutableMessage,
     policy_id: &str,
     rate_limiter: Option<&ObligationRateLimiter>,
-) {
-    if msg.metadata.source_protocol != rustgate_core::message::SOURCE_MAVLINK {
-        return;
-    }
-    if rustgate_mavlink::is_command_frame(&msg.payload) {
-        msg.payload = rustgate_mavlink::mask_as_heartbeat(&msg.payload);
-        msg.metadata.message_type = MessageType::Mavlink;
-        audit::authz_obligation_failed(
-            &msg.source.cn,
+) -> Result<(), ObligationError> {
+    if is_mavlink(msg) && rustgate_mavlink::is_command_frame(&msg.payload) {
+        return Err(withhold_mavlink_frame(
+            msg,
             "MaskCommand",
             "mask_command_refused",
-            audit::MASK_RECOVERY_DROPPED,
-            &msg.metadata.source_protocol,
-            msg.destination.kind_str(),
             policy_id,
-        );
-        if let Some(limiter) = rate_limiter {
-            limiter.observe_failure("mask_command_refused");
-        }
+            rate_limiter,
+        ));
     }
+    Ok(())
 }
 
 /// Refs #857 — common recovery path for the cross-domain inspection
@@ -898,6 +885,89 @@ fn handle_cdi_helper_result(
             apply_mask_payload(msg);
         }
     }
+}
+
+/// Whether `msg` came from the MAVLink listener.
+fn is_mavlink(msg: &RoutableMessage) -> bool {
+    msg.metadata.source_protocol == rustgate_core::message::SOURCE_MAVLINK
+}
+
+/// Position obligations (`MaskPoint`, `DegradePosition`) on a MAVLink
+/// frame, failing closed (ADR 0040).
+///
+/// `GLOBAL_POSITION_INT` has its position, altitude, velocity and heading
+/// zeroed in place. A frame classified as carrying no position forwards
+/// unchanged and unaudited: there is nothing to remove. Any other frame,
+/// including one whose message is unclassified or whose header does not
+/// parse, is withheld from the recipient.
+fn apply_mavlink_position(
+    msg: &mut RoutableMessage,
+    obligation: &'static str,
+    policy_id: &str,
+    rate_limiter: Option<&ObligationRateLimiter>,
+) -> Result<(), ObligationError> {
+    if let Some(masked) = rustgate_mavlink::mask_position(&msg.payload) {
+        msg.payload = masked;
+        return Ok(());
+    }
+    if rustgate_mavlink::carries_position(&msg.payload) {
+        return Err(withhold_mavlink_frame(
+            msg,
+            obligation,
+            audit::OBLIGATION_REASON_MAVLINK_WITHHELD,
+            policy_id,
+            rate_limiter,
+        ));
+    }
+    Ok(())
+}
+
+/// `StripPii` on a MAVLink frame (ADR 0040): a frame that may carry an
+/// identity, a credential or free text cannot be stripped field by field,
+/// so it is withheld; classified telemetry forwards.
+fn apply_mavlink_strip_pii(
+    msg: &RoutableMessage,
+    policy_id: &str,
+    rate_limiter: Option<&ObligationRateLimiter>,
+) -> Result<(), ObligationError> {
+    if rustgate_mavlink::carries_identity(&msg.payload) {
+        return Err(withhold_mavlink_frame(
+            msg,
+            "StripPii",
+            audit::OBLIGATION_REASON_MAVLINK_WITHHELD,
+            policy_id,
+            rate_limiter,
+        ));
+    }
+    Ok(())
+}
+
+/// Audit a MAVLink frame an obligation withholds, and return the error
+/// that makes the caller drop this recipient's copy (ADR 0040).
+///
+/// The frame is withheld rather than replaced with a placeholder: a
+/// stand-in HEARTBEAT would report false vehicle state (disarmed, mode 0)
+/// at the rate of the frames it replaced.
+fn withhold_mavlink_frame(
+    msg: &RoutableMessage,
+    obligation: &'static str,
+    reason: &'static str,
+    policy_id: &str,
+    rate_limiter: Option<&ObligationRateLimiter>,
+) -> ObligationError {
+    audit::authz_obligation_failed(
+        &msg.source.cn,
+        obligation,
+        reason,
+        audit::MASK_RECOVERY_DROPPED,
+        &msg.metadata.source_protocol,
+        msg.destination.kind_str(),
+        policy_id,
+    );
+    if let Some(limiter) = rate_limiter {
+        limiter.observe_failure(reason);
+    }
+    ObligationError::Withheld { obligation }
 }
 
 /// Audit a non-XML pass-through for a CDI obligation. The CDI helpers
@@ -1074,22 +1144,142 @@ mod tests {
     // so the tracing callsite Interest cache does not race other tests in
     // this crate). The tests below pin the side-effect contract: the erase
     // happens regardless of which binary framing the payload claims to be.
-    // MAVLink is the exception — it has a registered masker, so a frame it
-    // cannot place (a non-position frame) still forwards unchanged.
+    // MAVLink is handled by its own classification (ADR 0040); the tests
+    // after the helpers below cover it.
+
+    /// A MAVLink v1 frame for `msg_id` with a zeroed `len`-byte payload.
+    /// The obligation helpers parse the header only, so the CRC bytes are
+    /// left zero.
+    fn mavlink_v1(msg_id: u8, len: u8) -> &'static [u8] {
+        let mut frame = vec![0xFE, len, 0, 7, 1, msg_id];
+        frame.extend(std::iter::repeat_n(0, usize::from(len)));
+        frame.extend_from_slice(&[0, 0]);
+        Box::leak(frame.into_boxed_slice())
+    }
+
+    /// The MSG_ID of a v1 frame (byte 5).
+    fn v1_msg_id(payload: &[u8]) -> u8 {
+        payload[5]
+    }
+
+    /// Apply `obligations` and return whether the frame was withheld.
+    fn withheld(msg: &mut RoutableMessage, obligations: &[Obligation]) -> bool {
+        match apply_obligations(msg, obligations, UnknownObligationPolicy::FailClosed) {
+            Ok(()) => false,
+            Err(ObligationError::Withheld { .. }) => true,
+            Err(e) => panic!("unexpected error: {e}"),
+        }
+    }
+
+    fn mavlink_msg(frame: &'static [u8]) -> RoutableMessage {
+        sample_msg_with_protocol(frame, MessageType::Mavlink, "mavlink")
+    }
 
     #[test]
-    fn mask_point_on_mavlink_payload_passes_through_unchanged() {
-        // A MAVLink frame is a binary payload that cannot host a CoT
-        // `<point>` element. MAVLink has a registered masker; a frame
-        // `mask_position` cannot place (a non-position frame) is genuinely
-        // point-less and still forwards unchanged. This path is deliberately
-        // unchanged by #1545 (which scopes to non-MAVLink protocols).
-        let frame: &'static [u8] = &[0xFD, 0x09, 0x00, 0x00, 0x00, 0x01, 0x01];
-        let mut msg = sample_msg_with_protocol(frame, MessageType::Mavlink, "mavlink");
-        let before = msg.payload.clone();
-        apply(&mut msg, &[Obligation::MaskPoint]);
-        assert_eq!(msg.payload, before, "mavlink payload must not be mutated");
-        assert_eq!(msg.metadata.message_type, MessageType::Mavlink);
+    fn mask_point_forwards_mavlink_frame_without_position() {
+        // ADR 0040: a message classified as carrying no position has
+        // nothing to mask and forwards unchanged.
+        let frame = mavlink_v1(30, 28); // ATTITUDE
+        let mut msg = mavlink_msg(frame);
+        assert!(!withheld(&mut msg, &[Obligation::MaskPoint]));
+        assert_eq!(
+            &msg.payload[..],
+            frame,
+            "mavlink payload must not be mutated"
+        );
+    }
+
+    #[test]
+    fn mask_point_withholds_mavlink_frames_it_cannot_mask() {
+        // ADR 0040: GPS_RAW_INT carries a position `mask_position` does
+        // not rewrite, VFR_HUD altitude and ground speed, and a truncated
+        // frame cannot be classified. None of them is delivered, and no
+        // placeholder is sent in their place.
+        let truncated: &'static [u8] = &[0xFD, 0x09, 0x00, 0x00, 0x00, 0x01, 0x01];
+        for frame in [mavlink_v1(24, 30), mavlink_v1(74, 20), truncated] {
+            let mut msg = mavlink_msg(frame);
+            assert!(withheld(&mut msg, &[Obligation::MaskPoint]), "{frame:?}");
+        }
+    }
+
+    #[test]
+    fn mask_point_zeroes_global_position_int_including_velocity() {
+        let mut gpi = vec![0xFE, 28, 0, 7, 1, 33];
+        gpi.extend([0x11; 28]);
+        gpi.extend([0, 0]);
+        let gpi: &'static [u8] = Box::leak(gpi.into_boxed_slice());
+        let mut msg = mavlink_msg(gpi);
+        assert!(!withheld(&mut msg, &[Obligation::MaskPoint]));
+        assert_eq!(v1_msg_id(&msg.payload), 33, "masked in place");
+        assert_eq!(&msg.payload[6..10], &[0x11; 4], "time_boot_ms kept");
+        assert!(
+            msg.payload[10..34].iter().all(|&b| b == 0),
+            "position, altitude, velocity and heading zeroed"
+        );
+    }
+
+    #[test]
+    fn degrade_position_masks_or_withholds_mavlink_positions() {
+        // MAVLink has no precision-reducing actuator, so DegradePosition
+        // masks GLOBAL_POSITION_INT fully and withholds other positions.
+        let degrade = [Obligation::DegradePosition {
+            precision_meters: 1000,
+        }];
+        let mut gpi = vec![0xFE, 28, 0, 7, 1, 33];
+        gpi.extend([0x11; 28]);
+        gpi.extend([0, 0]);
+        let gpi: &'static [u8] = Box::leak(gpi.into_boxed_slice());
+        let mut msg = mavlink_msg(gpi);
+        assert!(!withheld(&mut msg, &degrade));
+        assert!(msg.payload[10..34].iter().all(|&b| b == 0));
+
+        let mut msg = mavlink_msg(mavlink_v1(24, 30)); // GPS_RAW_INT
+        assert!(withheld(&mut msg, &degrade));
+
+        let attitude = mavlink_v1(30, 28);
+        let mut msg = mavlink_msg(attitude);
+        assert!(!withheld(&mut msg, &degrade));
+        assert_eq!(&msg.payload[..], attitude, "no position: forwarded");
+    }
+
+    #[test]
+    fn strip_pii_withholds_mavlink_identity_and_free_text() {
+        let mut msg = mavlink_msg(mavlink_v1(253, 51)); // STATUSTEXT
+        assert!(withheld(&mut msg, &[Obligation::StripPii]));
+
+        let attitude = mavlink_v1(30, 28);
+        let mut msg = mavlink_msg(attitude);
+        assert!(!withheld(&mut msg, &[Obligation::StripPii]));
+        assert_eq!(&msg.payload[..], attitude, "telemetry forwarded");
+    }
+
+    #[test]
+    fn mask_command_withholds_commands_and_vehicle_inputs() {
+        // ADR 0040: SET_MODE and PARAM_SET used to forward because only
+        // COMMAND_LONG / COMMAND_INT / MANUAL_CONTROL were recognised, and
+        // DISTANCE_SENSOR / BATTERY_STATUS are input a vehicle acts on.
+        for id in [11, 23, 132, 147] {
+            let mut msg = mavlink_msg(mavlink_v1(id, 6));
+            assert!(
+                withheld(&mut msg, &[Obligation::MaskCommand]),
+                "MSG_ID {id}"
+            );
+        }
+        let attitude = mavlink_v1(30, 28);
+        let mut msg = mavlink_msg(attitude);
+        assert!(!withheld(&mut msg, &[Obligation::MaskCommand]));
+        assert_eq!(&msg.payload[..], attitude, "telemetry forwarded");
+    }
+
+    #[test]
+    fn non_mavlink_payloads_are_never_withheld() {
+        // The MAVLink rules key on source_protocol, not on bytes that
+        // happen to look like a MAVLink frame.
+        let frame = mavlink_v1(24, 30);
+        let mut msg = sample_msg_with_protocol(frame, MessageType::Other("x".into()), "dis");
+        for ob in [Obligation::StripPii, Obligation::MaskCommand] {
+            assert!(!withheld(&mut msg, &[ob]));
+        }
     }
 
     #[test]

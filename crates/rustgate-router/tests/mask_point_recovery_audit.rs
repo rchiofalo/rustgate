@@ -22,9 +22,9 @@
 //! This test pins both halves of that contract: the on-the-wire audit
 //! shape (field names + the `dropped` token a SIEM correlates on) AND
 //! the post-condition that the payload is actually erased, not just
-//! audited. MAVLink is exercised separately — it has a masker, and a
-//! frame it cannot place (a short non-position frame) is genuinely
-//! point-less and still forwards as `forwarded_binary`.
+//! audited. MAVLink is exercised separately (ADR 0040): a frame
+//! classified as position-free forwards silently, and one that may carry
+//! a position is withheld and audited `mavlink_withheld` / `dropped`.
 //!
 //! Lives in its own integration-test binary so the thread-local audit
 //! subscriber installed here cannot race subscribers installed by other
@@ -45,7 +45,7 @@ use bytes::Bytes;
 use rustgate_authz::Obligation;
 use rustgate_core::identity::Identity;
 use rustgate_core::message::{Destination, MessageType, Metadata, RoutableMessage};
-use rustgate_router::obligations::{UnknownObligationPolicy, apply_obligations};
+use rustgate_router::obligations::{ObligationError, UnknownObligationPolicy, apply_obligations};
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt::MakeWriter;
@@ -151,31 +151,69 @@ fn assert_dropped_and_erased(log: &str, msg: &RoutableMessage, source_protocol: 
 }
 
 #[test]
-fn mask_point_forwards_pointless_mavlink_frame() {
-    // MAVLink has a registered masker; a short frame `mask_position`
-    // cannot place is genuinely point-less and still forwards unmasked,
-    // audited `forwarded_binary` so an analyst can distinguish it from
-    // the fail-closed drop below. This path is deliberately unchanged by
-    // #1545 (which scopes to non-MAVLink protocols).
-    let mavlink_frame: &[u8] = &[0xFD, 0x09, 0x00, 0x00, 0x00, 0x01, 0x01];
-    // Leak to 'static so the helper signature stays simple — every
-    // call-site here uses small fixed byte sequences.
-    let leaked: &'static [u8] = Box::leak(mavlink_frame.to_vec().into_boxed_slice());
+fn mask_point_forwards_mavlink_frame_without_position_silently() {
+    // ADR 0040: a MAVLink message classified as carrying no position
+    // (here ATTITUDE) has nothing to mask. It forwards unchanged and,
+    // since nothing failed, writes no audit event.
+    let mut frame = vec![0xFE, 28, 0, 7, 1, 30];
+    frame.extend([0x22; 28]);
+    frame.extend([0, 0]);
+    let leaked: &'static [u8] = Box::leak(frame.into_boxed_slice());
     let (log, msg) = run_and_capture(leaked, "mavlink");
 
     assert!(
-        log.contains(r#""recovery":"forwarded_binary""#),
-        "expected recovery=forwarded_binary in audit, got: {log}"
+        !log.contains("authz.obligation_failed"),
+        "no audit expected for a position-free frame, got: {log}"
+    );
+    assert_eq!(msg.payload.as_ref(), leaked);
+}
+
+#[test]
+fn mask_point_withholds_mavlink_frame_it_cannot_mask() {
+    // ADR 0040: GPS_RAW_INT carries a position `mask_position` does not
+    // rewrite. Before, it forwarded unmasked (`forwarded_binary`); now
+    // the recipient's copy is withheld and audited as dropped.
+    let mut frame = vec![0xFE, 30, 0, 7, 1, 24];
+    frame.extend([0x33; 30]);
+    frame.extend([0, 0]);
+    let leaked: &'static [u8] = Box::leak(frame.into_boxed_slice());
+
+    let buf = SharedBuf::default();
+    let layer = tracing_subscriber::fmt::layer()
+        .json()
+        .with_writer(buf.clone())
+        .with_filter(Targets::new().with_target("audit", tracing::Level::INFO));
+    let subscriber = tracing_subscriber::registry().with(layer);
+    let guard = tracing::subscriber::set_default(subscriber);
+    let mut msg = build_message(leaked, "mavlink");
+    let result = apply_obligations(
+        &mut msg,
+        &[Obligation::MaskPoint],
+        UnknownObligationPolicy::FailClosed,
+    );
+    drop(guard);
+    let log = buf.snapshot();
+
+    assert!(
+        matches!(
+            result,
+            Err(ObligationError::Withheld {
+                obligation: "MaskPoint"
+            })
+        ),
+        "expected the frame to be withheld, got {result:?}"
+    );
+    assert!(
+        log.contains(r#""recovery":"dropped""#),
+        "expected recovery=dropped in audit, got: {log}"
+    );
+    assert!(
+        log.contains(r#""reason":"mavlink_withheld""#),
+        "expected reason=mavlink_withheld in audit, got: {log}"
     );
     assert!(
         log.contains(r#""source_protocol":"mavlink""#),
         "expected source_protocol=mavlink in audit, got: {log}"
-    );
-    // Point-less MAVLink frame is forwarded, not erased.
-    assert_eq!(
-        msg.payload.as_ref(),
-        leaked,
-        "point-less MAVLink frame must forward unmodified"
     );
 }
 

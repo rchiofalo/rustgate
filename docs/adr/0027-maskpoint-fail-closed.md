@@ -1,6 +1,7 @@
 # ADR 0027: MaskPoint fails closed for unmaskable position protocols
 
-- **Status:** Proposed
+- **Status:** Proposed. Its MAVLink exception is superseded by
+  [ADR 0040](0040-mavlink-obligations-fail-closed.md).
 - **Date:** 2026-06-30
 - **Deciders:** rchiofalo
 - **Related:** #1545 (SEC-18, the leak this corrects), #742 (the prior

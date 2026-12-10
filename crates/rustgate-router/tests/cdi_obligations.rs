@@ -129,10 +129,11 @@ fn strip_pii_removes_callsign_from_cot_detail() {
 
 #[test]
 fn strip_pii_passes_non_cot_payload_through_unchanged() {
-    // First byte 0xFD = MAVLink v2 magic — not XML, so the helper must
-    // forward verbatim and the dispatcher must NOT erase the body.
-    let frame: &'static [u8] = &[0xFD, 0x09, 0x00, 0x00, 0x00, 0x01, 0x01];
-    let mut msg = build_msg(frame, "mavlink");
+    // A binary, non-XML payload from a protocol with no PII stripper is
+    // forwarded verbatim (CDI obligations are best-effort CoT controls).
+    // MAVLink has its own fail-closed handling (ADR 0040), so use DIS.
+    let frame: &'static [u8] = &[0x07, 0x09, 0x00, 0x00, 0x00, 0x01, 0x01];
+    let mut msg = build_msg(frame, "dis");
     let before = msg.payload.clone();
     apply(&mut msg, &[Obligation::StripPii]);
     assert_eq!(
@@ -331,9 +332,10 @@ fn obligation_audit_event_carries_obligation_type() {
     // on the contract. Use a binary payload to drive the non-XML
     // recovery path — that's the audit emission the dispatcher fires
     // unconditionally.
-    let frame: &'static [u8] = &[0xFD, 0x09, 0x00, 0x00, 0x01];
+    // DIS, not MAVLink: MAVLink frames take the ADR 0040 path instead.
+    let frame: &'static [u8] = &[0x07, 0x09, 0x00, 0x00, 0x01];
     let log = capture_audit(|| {
-        let mut msg = build_msg(frame, "mavlink");
+        let mut msg = build_msg(frame, "dis");
         apply(&mut msg, &[Obligation::StripPii]);
     });
     assert!(

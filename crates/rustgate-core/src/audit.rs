@@ -1097,6 +1097,13 @@ pub const OBLIGATION_REASON_CDI_NON_XML: &str = "cdi_non_xml";
 /// pre-redaction bytes via pass-through recovery.
 pub const OBLIGATION_REASON_CDI_XML_ERROR: &str = "cdi_xml_error";
 
+/// Stable `reason` token emitted by [`authz_obligation_failed`] when a
+/// position or identity obligation (`MaskPoint`, `DegradePosition`,
+/// `StripPii`) withholds a MAVLink frame it cannot clean: the message may
+/// carry a position or an identity, or is unclassified (ADR 0040). The
+/// `recovery` is `dropped`: the recipient does not receive the frame.
+pub const OBLIGATION_REASON_MAVLINK_WITHHELD: &str = "mavlink_withheld";
+
 /// Map a [`rustgate_cot::mask::MaskError::kind`] discriminant to the
 /// corresponding `reason` token used by [`authz_obligation_failed`].
 ///
