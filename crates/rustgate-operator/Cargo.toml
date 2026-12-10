@@ -29,7 +29,7 @@ workspace = true
 default = []
 # Live cluster controller. Pulls in `kube`, `k8s-openapi`, `tokio` (with
 # the multi-thread runtime), `axum` (for the healthz/metrics surface),
-# `prometheus`, `time`, and `json-patch`. Enables the `run` subcommand
+# `prometheus` and `time`. Enables the `run` subcommand
 # which:
 #   * watches `RustgateCluster` resources cluster-wide (or in a single
 #     namespace, configurable);
