@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Roberto Chiofalo
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Cross-domain content inspection guard — closes #857.
+//! Cross-domain content inspection guard.
 //!
 //! Bundles the four boundary-crossing controls that travel together in
 //! every CDS deployment but were absent from the obligation-engine

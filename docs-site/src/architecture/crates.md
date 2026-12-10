@@ -210,9 +210,9 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 |---|---|
 | [`rustgate-admin`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-admin/README.md) | HTTP management server: Prometheus exposition, health/readiness probes, federation/mgmt/ACL APIs |
 | [`rustgate-client`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-client/README.md) | Reference client library for connecting to a rustgate server |
-| [`rustgate-operator`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-operator/README.md) | Kubernetes operator for the RustgateCluster CRD — closes #874 |
-| [`rustgate-server`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-server/README.md) | Rustgate server binary |
-| [`rustgate-test-utils`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-test-utils/README.md) | Test utilities for rustgate - certificate generation |
+| [`rustgate-operator`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-operator/README.md) | Kubernetes operator for the RustgateCluster custom resource |
+| [`rustgate-server`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-server/README.md) | The rustgate server binary: CLI, configuration and the wiring of every subsystem |
+| [`rustgate-test-utils`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-test-utils/README.md) | Test utilities for rustgate: test CAs and certificates, TLS client configs, ML-DSA helpers, and an ephemeral NATS server (`nats` feature) |
 
 ## Higher-order pipeline
 
@@ -220,8 +220,8 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 |---|---|
 | [`rustgate-correlation`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-correlation/README.md) | Multi-sensor track correlation engine — fuses CoT / Link 16 / MAVLink / DIS / SAPIENT reports of the same physical object into a single FusedEntity |
 | [`rustgate-guard`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-guard/README.md) | Cross-domain content inspection guard: rate limit, mandatory marking, dedicated audit chain |
-| [`rustgate-inference`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-inference/README.md) | Edge ML inference pipeline for rustgate — pluggable model backends (ONNX), hot-reloadable pipeline, back-annotation of routed entities. Closes #858. |
-| [`rustgate-missions`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-missions/README.md) | TAK Data Packages — content-addressed package store with HMAC-SHA256 integrity tags |
+| [`rustgate-inference`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-inference/README.md) | Edge ML inference pipeline: pluggable model-backend trait (mock backend behind `inference-mock` today; ONNX planned), hot-reloadable model set, back-annotation of routed entities |
+| [`rustgate-missions`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-missions/README.md) | Data package store: content-addressed packages with HMAC-SHA256 integrity tags |
 
 ## Partner and platform integrations
 
@@ -229,19 +229,19 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 |---|---|
 | [`rustgate-dds`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-dds/README.md) | DDS Pub/Sub bridge (NGVA / VICTORY) — bridge trait + mock + wiring scaffold for the in-vehicle DDS data bus |
 | [`rustgate-foundry`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-foundry/README.md) | Bidirectional REST/WebSocket bridge between rustgate entities and Palantir Foundry / Gotham ontology objects |
-| [`rustgate-lattice`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-lattice/README.md) | Anduril Lattice bidirectional adapter — bridge trait, mock backend, and router wiring (real Lattice gRPC SDK behind partner-NDA, deferred to follow-up) |
-| [`rustgate-ogc-sensorthings`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-ogc-sensorthings/README.md) | OGC SensorThings API v1.0 client — HTTP polling integration for IoT sensor data (REST + JSON; MQTT push deferred) |
+| [`rustgate-lattice`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-lattice/README.md) | Anduril Lattice bidirectional adapter: bridge trait, mock backend and router wiring (no live Lattice backend yet) |
+| [`rustgate-ogc-sensorthings`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-ogc-sensorthings/README.md) | OGC SensorThings API v1.0 client: polls a SensorThings server over HTTP for IoT sensor data, with optional MQTT push |
 
 ## Client-facing transports
 
 | Crate | Purpose |
 |---|---|
-| [`rustgate-enrollment`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-enrollment/README.md) | Certificate enrollment endpoint for TAK client self-provisioning |
-| [`rustgate-federation`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md) | TAK Server Federation protocol for rustgate |
+| [`rustgate-enrollment`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-enrollment/README.md) | Certificate enrollment server: signs PKCS#10 CSRs and issues PKCS#12 bundles; optionally serves EST (RFC 7030, `est` feature), data packages and revocation |
+| [`rustgate-federation`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md) | Server-to-server federation over mTLS (v1 length-prefixed XML; v2 gRPC, HA and peer discovery as optional features), with JWT auth and a replay buffer |
 | [`rustgate-http`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-http/README.md) | HTTP/webhook egress bridge for rustgate message routing |
 | [`rustgate-mqtt`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-mqtt/README.md) | MQTT 5.0/3.1.1 transport adapter with mTLS for rustgate |
-| [`rustgate-nats`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md) | NATS adapter for stateless TAK termination and cross-instance message delivery |
-| [`rustgate-proto`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-proto/README.md) | TAK protocol buffer translation layer |
+| [`rustgate-nats`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md) | NATS/JetStream bridge: publishes routed messages to NATS subjects and consumes them for delivery to connected clients, for stateless horizontal scaling |
+| [`rustgate-proto`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-proto/README.md) | CoT XML and protobuf translation, and the 0xBF+varint stream framing codec |
 | [`rustgate-websocket`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-websocket/README.md) | WebSocket (wss://) listener with mTLS for rustgate |
 
 ## Tactical protocol codecs
@@ -252,7 +252,7 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 | [`rustgate-dis`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-dis/README.md) | DIS (IEEE 1278.1 Distributed Interactive Simulation) binary codec for rustgate |
 | [`rustgate-link16`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-link16/README.md) | Link 16 / JREAP-C (STANAG 5518) tactical-data-link codec for rustgate |
 | [`rustgate-mavlink`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-mavlink/README.md) | MAVLink v1/v2 frame codec and transport primitives for rustgate |
-| [`rustgate-meshtastic`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-meshtastic/README.md) | Meshtastic / LoRa TAKPacket compact-protobuf codec for tactical mesh radios |
+| [`rustgate-meshtastic`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-meshtastic/README.md) | Meshtastic / LoRa compact-protobuf codec for position and chat messages on mesh radios |
 | [`rustgate-nffi`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nffi/README.md) | NFFI (NATO Friendly Force Information, STANAG 5527) Blue Force Tracking XML codec for rustgate |
 | [`rustgate-sapient`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-sapient/README.md) | SAPIENT (BSI Flex 335, NATO/UK MOD) autonomous-sensor-network protobuf codec for rustgate |
 | [`rustgate-stanag4586`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-stanag4586/README.md) | STANAG 4586 LOI 2-3 telemetry codec for NATO UAS interoperability |

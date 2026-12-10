@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-operator"
-description = "Kubernetes operator for the RustgateCluster CRD — closes #874"
+description = "Kubernetes operator for the RustgateCluster custom resource"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

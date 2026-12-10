@@ -296,7 +296,7 @@ manifest, run `cargo xtask sync`, and commit. CI runs
 | [`rustgate-websocket`](crates/rustgate-websocket/README.md) | WebSocket (wss://) listener with mTLS client authentication |
 | [`rustgate-mqtt`](crates/rustgate-mqtt/README.md) | MQTT 5.0/3.1.1 transport adapter with mTLS and dynamic subscriptions |
 | [`rustgate-mavlink`](crates/rustgate-mavlink/README.md) | MAVLink v1/v2 wire-frame codec (listeners and signing land in follow-up PRs) |
-| [`rustgate-meshtastic`](crates/rustgate-meshtastic/README.md) | Meshtastic / LoRa TAKPacket compact-protobuf codec (237-byte cap; transport binding in follow-up PRs) |
+| [`rustgate-meshtastic`](crates/rustgate-meshtastic/README.md) | Meshtastic / LoRa compact-protobuf codec for position and chat messages (237-byte cap; codec only, no radio transport binding yet) |
 | [`rustgate-vmf`](crates/rustgate-vmf/README.md) | VMF (Variable Message Format, MIL-STD-6017) bit-level codec — K05.1 Position Reports today, other K-series via `VmfMessage::Unknown` placeholder |
 | [`rustgate-sapient`](crates/rustgate-sapient/README.md) | SAPIENT (BSI Flex 335, NATO/UK MOD) protobuf codec for autonomous-sensor / counter-UAS networks — `DetectionReport` arm fully decoded, other content arms ride through `SapientPayload::Other` (refs #869; transport binding in follow-up) |
 | [`rustgate-nffi`](crates/rustgate-nffi/README.md) | NFFI (NATO Friendly Force Information, STANAG 5527) Blue Force Tracking XML codec — `<positionalData>` / `<identificationData>` decoded, 15-char APP-6A SIDC parsed, unknown siblings carried opaque (refs #869; transport binding in follow-up) |
