@@ -75,10 +75,10 @@ use rustgate_missions::{
     MissionsError, PackageStore, extract_boundary, extract_multipart_field,
     extract_multipart_filename,
 };
-use serde::Serialize;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+use crate::http_response::{internal_error_response, json_error};
 use crate::video::VideoStreamCatalog;
 
 /// URL prefix the Marti shim listens on. Capital M is load-bearing —
@@ -171,28 +171,12 @@ pub type MartiCompatHandler = Arc<
         + Sync,
 >;
 
-#[derive(Serialize)]
-struct ErrorResponse<'a> {
-    error: &'a str,
-}
-
-fn internal_error_response() -> Response<Full<Bytes>> {
-    let mut resp = Response::new(Full::new(Bytes::from("internal server error")));
-    *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
-    resp
-}
-
 fn json_response(status: StatusCode, body: Bytes) -> Response<Full<Bytes>> {
     Response::builder()
         .status(status)
         .header(CONTENT_TYPE, "application/json")
         .body(Full::new(body))
         .unwrap_or_else(|_| internal_error_response())
-}
-
-fn json_error(status: StatusCode, message: &str) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&ErrorResponse { error: message }).unwrap_or_default();
-    json_response(status, Bytes::from(body))
 }
 
 fn unavailable(message: &str) -> Response<Full<Bytes>> {
