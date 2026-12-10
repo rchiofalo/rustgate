@@ -35,7 +35,7 @@ time = { workspace = true }
 prometheus = { workspace = true, optional = true }
 
 [dev-dependencies]
-# The integration tests build CoT payloads to run through the guard.
+# The integration tests call `rustgate_cot::cdi::strip_pii`.
 rustgate-cot = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "time", "test-util"] }
 tempfile = { workspace = true }
