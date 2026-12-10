@@ -59,6 +59,12 @@ rustgate_core::on_callback!(
 //
 // Layout: bits 0-1 state, bits 2-32 probes taken in the current
 // HalfOpen window, bits 33-63 successes in that window.
+//
+// While Open, bits 2-32 instead hold the window's generation (see
+// `next_open_word`) and bits 33-63 are zero. Without it every Open
+// window would be the same word, so a request that checked one window's
+// cooldown could still win its compare-exchange after the circuit had
+// gone HalfOpen and reopened, skipping the new window's cooldown.
 const STATE_BITS: u32 = 2;
 const COUNT_BITS: u32 = 31;
 const STATE_MASK: u64 = (1 << STATE_BITS) - 1;
@@ -79,7 +85,8 @@ const fn unpack_state(word: u64) -> u8 {
     (word & STATE_MASK) as u8
 }
 
-/// Probes taken in the current HalfOpen window.
+/// Probes taken in the current HalfOpen window (the generation while
+/// Open).
 const fn unpack_probes(word: u64) -> u32 {
     ((word >> PROBES_SHIFT) & COUNT_MASK) as u32
 }
@@ -96,11 +103,15 @@ const fn unpack_successes(word: u64) -> u32 {
 /// and every transition resets the counters in the same compare-exchange
 /// that publishes the new state. The `opened_at` timestamp is written
 /// before the state becomes Open, so any thread that observes Open also
-/// observes that window's timestamp.
+/// observes that window's timestamp, and each Open window carries its
+/// own generation, so a cooldown check made against one window cannot
+/// move a later window to HalfOpen.
 pub struct CircuitBreaker {
-    /// State plus HalfOpen probe and success counters; see `pack`.
-    /// Counters are zero outside HalfOpen.
+    /// State plus HalfOpen probe and success counters, or the Open
+    /// window's generation; see `pack`. All zero while Closed.
     cell: AtomicU64,
+    /// Source of Open window generations; see `next_open_word`.
+    open_generation: AtomicU32,
     consecutive_failures: AtomicU32,
     threshold: u32,
     cooldown: Duration,
@@ -129,6 +140,13 @@ pub struct CircuitBreaker {
 impl fmt::Debug for CircuitBreaker {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let cell = self.cell.load(Ordering::Relaxed);
+        // The counter bits hold the window generation while Open, so
+        // report counters only for a HalfOpen window.
+        let (probes, successes) = if unpack_state(cell) == STATE_HALF_OPEN {
+            (unpack_probes(cell), unpack_successes(cell))
+        } else {
+            (0, 0)
+        };
         f.debug_struct("CircuitBreaker")
             .field("state", &unpack_state(cell))
             .field(
@@ -137,9 +155,9 @@ impl fmt::Debug for CircuitBreaker {
             )
             .field("threshold", &self.threshold)
             .field("cooldown", &self.cooldown)
-            .field("half_open_probes", &unpack_probes(cell))
+            .field("half_open_probes", &probes)
             .field("max_half_open_probes", &self.max_half_open_probes)
-            .field("half_open_successes", &unpack_successes(cell))
+            .field("half_open_successes", &successes)
             .field("success_threshold", &self.success_threshold)
             .field("on_state_change", &self.on_state_change.get().is_some())
             .finish_non_exhaustive()
@@ -165,6 +183,7 @@ impl CircuitBreaker {
     ) -> Self {
         Self {
             cell: AtomicU64::new(pack(STATE_CLOSED, 0, 0)),
+            open_generation: AtomicU32::new(0),
             consecutive_failures: AtomicU32::new(0),
             threshold,
             cooldown,
@@ -316,13 +335,12 @@ impl CircuitBreaker {
             // HalfOpen probe failed — immediately re-open. The timestamp
             // goes in first so the new Open window is never seen with the
             // previous window's (long elapsed) timestamp.
+            let open = self.next_open_word();
             self.stamp_opened_at();
-            match self.cell.compare_exchange_weak(
-                cell,
-                pack(STATE_OPEN, 0, 0),
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
+            match self
+                .cell
+                .compare_exchange_weak(cell, open, Ordering::AcqRel, Ordering::Acquire)
+            {
                 Ok(_) => {
                     tracing::warn!("circuit breaker tripped to open");
                     self.notify_state_change(STATE_HALF_OPEN, STATE_OPEN);
@@ -366,12 +384,29 @@ impl CircuitBreaker {
     fn trip(&self) {
         // Timestamp before the state: a thread that observes Open must
         // not read the previous window's timestamp and skip the cooldown.
+        let open = self.next_open_word();
         self.stamp_opened_at();
-        let prev = unpack_state(self.cell.swap(pack(STATE_OPEN, 0, 0), Ordering::AcqRel));
+        let prev = unpack_state(self.cell.swap(open, Ordering::AcqRel));
         if prev != STATE_OPEN {
             tracing::warn!("circuit breaker tripped to open");
             self.notify_state_change(prev, STATE_OPEN);
         }
+    }
+
+    /// The word for a new Open window, tagged with a fresh generation.
+    ///
+    /// `allow_request` checks the cooldown and then compare-exchanges the
+    /// exact Open word it loaded, so the exchange fails if the circuit
+    /// reopened in between. The generation wraps at 2^31; a request would
+    /// have to stall across 2^31 reopenings to be fooled. `Relaxed` is
+    /// enough: only the uniqueness of each value matters, and the word is
+    /// published by the `AcqRel` swap or compare-exchange that follows.
+    fn next_open_word(&self) -> u64 {
+        let generation = self
+            .open_generation
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
+        pack(STATE_OPEN, generation, 0)
     }
 
     /// Record now as the start of the Open window.
@@ -879,12 +914,14 @@ mod tests {
 
     #[test]
     fn transition_request_holds_a_probe_slot_before_observers_run() {
-        // The Open → HalfOpen observer runs after the transition is
-        // published. Requests it makes must find the window already
-        // reset with the transitioning request's slot taken, so only
-        // `max - 1` more are admitted. This is the ordering a racing
-        // request relies on; with the old reset-after-publish code a
-        // request arriving between the two steps had its slot erased.
+        // The Open → HalfOpen observer runs after the transition, and
+        // requests it makes must find the transitioning request's slot
+        // already taken, so only `max - 1` more are admitted. This pins
+        // what the observer sees once the transition is complete; it
+        // does not exercise the race between publishing HalfOpen and
+        // resetting the counters (the old code also passes it). That race
+        // is covered by `observer_fires_once_per_transition_under_contention`
+        // and the integration stress test.
         let cb = Arc::new(breaker_full(1, 0, 3, 2));
         let weak: Arc<OnceLock<std::sync::Weak<CircuitBreaker>>> = Arc::new(OnceLock::new());
         let admitted_in_observer = Arc::new(AtomicU32::new(0));
@@ -927,20 +964,23 @@ mod tests {
     }
 
     #[test]
-    fn late_success_from_previous_window_does_not_count_in_next_window() {
-        // A probe admitted in one HalfOpen window may report success
-        // after another probe reopened the circuit. That success must not
-        // carry into the next window.
+    fn late_result_counts_only_if_the_circuit_is_half_open_when_it_lands() {
+        // A probe's result applies to whatever window is current when it
+        // lands. While the circuit is Open it counts toward no HalfOpen
+        // window. Results carry no window identity, so one that lands
+        // during a later HalfOpen window counts there.
         let cb = breaker_full(1, 0, 3, 2);
         cb.record_failure();
         assert!(cb.allow_request()); // probe A
         assert!(cb.allow_request()); // probe B
+        assert!(cb.allow_request()); // probe C
         assert!(cb.record_failure()); // B fails → Open
-        assert!(!cb.record_success()); // A reports late, while Open
+        assert!(!cb.record_success()); // A lands while Open: not counted
 
-        assert!(cb.allow_request()); // new window
-        assert!(!cb.record_success(), "one success of two needed");
+        assert!(cb.allow_request()); // next window, probe D
+        assert!(!cb.record_success(), "D is the first counted success");
         assert_eq!(cb.state_value(), STATE_HALF_OPEN);
+        // C, admitted in the earlier window, lands now and counts here.
         assert!(cb.record_success());
         assert!(cb.is_closed());
     }
@@ -996,5 +1036,107 @@ mod tests {
             .filter(|t| **t == (STATE_OPEN, STATE_HALF_OPEN))
             .count();
         assert_eq!(to_half_open, 50, "{got:?}");
+    }
+
+    #[test]
+    fn open_is_never_visible_before_its_timestamp() {
+        // Every path into Open must write `opened_at` before publishing
+        // Open; otherwise a request that sees Open can read the previous
+        // window's (elapsed) timestamp and skip the cooldown. Holding the
+        // timestamp lock blocks the tripping thread at the stamp, so Open
+        // must not appear until the lock is released.
+        for from_half_open in [false, true] {
+            let cb = Arc::new(breaker_full(1, 0, 3, 2));
+            if from_half_open {
+                cb.record_failure();
+                assert!(cb.allow_request());
+                assert_eq!(cb.state_value(), STATE_HALF_OPEN);
+            }
+            let guard = cb.opened_at.lock().unwrap();
+            let tripper = {
+                let cb = Arc::clone(&cb);
+                std::thread::spawn(move || cb.record_failure())
+            };
+            let deadline = std::time::Instant::now() + Duration::from_millis(50);
+            while std::time::Instant::now() < deadline {
+                assert_ne!(
+                    cb.state_value(),
+                    STATE_OPEN,
+                    "Open published before its timestamp (from_half_open = {from_half_open})"
+                );
+                std::thread::yield_now();
+            }
+            drop(guard);
+            assert!(tripper.join().unwrap());
+            assert_eq!(cb.state_value(), STATE_OPEN);
+        }
+    }
+
+    #[test]
+    fn stale_cooldown_check_cannot_skip_a_reopened_windows_cooldown() {
+        // Each round opens the circuit with its cooldown already elapsed
+        // (backdated), so exactly one Open → HalfOpen transition is owed.
+        // Every admitted racer fails, which reopens the circuit with a
+        // fresh timestamp and a cooldown far longer than the round. A
+        // racer that checked the elapsed cooldown before the reopen must
+        // not then move the new window to HalfOpen, so a second
+        // transition in the same round is a skipped cooldown.
+        const RACERS: usize = 16;
+        const ROUNDS: usize = 2000;
+        let cooldown = Duration::from_secs(5);
+
+        let to_half_open = Arc::new(AtomicU32::new(0));
+        let observer: OnStateChange = {
+            let count = Arc::clone(&to_half_open);
+            Arc::new(move |old, new| {
+                if (old, new) == (STATE_OPEN, STATE_HALF_OPEN) {
+                    count.fetch_add(1, Ordering::SeqCst);
+                }
+            })
+        };
+        let cb =
+            Arc::new(CircuitBreaker::new(1, cooldown, COUNT_MAX, 2).with_on_state_change(observer));
+        let start = Arc::new(std::sync::Barrier::new(RACERS + 1));
+        let done = Arc::new(std::sync::Barrier::new(RACERS + 1));
+        let racers: Vec<_> = (0..RACERS)
+            .map(|_| {
+                let cb = Arc::clone(&cb);
+                let start = Arc::clone(&start);
+                let done = Arc::clone(&done);
+                std::thread::spawn(move || {
+                    for _ in 0..ROUNDS {
+                        start.wait();
+                        if cb.allow_request() {
+                            cb.record_failure();
+                        }
+                        done.wait();
+                    }
+                })
+            })
+            .collect();
+
+        let mut skipped = 0usize;
+        for _ in 0..ROUNDS {
+            cb.record_failure();
+            assert_eq!(cb.state_value(), STATE_OPEN);
+            *cb.opened_at.lock().unwrap() = Some(
+                Instant::now()
+                    .checked_sub(cooldown * 2)
+                    .expect("monotonic clock has run longer than the backdate"),
+            );
+            to_half_open.store(0, Ordering::SeqCst);
+            start.wait();
+            done.wait();
+            if to_half_open.load(Ordering::SeqCst) > 1 {
+                skipped += 1;
+            }
+        }
+        for racer in racers {
+            racer.join().unwrap();
+        }
+        assert_eq!(
+            skipped, 0,
+            "{skipped} of {ROUNDS} rounds skipped a cooldown"
+        );
     }
 }
