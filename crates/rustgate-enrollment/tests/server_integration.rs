@@ -433,6 +433,32 @@ async fn package_search_rejects_malformed_keyword() {
     assert_eq!(body.as_ref(), b"malformed keyword parameter");
 }
 
+/// A `syncSecago` at the top of the `u64` range means "everything": the
+/// window arithmetic must not overflow (a panic in debug builds, a wrapped
+/// and therefore empty window in release builds).
+#[tokio::test]
+async fn device_profile_accepts_a_huge_sync_window() {
+    let env = TestEnv::new();
+    let (_dir, store) = package_store().await;
+    let _server = env.spawn_server_with_packages(store);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let resp = upload_with_query(&env, "", b"PK\x03\x04windowed package").await;
+    assert_eq!(resp.status(), 200, "seed upload");
+
+    let (status, body) = get_body(
+        &env,
+        "/Marti/api/device/profile/connection?syncSecago=18446744073709551615",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let text = String::from_utf8_lossy(&body);
+    assert!(
+        text.contains("\"hash\""),
+        "the seeded package must be inside an unbounded window: {text}"
+    );
+}
+
 /// A malformed `hash` is reported as malformed, not as missing.
 #[tokio::test]
 async fn package_download_rejects_malformed_hash() {

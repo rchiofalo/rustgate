@@ -988,7 +988,7 @@ Upload a data package. Supports multipart form data (field name `assetfile`) or 
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `sig` | string | Base64 detached package signature (optional). Used only when the `X-Package-Signature` header is absent; the header wins. A malformed percent-escape is a `400` and nothing is stored, rather than an upload treated as unsigned. |
+| `sig` | string | Base64 detached package signature (optional). Used only when the `X-Package-Signature` header is absent; the header wins. Percent-encode it: a literal `+` in a query value decodes to a space, so send `+` as `%2B` (or use the header). A malformed percent-escape is a `400` and nothing is stored, rather than an upload treated as unsigned. |
 
 **Request body:** Multipart form data with `assetfile` field, or raw binary body
 

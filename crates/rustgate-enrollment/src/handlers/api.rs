@@ -110,7 +110,9 @@ pub(crate) async fn handle_device_profile(
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|d| d.as_secs())
                         .unwrap_or(0);
-                    m.upload_time + sync_sec >= now
+                    // `syncSecago` is client-supplied: a huge value must
+                    // mean "everything", not overflow.
+                    m.upload_time.saturating_add(sync_sec) >= now
                 })
                 .map(|m| {
                     serde_json::json!({

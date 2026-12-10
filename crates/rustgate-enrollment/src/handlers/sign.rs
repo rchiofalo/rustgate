@@ -113,7 +113,18 @@ pub(crate) async fn handle_sign_client_v1(
     let client_uid = match client_uid_param(req.uri().query()) {
         Ok(uid) => uid,
         Err(e) => {
-            tracing::debug!(error = %e, "rejecting malformed clientUID query parameter");
+            // An authenticated client is being refused a certificate, so
+            // this must leave a trace at the default log level.
+            tracing::warn!(
+                username = %rustgate_core::sanitize::sanitize_for_log(username),
+                error = %e,
+                "rejecting signing request: malformed clientUID query parameter"
+            );
+            rustgate_core::audit::enrollment_sign_failed(
+                username,
+                "",
+                "malformed clientUID query parameter",
+            );
             return malformed_param_response("clientUID");
         }
     };
@@ -253,7 +264,18 @@ pub(crate) async fn handle_sign_client_v2(
     let client_uid = match client_uid_param(req.uri().query()) {
         Ok(uid) => uid,
         Err(e) => {
-            tracing::debug!(error = %e, "rejecting malformed clientUID query parameter");
+            // An authenticated client is being refused a certificate, so
+            // this must leave a trace at the default log level.
+            tracing::warn!(
+                username = %rustgate_core::sanitize::sanitize_for_log(username),
+                error = %e,
+                "rejecting signing request: malformed clientUID query parameter"
+            );
+            rustgate_core::audit::enrollment_sign_failed(
+                username,
+                "",
+                "malformed clientUID query parameter",
+            );
             return malformed_param_response("clientUID");
         }
     };
@@ -494,8 +516,9 @@ mod tests {
         );
     }
 
-    /// A malformed value under either spelling is an error, so the
-    /// handler answers 400 instead of auditing an empty or mis-decoded UID.
+    /// A malformed value for the spelling that is read (the canonical one
+    /// if present, else the legacy one) is an error, so the handler answers
+    /// 400 instead of auditing an empty or mis-decoded UID.
     #[test]
     fn client_uid_param_rejects_malformed_value() {
         for query in ["clientUID=%GG", "clientUid=abc%", "clientUID=%FF"] {
