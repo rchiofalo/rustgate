@@ -42,6 +42,8 @@ pub struct Crate {
     /// Workspace crates it depends on (normal and build dependencies),
     /// mapped to whether every declaration of that dependency is optional.
     pub deps: BTreeMap<String, bool>,
+    /// The `description` from its `Cargo.toml`.
+    pub description: String,
 }
 
 /// The workspace: groups in drawing order, and crates by name.
@@ -85,6 +87,8 @@ struct Package {
     targets: Vec<Target>,
     #[serde(default)]
     repository: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
     #[serde(default)]
     metadata: Option<PackageMetadata>,
 }
@@ -233,6 +237,7 @@ impl Workspace {
                     dir: dir.to_path_buf(),
                     targets,
                     deps,
+                    description: pkg.description.clone().unwrap_or_default(),
                 },
             );
         }

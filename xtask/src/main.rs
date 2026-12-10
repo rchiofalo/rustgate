@@ -62,6 +62,25 @@ fn run() -> Result<ExitCode> {
         })?;
     update(&ws, &root_readme, &text, new, &mut changes);
 
+    // The docs site's crate page carries the same graph and the crate list.
+    let site_page = ws.root.join("docs-site/src/architecture/crates.md");
+    if site_page.exists() {
+        let text = read(&site_page)?;
+        let block = render::site_crates_block(&ws);
+        render::validate(&block).map_err(|e| {
+            anyhow::anyhow!("docs-site crates page: generated diagram is malformed: {e}")
+        })?;
+        let new = render::splice(&text, &block)
+            .map_err(|e| anyhow::anyhow!("docs-site crates page: {e}"))?
+            .with_context(|| {
+                format!(
+                    "{} has no generated block",
+                    ws.relative(&site_page).display()
+                )
+            })?;
+        update(&ws, &site_page, &text, new, &mut changes);
+    }
+
     for c in ws.crates.values() {
         let text = read(&c.readme)?;
         let mut targets = Vec::new();

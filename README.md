@@ -279,8 +279,9 @@ graph, a crate's box links to its README.
 All of it is generated: the dependency graphs from `Cargo.toml` (each
 crate's manifest, its group from `[package.metadata.rustgate]`, the group
 titles from the root `[workspace.metadata.rustgate]`), and the module graphs
-and function tables from the source. Nobody edits them by hand: change the
-code or a manifest, run `cargo xtask sync`, and commit. CI runs
+and function tables from the source. The docs site's Workspace Crates page
+carries the same graph. Nobody edits them by hand: change the code or a
+manifest, run `cargo xtask sync`, and commit. CI runs
 `cargo xtask check` and fails when any of it is out of date.
 
 | Crate | Purpose |

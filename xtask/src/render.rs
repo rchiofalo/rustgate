@@ -201,6 +201,46 @@ fn whole_groups<'a>(ws: &'a Workspace, c: &Crate) -> Vec<(&'a str, bool)> {
 
 /// The workspace graph for the root README: every crate in its group's box.
 pub fn workspace_block(ws: &Workspace) -> String {
+    format!("{MD_BEGIN}\n{}{MD_END}", workspace_graph(ws))
+}
+
+/// The docs site's crate page: the workspace graph, then each group's
+/// crates with their `Cargo.toml` description, linked to their READMEs.
+pub fn site_crates_block(ws: &Workspace) -> String {
+    let mut out = format!(
+        "{MD_BEGIN}\nThe workspace has {} crates in {} groups.\n\n{}",
+        ws.crates.len(),
+        ws.groups.len(),
+        workspace_graph(ws)
+    );
+    for group in &ws.groups {
+        let _ = write!(
+            out,
+            "\n## {}\n\n| Crate | Purpose |\n|---|---|\n",
+            group.title
+        );
+        for c in ws.crates.values().filter(|c| c.group == group.id) {
+            let name = match &ws.repository {
+                Some(repo) => format!(
+                    "[`{}`]({repo}/blob/main/{})",
+                    c.name,
+                    ws.relative(&c.readme)
+                        .display()
+                        .to_string()
+                        .replace('\\', "/")
+                ),
+                None => format!("`{}`", c.name),
+            };
+            let _ = writeln!(out, "| {name} | {} |", markdown_text(&c.description));
+        }
+    }
+    out.push_str(MD_END);
+    out
+}
+
+/// The workspace graph and its legend, shared by the root README and the
+/// docs site.
+fn workspace_graph(ws: &Workspace) -> String {
     // Left to right, each group a column stacked top to bottom: the graph
     // stays as wide as the six groups, not as wide as the widest layer.
     let mut g = format!("```mermaid\nflowchart LR\n{}", class_defs(ws));
@@ -243,9 +283,9 @@ pub fn workspace_block(ws: &Workspace) -> String {
     g.push_str(EDGE_STYLE);
     g.push_str("```\n");
     format!(
-        "{MD_BEGIN}\n{g}\n{LEGEND} An arrow to a group's box: the crate depends directly on every \
-crate in that group. An arrow a longer path already implies is left out. Each crate's own README \
-draws its direct dependencies and dependents.{}\n{MD_END}",
+        "{g}\n{LEGEND} An arrow to a group's box: the crate depends directly on every crate in \
+that group. An arrow a longer path already implies is left out. Each crate's own README draws its \
+direct dependencies and dependents.{}\n",
         click_hint(ws)
     )
 }
@@ -814,6 +854,7 @@ pub fn splice(text: &str, block: &str) -> Result<Option<String>, String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -842,6 +883,7 @@ mod tests {
                         dir,
                         targets: Vec::new(),
                         deps: deps.iter().map(|(d, o)| ((*d).to_string(), *o)).collect(),
+                        description: format!("The {name} crate."),
                     },
                 )
             })
@@ -895,6 +937,23 @@ mod tests {
             )
         );
         assert_eq!(validate(&block), Ok(()));
+    }
+
+    #[test]
+    fn the_site_page_lists_every_crate_under_its_group() {
+        let ws = workspace(&[("a", "g1", &[("b", false)]), ("b", "g2", &[])]);
+        let block = site_crates_block(&ws);
+        assert_eq!(validate(&block), Ok(()));
+        assert!(block.contains("The workspace has 2 crates in 2 groups."));
+        let g1 = block.find("## G1").unwrap();
+        let g2 = block.find("## G2").unwrap();
+        let a = block
+            .find(
+                "| [`a`](https://example.test/repo/blob/main/crates/a/README.md) | The a crate. |",
+            )
+            .unwrap();
+        let b = block.find("| [`b`](").unwrap();
+        assert!(g1 < a && a < g2 && g2 < b);
     }
 
     #[test]
