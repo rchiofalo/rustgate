@@ -708,37 +708,25 @@ mod tests {
 
     /// Meta-test: verify the path that exercises `build_report`
     /// (which the run() entry point shares) does not bind to a port.
-    /// We grab an ephemeral port, drop the listener, run check-config,
-    /// then re-bind the same port to assert it's still free. If
-    /// check-config had bound the listener at all, the second bind
-    /// would fail with EADDRINUSE.
+    /// The test holds an ephemeral port for its whole run and points the
+    /// config at it. Had `build_report` tried to bind the listener, that
+    /// bind would fail with EADDRINUSE and the report would not be "ok".
+    /// Releasing the port and probing it again afterwards would race tests
+    /// running in parallel, which can take the port in between, and would
+    /// miss a listener that was bound and dropped inside the call.
     #[test]
     fn check_config_does_not_bind_listeners() {
-        use std::net::{SocketAddr, TcpListener}; // playbook-drift-ok: test-only ephemeral port probe; never accepts a connection.
+        use std::net::{SocketAddr, TcpListener}; // playbook-drift-ok: test-only held port; never accepts a connection.
 
-        // Pick an ephemeral port so nothing else on CI happens to
-        // collide with us.
-        let probe = TcpListener::bind("127.0.0.1:0").expect("bind probe");
-        let addr: SocketAddr = probe.local_addr().expect("local_addr");
-        drop(probe);
+        let held = TcpListener::bind("127.0.0.1:0").expect("bind a port to hold");
+        let addr: SocketAddr = held.local_addr().expect("local_addr");
 
         let (_dir, mut toml) = minimal_tls_setup();
-        // Have the config request a bind on the very port we know is
-        // currently free. If the subcommand is honestly side-effect-
-        // free, this should remain free after build_report returns.
         toml.push_str(&format!("bind = \"{addr}\"\n"));
         let f = write_toml(&toml);
 
         let report = build_report(f.path(), false);
         assert_eq!(report.status, "ok", "errors: {:?}", report.errors);
-
-        // Asserting the port is still bindable proves no listener was
-        // started by `build_report`.
-        let probe_after = TcpListener::bind(addr);
-        assert!(
-            probe_after.is_ok(),
-            "check-config must not bind listeners; probe rebind failed: {:?}",
-            probe_after.err()
-        );
+        drop(held);
     }
 }

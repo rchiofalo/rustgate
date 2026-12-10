@@ -842,6 +842,8 @@ pub type RouterSlot = Arc<OnceLock<Arc<rustgate_router::Router>>>;
 /// - Connection count bounded by `max_http_connections`
 /// - Per-connection timeout of `HTTP_CONNECTION_TIMEOUT`
 /// - Header read timeout of 5 seconds
+///
+/// Binds `bind`, then runs [`serve_on_listener`] on it.
 // justification: the metrics/admin server needs every pluggable surface
 // wired into one long-running task (bind, health, readiness, optional
 // federation API, ACL API, bearer token, hot-reloadable router slot, conn
@@ -866,12 +868,69 @@ pub async fn serve(
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .map_err(|source| crate::error::AdminServerError::Bind { addr: bind, source })?;
+    serve_on_listener(
+        listener,
+        health,
+        readiness,
+        #[cfg(feature = "federation")]
+        fed_api,
+        acl_api,
+        mgmt_api,
+        #[cfg(feature = "management-api")]
+        management_api,
+        #[cfg(feature = "video")]
+        video_api,
+        #[cfg(feature = "correlation")]
+        correlation_api,
+        #[cfg(feature = "missions")]
+        missions_api,
+        metrics_token,
+        router_slot,
+        max_http_connections,
+    )
+    .await
+}
+
+/// Like [`serve`], on a listener the caller has already bound.
+///
+/// Binding port 0 and reading the port from
+/// [`TcpListener::local_addr`](tokio::net::TcpListener::local_addr) leaves
+/// no window in which another process could take the port before the
+/// server owns it, which is what tests running in parallel need. Routes,
+/// authentication and hardening are those described on [`serve`]. Runs
+/// until the task is dropped: accept errors are logged and the loop keeps
+/// serving.
+// justification: same fan-in as `serve`, which delegates here; the two
+// share one parameter list so their routes and hardening cannot drift.
+#[allow(clippy::too_many_arguments)]
+pub async fn serve_on_listener(
+    listener: tokio::net::TcpListener,
+    health: Arc<HealthState>,
+    readiness: Arc<ReadinessState>,
+    #[cfg(feature = "federation")] fed_api: Arc<OnceLock<FedApiHandler>>,
+    acl_api: Arc<OnceLock<AclApiHandler>>,
+    mgmt_api: Arc<OnceLock<MgmtApiHandler>>,
+    #[cfg(feature = "management-api")] management_api: Arc<OnceLock<ManagementApiHandler>>,
+    #[cfg(feature = "video")] video_api: Arc<OnceLock<VideoApiHandler>>,
+    #[cfg(feature = "correlation")] correlation_api: Arc<OnceLock<CorrelationApiHandler>>,
+    #[cfg(feature = "missions")] missions_api: Arc<OnceLock<crate::MissionsApiHandler>>,
+    metrics_token: Option<Arc<Zeroizing<Vec<u8>>>>,
+    router_slot: RouterSlot,
+    max_http_connections: usize,
+) -> Result<(), crate::error::AdminServerError> {
+    // The bound address, for logs only; an `Option` value records the
+    // field only when present, so a failed lookup drops the field rather
+    // than the line.
+    let local_addr = listener.local_addr().ok();
     let conn_limit = Arc::new(tokio::sync::Semaphore::new(max_http_connections));
     // The metrics server is up — the process loop is reachable, so the
     // liveness flag may flip on. Readiness/startup remain controlled by
     // the main server lifecycle.
     health.set_live(true);
-    tracing::info!(addr = %bind, "metrics server started");
+    tracing::info!(
+        addr = local_addr.map(tracing::field::display),
+        "metrics server started"
+    );
 
     loop {
         let (stream, _) = match listener.accept().await {
@@ -885,7 +944,7 @@ pub async fn serve(
                 // does not hot-spin the loop, and keep serving — matching the
                 // continue-on-error behaviour of the data-plane listeners.
                 tracing::warn!(
-                    addr = %bind,
+                    addr = local_addr.map(tracing::field::display),
                     error = %source,
                     "metrics server accept() error; backing off and continuing"
                 );

@@ -508,3 +508,40 @@ async fn run_rejects_empty_key_pem_to_prevent_plaintext() {
         "error must mention TLS requirement, got: {err}"
     );
 }
+
+/// `run_on_listener` applies the same F-40 precondition as `run`: an
+/// empty or whitespace-only certificate or key is refused with the
+/// TLS-required error instead of serving on the listener.
+#[tokio::test]
+async fn run_on_listener_rejects_empty_tls_material() {
+    let env = TestEnv::new();
+    for (cert, key, what) in [
+        ("   \n\t", env.server_key_pem.as_str(), "cert"),
+        (env.server_cert_pem.as_str(), "", "key"),
+    ] {
+        let signer = CsrSigner::from_pem(&env.ca_cert_pem, &env.ca_key_pem, "TestOrg")
+            .expect("build signer");
+        let credentials = Credentials::new(
+            "admin".to_string(),
+            zeroize::Zeroizing::new("secret".to_string()),
+        );
+        let server = EnrollmentServer::new(signer, credentials);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+
+        let err = tokio::time::timeout(
+            Duration::from_secs(5),
+            server.run_on_listener(listener, cert, key),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("run_on_listener served with an empty {what}"))
+        .expect_err("run_on_listener() must refuse to start without TLS");
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("enrollment server requires TLS") && msg.contains("Refusing to start"),
+            "empty {what}: expected the F-40 TLS-required error, got: {msg}"
+        );
+    }
+}

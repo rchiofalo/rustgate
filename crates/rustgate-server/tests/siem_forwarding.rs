@@ -82,6 +82,10 @@ async fn server_forwards_its_audit_events_to_the_collector() {
     let log = std::fs::File::create(dir.path().join("server.log")).unwrap();
     let _server = Server(
         Command::new(env!("CARGO_BIN_EXE_rustgate"))
+            // Pin the level: the filter applies to the SIEM layer too, and the
+            // info-level audit events this test waits for would be hidden by
+            // an inherited RUST_LOG=warn.
+            .env("RUST_LOG", "info")
             .args([
                 "--bind",
                 "127.0.0.1:0",

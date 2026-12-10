@@ -533,7 +533,7 @@ No functions: this module only declares types, constants or child modules.
 | [`run`](src/server.rs) | async method | `EnrollmentServer` | pub | Run the enrollment HTTPS server. |
 | [`run_on_listener`](src/server.rs) | async method | `EnrollmentServer` | pub | Like `run`, on a listener the caller has already bound. |
 | [`tls_acceptor`](src/server.rs) | method | `EnrollmentServer` | private | The TLS acceptor for the enrollment listener, after the F-40 precondition check described on `run`. |
-| [`serve`](src/server.rs) | async method | `EnrollmentServer` | private | Accept enrollment connections on `listener` until it fails. |
+| [`serve`](src/server.rs) | async method | `EnrollmentServer` | private | Accept enrollment connections on `listener`. |
 | [`handle_request`](src/server.rs) | async fn |  | private | Route an incoming HTTP request to the appropriate handler. |
 | [`route_est`](src/server.rs) | async fn |  | private | Route EST (RFC 7030) requests to the appropriate handler. (`cfg(feature = "est")`) |
 | [`build_server_tls_config`](src/server.rs) | fn |  | private | Build a server-only TLS configuration for the enrollment HTTPS endpoint. |

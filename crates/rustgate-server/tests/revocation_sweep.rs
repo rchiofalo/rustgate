@@ -92,6 +92,9 @@ async fn revoked_session_is_evicted_without_restart() {
 
     let _server = Server(
         Command::new(env!("CARGO_BIN_EXE_rustgate"))
+            // Pin the level: `bound_port` and the log and audit checks need
+            // info-level events, which an inherited RUST_LOG=warn would hide.
+            .env("RUST_LOG", "info")
             .args([
                 "--bind",
                 "127.0.0.1:0",

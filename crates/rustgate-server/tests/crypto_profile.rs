@@ -142,6 +142,9 @@ fn spawn(dir: &Path, pki: &Pki, port: u16, extra: &[&str]) -> (Child, PathBuf) {
     ];
     args.extend_from_slice(extra);
     let child = Command::new(env!("CARGO_BIN_EXE_rustgate"))
+        // Pin the level: `bound_port` and the log and audit checks need
+        // info-level events, which an inherited RUST_LOG=warn would hide.
+        .env("RUST_LOG", "info")
         .args(&args)
         .stdout(log.try_clone().unwrap())
         .stderr(log)

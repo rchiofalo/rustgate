@@ -7,6 +7,12 @@
 //! from the server's log. Picking a free port first, releasing it and
 //! passing it on would let a test running in parallel bind it in between,
 //! and the client would then reach that test's server instead.
+//!
+//! The "listening" lines are info-level and the binary's log filter comes
+//! from `RUST_LOG`, so every test using [`bound_port`] must start the binary
+//! with `.env("RUST_LOG", "info")`. Without it, running the suite with
+//! `RUST_LOG=warn` (or any level above info) exported hides the line and
+//! `bound_port` times out.
 
 use std::net::SocketAddr;
 use std::path::Path;

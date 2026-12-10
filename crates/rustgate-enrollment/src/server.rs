@@ -194,7 +194,8 @@ impl EnrollmentServer {
     /// [`TcpListener::local_addr`] leaves no window in which another
     /// process could take the port before the server owns it, which is
     /// what tests running in parallel need. The same TLS precondition
-    /// applies.
+    /// applies: an empty `cert_pem` or `key_pem` is refused before the
+    /// first connection is accepted.
     pub async fn run_on_listener(
         self,
         listener: TcpListener,
@@ -230,16 +231,20 @@ impl EnrollmentServer {
         Ok(TlsAcceptor::from(Arc::new(tls_config)))
     }
 
-    /// Accept enrollment connections on `listener` until it fails.
+    /// Accept enrollment connections on `listener`. Runs until the future
+    /// is dropped: an accept error is logged and the loop keeps serving.
     async fn serve(
         self,
         listener: TcpListener,
         acceptor: TlsAcceptor,
     ) -> Result<(), EnrollmentError> {
         let conn_limit = Arc::new(tokio::sync::Semaphore::new(MAX_ENROLLMENT_CONNECTIONS));
-        if let Ok(addr) = listener.local_addr() {
-            tracing::info!(addr = %addr, "enrollment server listening");
-        }
+        // An `Option` field is recorded only when present, so a failed
+        // address lookup drops the field rather than the line.
+        tracing::info!(
+            addr = listener.local_addr().ok().map(tracing::field::display),
+            "enrollment server listening"
+        );
 
         // No separate prune task needed — the sliding-window rate limiter
         // lazily cleans stale entries on each check() call.
