@@ -40,8 +40,23 @@ members = [
     "crates/rustgate-operator",
     "crates/rustgate-inference",
     "crates/rustgate-codec-schema",
+    "xtask",
 ]
 exclude = ["fuzz"]
+
+# Architectural groups, in the order the workspace graph in README.md draws
+# them. Each crate names its group in its own Cargo.toml
+# ([package.metadata.rustgate]); `cargo xtask check` fails on a crate with no
+# group or a group not listed here.
+[workspace.metadata.rustgate]
+groups = [
+    { id = "ops", title = "Server, client and operations" },
+    { id = "pipeline", title = "Higher-order pipeline" },
+    { id = "partners", title = "Partner and platform integrations" },
+    { id = "transports", title = "Client-facing transports" },
+    { id = "codecs", title = "Tactical protocol codecs" },
+    { id = "foundation", title = "Foundation" },
+]
 
 [workspace.package]
 version = "0.9.0"
@@ -108,6 +123,11 @@ quick-xml = "0.42"
 rumqttc = { version = "0.25", default-features = false }
 thiserror = "2"
 anyhow = "1"
+# xtask: reading crate sources for the generated README maps. syn 2 is the
+# version bindgen is pinned to (scripts/check-lock-pins.sh), so this adds no
+# new syn.
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = "1"
 futures = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }

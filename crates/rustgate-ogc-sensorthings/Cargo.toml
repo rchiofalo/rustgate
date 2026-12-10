@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[package.metadata.rustgate]
+# The architectural group this crate is drawn in (see README.md).
+group = "partners"
+
 [lints]
 workspace = true
 

@@ -373,6 +373,10 @@ crate = "rustgate-inference"
 allow = ["AGPL-3.0-only"]
 crate = "rustgate-codec-schema"
 
+[[licenses.exceptions]]
+allow = ["AGPL-3.0-only"]
+crate = "xtask"
+
 [bans]
 multiple-versions = "warn"
 wildcards = "allow"

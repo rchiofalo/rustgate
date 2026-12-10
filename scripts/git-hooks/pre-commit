@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Roberto Chiofalo
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Keeps the generated README blocks (crate graphs, module graphs, function
+# tables) in step with the code before a commit, instead of in CI.
+#
+# Opt in once per clone:   git config core.hooksPath scripts/git-hooks
+#
+# It checks exactly what is being committed: a copy of the staged files,
+# not the working tree. If a block is stale, it runs `cargo xtask sync` in
+# the working tree and stops the commit so the updated READMEs can be
+# reviewed and added. It never stages files. If the check cannot run at
+# all, it says why and lets the commit through: CI runs the same check.
+
+set -uo pipefail
+
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "pre-commit: cargo not found; skipping the generated README check (CI runs it)." >&2
+    exit 0
+fi
+
+top=$(git rev-parse --show-toplevel) || exit 0
+staged=$(mktemp -d) || exit 0
+trap 'rm -rf "$staged"' EXIT
+
+# The staged tree, as it will be committed. It is built in its own target
+# directory: cargo decides what to rebuild from file times, and the copy's
+# files are newer than the working tree's, so sharing one directory could
+# leave an xtask built from the staged sources for later working-tree runs.
+git checkout-index --all --prefix="$staged/"
+output=$(cd "$staged" && CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$top/target}/pre-commit" cargo xtask check 2>&1)
+status=$?
+case $status in
+    0)
+        exit 0
+        ;;
+    1)
+        # Stale: regenerate in the working tree and stop the commit.
+        if ! sync_output=$(cd "$top" && cargo xtask sync 2>&1); then
+            echo "pre-commit: cargo xtask sync failed:" >&2
+            printf '%s\n' "$sync_output" | tail -n 5 >&2
+            exit 1
+        fi
+        echo "pre-commit: these generated blocks are out of date in the staged files." >&2
+        echo "cargo xtask sync has updated them in the working tree; review them, git add them," >&2
+        echo "and commit again:" >&2
+        # The paths `check` listed after its "out of date" line.
+        printf '%s\n' "$output" | awk 'listing && /^  [^ ]/ { print } /out of date/ { listing = 1 }' >&2
+        exit 1
+        ;;
+    *)
+        echo "pre-commit: cargo xtask check could not run (exit $status); not blocking the commit:" >&2
+        printf '%s\n' "$output" | tail -n 5 >&2
+        exit 0
+        ;;
+esac

@@ -157,7 +157,10 @@ category.
 
 ## Project Structure
 
-The workspace is organized as independent crates under `crates/`:
+The workspace is organized as independent crates under `crates/`. The
+complete list, with a dependency graph generated from `Cargo.toml`, is in
+the [README](README.md#architecture); each crate's README ends with its own
+generated graph. The main crates:
 
 | Crate | Purpose |
 |-------|---------|
@@ -195,6 +198,33 @@ The workspace is organized as independent crates under `crates/`:
 
    CI runs `reuse lint` and fails on a source file without it. Docs, config
    and test data are covered by `REUSE.toml` instead.
+8. Name the crate's architectural group in its `Cargo.toml`, one of the
+   groups listed under `[workspace.metadata.rustgate]` in the root
+   `Cargo.toml`:
+
+   ```toml
+   [package.metadata.rustgate]
+   group = "codecs"
+   ```
+
+   Give it a `README.md`, then run `cargo xtask sync`: it adds the crate to
+   the workspace graph in the root README and appends to the crate's README
+   its dependency graph, its module graph and a table of every function.
+   Run it again whenever you add, remove, rename or move a function or
+   module: CI runs `cargo xtask check` and fails when any of it is out of
+   date, or when a generated diagram is malformed. The function tables
+   link to source files, not lines, so only a change to a function's name,
+   place, first doc sentence or `cfg` gates needs a sync. To have it done
+   before every commit, opt in to the repository's hook once per clone:
+
+   ```bash
+   git config core.hooksPath scripts/git-hooks
+   ```
+
+   It runs `cargo xtask check` on the staged files, and if anything is
+   stale it runs `cargo xtask sync`, lists the files it updated (crate
+   READMEs, the root README, the docs-site crates page), and stops the
+   commit so you can review and add them.
 
 ## Adding a new protocol schema-parity test
 
