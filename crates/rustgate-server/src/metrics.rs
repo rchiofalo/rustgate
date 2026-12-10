@@ -1477,6 +1477,8 @@ pub fn record_reload_rollback(subsystem: &str) {
     }
 }
 
+/// Returns the `rustgate_authz_decisions_total` counter of router PEP decisions, labelled by action
+/// and decision.
 pub fn authz_decisions() -> &'static IntCounterVec {
     AUTHZ_DECISIONS.get_or_init(|| {
         fallback_counter_vec(
@@ -1487,10 +1489,14 @@ pub fn authz_decisions() -> &'static IntCounterVec {
     })
 }
 
+/// Returns the `rustgate_authz_eval_nanos` histogram of authz policy evaluation time in
+/// nanoseconds.
 pub fn authz_eval_nanos() -> &'static Histogram {
     AUTHZ_EVAL_NANOS.get_or_init(|| fallback_histogram("rustgate_authz_eval_nanos", "fallback"))
 }
 
+/// Returns the `rustgate_authz_reloads_total` counter of authz policy reload outcomes, labelled by
+/// result.
 pub fn authz_reloads() -> &'static IntCounterVec {
     AUTHZ_RELOADS.get_or_init(|| {
         fallback_counter_vec("rustgate_authz_reloads_total", "fallback", &["result"])
@@ -1871,14 +1877,20 @@ pub fn router_authz_in_flight_callback() -> rustgate_router::OnAuthzInFlightChan
     })
 }
 
+/// Returns the `rustgate_authz_policy_rules` gauge of rules in the currently installed authz
+/// policy.
 pub fn authz_policy_rules() -> &'static IntGauge {
     AUTHZ_POLICY_RULES.get_or_init(|| fallback_gauge("rustgate_authz_policy_rules", "fallback"))
 }
 
+/// Returns the `rustgate_authz_cache_hits_total` counter of authz decision-cache lookups answered
+/// from cache.
 pub fn authz_cache_hits() -> &'static IntCounter {
     AUTHZ_CACHE_HITS.get_or_init(|| fallback_counter("rustgate_authz_cache_hits_total", "fallback"))
 }
 
+/// Returns the `rustgate_authz_cache_misses_total` counter of authz decision-cache lookups that ran
+/// a full scan.
 pub fn authz_cache_misses() -> &'static IntCounter {
     AUTHZ_CACHE_MISSES
         .get_or_init(|| fallback_counter("rustgate_authz_cache_misses_total", "fallback"))
@@ -2028,38 +2040,51 @@ pub fn siem_connected() -> &'static IntGauge {
 // eliminates panics from initialization-order races without adding
 // Option propagation to every call site.
 
+/// Returns the `rustgate_connections_accepted_total` counter of client TLS connections accepted.
 pub fn connections_accepted() -> &'static IntCounter {
     CONNECTIONS_ACCEPTED
         .get_or_init(|| fallback_counter("rustgate_connections_accepted_total", "fallback"))
 }
 
+/// Returns the `rustgate_connections_active` gauge of client TLS connections currently open.
 pub fn connections_active() -> &'static IntGauge {
     CONNECTIONS_ACTIVE.get_or_init(|| fallback_gauge("rustgate_connections_active", "fallback"))
 }
 
+/// Returns the `rustgate_connections_rejected_total` counter of connections refused at the
+/// connection limit.
 pub fn connections_rejected() -> &'static IntCounter {
     CONNECTIONS_REJECTED
         .get_or_init(|| fallback_counter("rustgate_connections_rejected_total", "fallback"))
 }
 
+/// Returns the `rustgate_accept_errors_total` counter of failed TLS accepts.
 pub fn accept_errors() -> &'static IntCounter {
     ACCEPT_ERRORS.get_or_init(|| fallback_counter("rustgate_accept_errors_total", "fallback"))
 }
 
+/// Returns the `rustgate_queued_bytes` gauge of in-flight bytes held by the admission-control gate.
 pub fn queued_bytes() -> &'static IntGauge {
     QUEUED_BYTES.get_or_init(|| fallback_gauge("rustgate_queued_bytes", "fallback"))
 }
 
+/// Returns the `rustgate_admission_deferred_total` counter of accept-loop deferrals caused by
+/// backpressure.
 pub fn admission_deferred_total() -> &'static IntCounter {
     ADMISSION_DEFERRED_TOTAL
         .get_or_init(|| fallback_counter("rustgate_admission_deferred_total", "fallback"))
 }
 
+/// Returns the `rustgate_messages_received_total` counter of messages received from clients.
 pub fn messages_received() -> &'static IntCounter {
     MESSAGES_RECEIVED
         .get_or_init(|| fallback_counter("rustgate_messages_received_total", "fallback"))
 }
 
+/// Returns the `rustgate_messages_dropped_total` counter of messages dropped by per-client rate
+/// limiting.
+///
+/// Labelled by `identity_cn`.
 pub fn messages_dropped() -> &'static IntCounterVec {
     MESSAGES_DROPPED.get_or_init(|| {
         fallback_counter_vec(
@@ -2070,6 +2095,8 @@ pub fn messages_dropped() -> &'static IntCounterVec {
     })
 }
 
+/// Returns the `rustgate_messages_expired_total` counter of messages whose TTL expired before
+/// delivery.
 // justification: registered counter with no increment site yet — the router
 // does not currently observe TTL drops at the session layer (planned as part
 // of issue #887 session-side observability). Registering the metric now keeps
@@ -2079,51 +2106,71 @@ pub fn messages_expired() -> &'static IntCounter {
     MESSAGES_EXPIRED.get_or_init(|| fallback_counter("rustgate_messages_expired_total", "fallback"))
 }
 
+/// Returns the `rustgate_messages_replayed_total` counter of messages dropped by anti-replay
+/// detection.
 pub fn messages_replayed() -> &'static IntCounter {
     MESSAGES_REPLAYED
         .get_or_init(|| fallback_counter("rustgate_messages_replayed_total", "fallback"))
 }
 
+/// Returns the `rustgate_dedup_hits_total` counter of duplicate messages suppressed before
+/// dispatch.
 pub fn dedup_hits() -> &'static IntCounter {
     DEDUP_HITS.get_or_init(|| fallback_counter("rustgate_dedup_hits_total", "fallback"))
 }
 
+/// Returns the `rustgate_dedup_cache_size` gauge of entries in the cross-path dedup cache.
 pub fn dedup_cache_size() -> &'static IntGauge {
     DEDUP_CACHE_SIZE.get_or_init(|| fallback_gauge("rustgate_dedup_cache_size", "fallback"))
 }
 
+/// Returns the `rustgate_position_cache_size` gauge of entries in the latest-position cache.
 pub fn position_cache_size() -> &'static IntGauge {
     POSITION_CACHE_SIZE.get_or_init(|| fallback_gauge("rustgate_position_cache_size", "fallback"))
 }
 
+/// Returns the `rustgate_cot_delta_full_total` counter of outbound CoT events sent in full by the
+/// delta encoder.
 pub fn cot_delta_full() -> &'static IntCounter {
     COT_DELTA_FULL.get_or_init(|| fallback_counter("rustgate_cot_delta_full_total", "fallback"))
 }
 
+/// Returns the `rustgate_cot_delta_delta_total` counter of outbound CoT events sent as deltas.
 pub fn cot_delta_delta() -> &'static IntCounter {
     COT_DELTA_DELTA.get_or_init(|| fallback_counter("rustgate_cot_delta_delta_total", "fallback"))
 }
 
+/// Returns the `rustgate_cot_delta_suppressed_total` counter of outbound CoT events the delta
+/// encoder suppressed.
 pub fn cot_delta_suppressed() -> &'static IntCounter {
     COT_DELTA_SUPPRESSED
         .get_or_init(|| fallback_counter("rustgate_cot_delta_suppressed_total", "fallback"))
 }
 
+/// Returns the `rustgate_cot_delta_bytes_saved_total` counter of bytes saved by delta encoding.
 pub fn cot_delta_bytes_saved() -> &'static IntCounter {
     COT_DELTA_BYTES_SAVED
         .get_or_init(|| fallback_counter("rustgate_cot_delta_bytes_saved_total", "fallback"))
 }
 
+/// Returns the `rustgate_cot_delta_evicted_total` counter of UIDs evicted from the delta encoder
+/// cache.
 pub fn cot_delta_evicted() -> &'static IntCounter {
     COT_DELTA_EVICTED
         .get_or_init(|| fallback_counter("rustgate_cot_delta_evicted_total", "fallback"))
 }
 
+/// Returns the `rustgate_cot_delta_oversized_total` counter of CoT events too large to
+/// delta-encode.
+///
+/// Such events are sent in full instead.
 pub fn cot_delta_oversized() -> &'static IntCounter {
     COT_DELTA_OVERSIZED
         .get_or_init(|| fallback_counter("rustgate_cot_delta_oversized_total", "fallback"))
 }
 
+/// Returns the `rustgate_messages_routed_total` counter of routed messages, by destination and
+/// source CN.
 pub fn messages_routed() -> &'static IntCounterVec {
     MESSAGES_ROUTED.get_or_init(|| {
         fallback_counter_vec(
@@ -2164,10 +2211,12 @@ pub fn router_routed_by_kind_callback() -> rustgate_router::OnRoutedByKind {
     })
 }
 
+/// Returns the `rustgate_sessions_active` gauge of sessions registered with the router.
 pub fn sessions_active() -> &'static IntGauge {
     SESSIONS_ACTIVE.get_or_init(|| fallback_gauge("rustgate_sessions_active", "fallback"))
 }
 
+/// Returns the `rustgate_nats_publishes_total` counter of messages published to NATS.
 pub fn nats_publishes() -> &'static IntCounter {
     NATS_PUBLISHES.get_or_init(|| fallback_counter("rustgate_nats_publishes_total", "fallback"))
 }
@@ -2386,6 +2435,7 @@ pub fn nats_consumer_info_seconds() -> Option<&'static Histogram> {
     NATS_CONSUMER_INFO_SECONDS.get()
 }
 
+/// Returns the `rustgate_negotiations_total` counter of protocol negotiations, labelled by result.
 // justification: only the `proto` feature increments this counter (TAK
 // protocol-version negotiation). Left unconditionally `pub` so the metric
 // exposition is identical across feature sets — operators do not need a
@@ -2397,6 +2447,8 @@ pub fn negotiations() -> &'static IntCounterVec {
     })
 }
 
+/// Returns the `rustgate_handshake_failures_total` counter of TLS handshake failures, labelled by
+/// reason.
 pub fn handshake_failures() -> &'static IntCounterVec {
     HANDSHAKE_FAILURES.get_or_init(|| {
         fallback_counter_vec("rustgate_handshake_failures_total", "fallback", &["reason"])

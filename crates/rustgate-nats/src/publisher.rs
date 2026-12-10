@@ -35,6 +35,7 @@ pub struct NatsPublisher {
 }
 
 impl NatsPublisher {
+    /// Creates a publisher on `client` using `config`, with no backpressure gate attached.
     pub fn new(client: Client, config: NatsConfig) -> Self {
         Self {
             client,

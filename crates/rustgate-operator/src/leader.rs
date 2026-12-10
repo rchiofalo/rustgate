@@ -90,6 +90,8 @@ pub struct LeaderGate {
 }
 
 impl LeaderGate {
+    /// Creates a gate in the not-leader state; the [`LeaderElector`] flips it when the lease is
+    /// held.
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             held: RwLock::new(false),
@@ -139,6 +141,10 @@ impl std::fmt::Debug for LeaderElector {
 }
 
 impl LeaderElector {
+    /// Creates an elector that contends for the lease described by `cfg` and reports the result to
+    /// `gate`.
+    ///
+    /// Nothing happens until [`Self::run`] is awaited.
     pub fn new(client: Client, cfg: LeaderConfig, gate: Arc<LeaderGate>) -> Self {
         Self { client, cfg, gate }
     }

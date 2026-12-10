@@ -87,6 +87,12 @@ impl std::fmt::Debug for EnrollmentServer {
 }
 
 impl EnrollmentServer {
+    /// Creates an enrollment server that signs CSRs with `signer` and authenticates requests with
+    /// `credentials`.
+    ///
+    /// CSR signing is rate-limited per IP to [`DEFAULT_SIGN_RATE_LIMIT`] requests per
+    /// [`DEFAULT_SIGN_RATE_WINDOW`]; contacts, data packages, revocation and EST are off until
+    /// enabled with the `with_*` builders.
     pub fn new(signer: CsrSigner, credentials: Credentials) -> Self {
         Self {
             signer: Arc::new(signer),

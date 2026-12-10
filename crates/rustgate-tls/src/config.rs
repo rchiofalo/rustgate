@@ -65,6 +65,14 @@ pub struct TlsConfig {
 }
 
 impl TlsConfig {
+    /// Builds a TLS configuration from the server certificate chain, its private key and the client
+    /// CA bundle.
+    ///
+    /// The result has no CRLs, a TLS 1.2 minimum and stale-CRL warnings enabled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any of the PEM inputs fails to parse or contains no usable entry.
     pub fn from_pem(
         server_cert_pem: &str,
         server_key_pem: &str,
@@ -145,6 +153,15 @@ impl TlsConfig {
         self
     }
 
+    /// Builds a `rustls::ServerConfig` that requires client certificates checked against the CA
+    /// store and CRLs.
+    ///
+    /// Session resumption is disabled so every connection re-validates its client certificate.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the client verifier cannot be built or the server certificate and key
+    /// are rejected by `rustls`.
     pub fn build_server_config(&self) -> Result<rustls::ServerConfig> {
         let client_verifier = self.build_default_verifier()?;
         self.build_server_config_with_verifier(client_verifier)
