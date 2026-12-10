@@ -210,6 +210,78 @@ async fn sign_client_valid_csr() {
     assert!(json.get("ca0").is_some(), "missing ca0 key");
 }
 
+/// POST a CSR to signClient/v2 with the given query string.
+async fn sign_v2_with_query(env: &TestEnv, query: &str) -> hyper::Response<hyper::body::Incoming> {
+    let req = Request::builder()
+        .method("POST")
+        .uri(format!(
+            "https://localhost:{}/Marti/api/tls/signClient/v2?{query}",
+            env.addr.port()
+        ))
+        .header("Authorization", encode_basic_auth("admin", "secret"))
+        .header("Host", "localhost")
+        .body(Full::new(Bytes::from(generate_csr("test-client"))))
+        .expect("build request");
+    env.send_request(req).await
+}
+
+/// A percent-encoded UTF-8 `clientUID` is accepted and the CSR is signed.
+#[tokio::test]
+async fn sign_client_accepts_utf8_client_uid() {
+    let env = TestEnv::new();
+    let _server = env.spawn_server();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let resp = sign_v2_with_query(&env, "clientUID=caf%C3%A9+unit").await;
+    assert_eq!(resp.status(), 200);
+}
+
+/// A `clientUID` with a malformed or truncated escape, or one that does
+/// not decode to UTF-8, is a 400; the CSR is not signed under a garbled
+/// or empty UID.
+#[tokio::test]
+async fn sign_client_rejects_malformed_client_uid() {
+    let env = TestEnv::new();
+    let _server = env.spawn_server();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    for query in ["clientUID=%GG", "clientUID=abc%", "clientUid=%FF"] {
+        let resp = sign_v2_with_query(&env, query).await;
+        assert_eq!(resp.status(), 400, "{query:?} must be rejected");
+        let body = resp.collect().await.expect("collect body").to_bytes();
+        assert_eq!(body.as_ref(), b"malformed clientUID parameter");
+    }
+}
+
+/// `syncSecago` keeps its lenient default for a missing or non-numeric
+/// value, but a malformed percent-escape is a 400.
+#[tokio::test]
+async fn device_profile_rejects_malformed_sync_param() {
+    let env = TestEnv::new();
+    let _server = env.spawn_server();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    for (query, expected) in [
+        ("", 200),
+        ("?syncSecago=60", 200),
+        ("?syncSecago=soon", 200),
+        ("?syncSecago=%ZZ", 400),
+        ("?syncSecago=6%", 400),
+    ] {
+        let req = Request::builder()
+            .method("GET")
+            .uri(format!(
+                "https://localhost:{}/Marti/api/device/profile/connection{query}",
+                env.addr.port()
+            ))
+            .header("Host", "localhost")
+            .body(Full::new(Bytes::new()))
+            .expect("build request");
+        let resp = env.send_request(req).await;
+        assert_eq!(resp.status(), expected, "query {query:?}");
+    }
+}
+
 #[tokio::test]
 async fn missing_auth_returns_401() {
     let env = TestEnv::new();

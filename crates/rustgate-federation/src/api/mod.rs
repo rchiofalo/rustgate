@@ -29,6 +29,10 @@
 //! - `GET    /api/federation/certificates/{cn}` -- get certificate info
 //! - `DELETE /api/federation/certificates/{cn}` -- remove certificate
 //!
+//! `{cn}` is a percent-encoded UTF-8 path segment: `%C3%A9` is `é` and
+//! `+` is a literal plus. A malformed escape or a segment that does not
+//! decode to UTF-8 gets `400 Bad Request`.
+//!
 //! ### Status
 //! - `GET /api/federation/stats`  -- aggregated statistics
 //! - `GET /api/federation/status` -- federation manager status
@@ -50,6 +54,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Method, Response, StatusCode};
+use rustgate_core::url::{UrlDecodeError, decode_path_segment};
 
 use self::handlers::{
     handle_add_certificate, handle_create_federate, handle_delete_certificate,
@@ -58,7 +63,7 @@ use self::handlers::{
     handle_list_federates, handle_set_routing_mode, handle_stats, handle_status,
     handle_update_federate,
 };
-use self::helpers::{json_error, percent_decode};
+use self::helpers::json_error;
 pub use self::types::{CreateFederateRequest, SetRoutingModeRequest, UpdateFederateRequest};
 use crate::jwks::JwkSet;
 use crate::manager::FederationStatus;
@@ -185,14 +190,16 @@ fn route<S: FederateStore>(
         (&Method::GET, "certificates") => handle_list_certificates(state),
         (&Method::POST, "certificates") => handle_add_certificate(state, body),
         (&Method::GET, path) if path.starts_with("certificates/") => {
-            let cn = &path["certificates/".len()..];
-            let cn = percent_decode(cn);
-            handle_get_certificate(state, &cn)
+            match decode_path_segment(&path["certificates/".len()..]) {
+                Ok(cn) => handle_get_certificate(state, &cn),
+                Err(e) => invalid_cn_response(e),
+            }
         }
         (&Method::DELETE, path) if path.starts_with("certificates/") => {
-            let cn = &path["certificates/".len()..];
-            let cn = percent_decode(cn);
-            handle_delete_certificate(state, &cn)
+            match decode_path_segment(&path["certificates/".len()..]) {
+                Ok(cn) => handle_delete_certificate(state, &cn),
+                Err(e) => invalid_cn_response(e),
+            }
         }
 
         // ── Stats / Status ──────────────────────────────────────
@@ -204,9 +211,24 @@ fn route<S: FederateStore>(
     }
 }
 
+/// 400 response for a certificate CN path segment that is not valid
+/// percent-encoded UTF-8.
+///
+/// Refusing the request beats looking the certificate up under a
+/// mis-decoded name: a lenient decode could make a GET report "not
+/// found" for a CN that exists, or point a DELETE at the wrong entry.
+/// The message carries only the decode error (an offset or "not UTF-8"),
+/// never the raw segment.
+fn invalid_cn_response(err: UrlDecodeError) -> Response<Full<Bytes>> {
+    json_error(
+        StatusCode::BAD_REQUEST,
+        &format!("invalid certificate CN in path: {err}"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use self::helpers::{hex_byte, hex_nibble, internal_error_response, json_created, json_ok};
+    use self::helpers::{internal_error_response, json_created, json_ok};
     use super::*;
     use crate::manager::FederationStatus;
     use crate::peer::PeerStatus;
@@ -732,24 +754,87 @@ mod tests {
         assert!(body.contains("test error"));
     }
 
-    // ── Percent decode tests ────────────────────────────────────
+    // ── Certificate CN path-segment decoding ────────────────────
 
-    #[test]
-    fn percent_decode_simple() {
-        assert_eq!(percent_decode("hello"), "hello");
-        assert_eq!(percent_decode("hello%20world"), "hello world");
-        assert_eq!(percent_decode("a+b"), "a b");
-        assert_eq!(percent_decode("test%2Fpath"), "test/path");
+    /// `make_state()` with a self-signed CA named `cn` in its trust store.
+    fn state_with_ca(cn: &str) -> ApiState<FileStore> {
+        let state = make_state();
+        let ca = rustgate_test_utils::certs::TestCa::new(cn);
+        let _ = state
+            .trust_store
+            .add_certificate_from_pem(ca.cert_pem.as_bytes())
+            .expect("add CA");
+        state
     }
 
+    /// A percent-encoded multi-byte CN resolves to the stored entry. The
+    /// old decoder pushed each byte as a Latin-1 char (`Café` became
+    /// `CafÃ©`), so this lookup used to miss.
     #[test]
-    fn percent_decode_empty() {
-        assert_eq!(percent_decode(""), "");
+    fn route_certificate_cn_decodes_utf8() {
+        let state = state_with_ca("Café CA");
+        let resp = handle_request(
+            &Method::GET,
+            "/api/federation/certificates/Caf%C3%A9%20CA",
+            &[],
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(body_string(resp).contains("Café CA"));
+
+        let resp = handle_request(
+            &Method::DELETE,
+            "/api/federation/certificates/Caf%C3%A9%20CA",
+            &[],
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(!state.trust_store.is_trusted("Café CA").expect("lookup"));
     }
 
+    /// `+` in a path segment is a literal plus (RFC 3986), not a space.
     #[test]
-    fn percent_decode_all_encoded() {
-        assert_eq!(percent_decode("%48%65%6C%6C%6F"), "Hello");
+    fn route_certificate_cn_keeps_plus_literal() {
+        let state = state_with_ca("A+B CA");
+        let resp = handle_request(
+            &Method::GET,
+            "/api/federation/certificates/A+B%20CA",
+            &[],
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(body_string(resp).contains("A+B CA"));
+    }
+
+    /// A malformed escape or a non-UTF-8 decode is a 400 with the JSON
+    /// error envelope, on both GET and DELETE, and DELETE removes
+    /// nothing.
+    #[test]
+    fn route_certificate_cn_rejects_malformed_encoding() {
+        let state = state_with_ca("my-ca");
+        for method in [Method::GET, Method::DELETE] {
+            for segment in ["%GG", "my-ca%", "my%2", "%4Z", "%FF", "caf%C3"] {
+                let path = format!("/api/federation/certificates/{segment}");
+                let resp = handle_request(&method, &path, &[], &state).expect("h");
+                assert_eq!(
+                    resp.status(),
+                    StatusCode::BAD_REQUEST,
+                    "{method} {segment:?} must be rejected"
+                );
+                let body: serde_json::Value =
+                    serde_json::from_str(&body_string(resp)).expect("json");
+                assert!(
+                    body["error"]
+                        .as_str()
+                        .is_some_and(|e| e.starts_with("invalid certificate CN in path")),
+                    "unexpected body {body}"
+                );
+            }
+        }
+        assert!(state.trust_store.is_trusted("my-ca").expect("lookup"));
     }
 
     // ── Misc tests ──────────────────────────────────────────────
@@ -759,24 +844,6 @@ mod tests {
         let state = make_state();
         let debug = format!("{state:?}");
         assert!(debug.contains("ApiState"));
-    }
-
-    #[test]
-    fn hex_nibble_values() {
-        assert_eq!(hex_nibble(b'0'), 0);
-        assert_eq!(hex_nibble(b'9'), 9);
-        assert_eq!(hex_nibble(b'a'), 10);
-        assert_eq!(hex_nibble(b'f'), 15);
-        assert_eq!(hex_nibble(b'A'), 10);
-        assert_eq!(hex_nibble(b'F'), 15);
-        assert_eq!(hex_nibble(b'g'), 0);
-    }
-
-    #[test]
-    fn hex_byte_values() {
-        assert_eq!(hex_byte(b'2', b'0'), 0x20);
-        assert_eq!(hex_byte(b'4', b'1'), 0x41);
-        assert_eq!(hex_byte(b'F', b'F'), 0xFF);
     }
 
     #[test]

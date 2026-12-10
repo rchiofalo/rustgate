@@ -11,7 +11,7 @@ use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Request, Response, StatusCode};
 
-use super::util::{build_response, extract_param};
+use super::util::{build_response, extract_param, malformed_param_response};
 use crate::contacts::ContactsProvider;
 use crate::datapackage::DataPackageStore;
 
@@ -90,12 +90,13 @@ pub(crate) async fn handle_device_profile(
     req: Request<hyper::body::Incoming>,
     packages: Option<&DataPackageStore>,
 ) -> Response<Full<Bytes>> {
-    let sync_sec = req
-        .uri()
-        .query()
-        .and_then(|q| extract_param(q, "syncSecago"))
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(0);
+    // A missing or non-numeric value keeps the lenient "everything"
+    // default (0); a value with a malformed percent-escape is a 400.
+    let sync_sec = match req.uri().query().map(|q| extract_param(q, "syncSecago")) {
+        Some(Err(_)) => return malformed_param_response("syncSecago"),
+        Some(Ok(v)) => v.and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
+        None => 0,
+    };
 
     let files: Vec<serde_json::Value> = if let Some(store) = packages {
         match store.search("").await {

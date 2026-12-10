@@ -122,6 +122,7 @@ flowchart LR
   c_m_20_lib_20_tasks["tasks"]
   c_m_20_lib_20_tls__provider["tls_provider<br/>cfg(feature = #quot;tls-provider#quot;)"]
   c_m_20_lib_20_traceparent["traceparent"]
+  c_m_20_lib_20_url["url"]
   c_m_20_lib_20_ --> c_m_20_lib_20_air__gap
   c_m_20_lib_20_ --> c_m_20_lib_20_audit
   c_m_20_lib_20_ --> c_m_20_lib_20_b64
@@ -148,6 +149,7 @@ flowchart LR
   c_m_20_lib_20_ --> c_m_20_lib_20_tasks
   c_m_20_lib_20_ --> c_m_20_lib_20_tls__provider
   c_m_20_lib_20_ --> c_m_20_lib_20_traceparent
+  c_m_20_lib_20_ --> c_m_20_lib_20_url
   c_m_20_lib_20_ -.-> c_m_20_lib_20_crypto
   c_m_20_lib_20_ -.-> c_m_20_lib_20_identity
   c_m_20_lib_20_ -.-> c_m_20_lib_20_masking
@@ -166,7 +168,7 @@ flowchart LR
   c_m_20_lib_20_pem -.-> c_m_20_lib_20_error
   c_m_20_lib_20_revocation -.-> c_m_20_lib_20_identity
   c_m_20_lib_20_revocation -.-> c_m_20_lib_20_sanitize
-  class c_m_20_lib_20_,c_m_20_lib_20_air__gap,c_m_20_lib_20_audit,c_m_20_lib_20_b64,c_m_20_lib_20_callbacks,c_m_20_lib_20_classification,c_m_20_lib_20_codec,c_m_20_lib_20_config,c_m_20_lib_20_config_3a__3a_validate,c_m_20_lib_20_constants,c_m_20_lib_20_crypto,c_m_20_lib_20_egress,c_m_20_lib_20_entity,c_m_20_lib_20_error,c_m_20_lib_20_identity,c_m_20_lib_20_masking,c_m_20_lib_20_message,c_m_20_lib_20_net,c_m_20_lib_20_peer__id,c_m_20_lib_20_protocol,c_m_20_lib_20_revocation,c_m_20_lib_20_sanitize,c_m_20_lib_20_secrets,c_m_20_lib_20_tasks,c_m_20_lib_20_traceparent,c_m_20_lib_20_pem,c_m_20_lib_20_tls__provider foundation
+  class c_m_20_lib_20_,c_m_20_lib_20_air__gap,c_m_20_lib_20_audit,c_m_20_lib_20_b64,c_m_20_lib_20_callbacks,c_m_20_lib_20_classification,c_m_20_lib_20_codec,c_m_20_lib_20_config,c_m_20_lib_20_config_3a__3a_validate,c_m_20_lib_20_constants,c_m_20_lib_20_crypto,c_m_20_lib_20_egress,c_m_20_lib_20_entity,c_m_20_lib_20_error,c_m_20_lib_20_identity,c_m_20_lib_20_masking,c_m_20_lib_20_message,c_m_20_lib_20_net,c_m_20_lib_20_peer__id,c_m_20_lib_20_protocol,c_m_20_lib_20_revocation,c_m_20_lib_20_sanitize,c_m_20_lib_20_secrets,c_m_20_lib_20_tasks,c_m_20_lib_20_traceparent,c_m_20_lib_20_url,c_m_20_lib_20_pem,c_m_20_lib_20_tls__provider foundation
   class c_m_20_lib_20_pem,c_m_20_lib_20_tls__provider gated
   linkStyle default stroke:#8a939b,stroke-width:1px
 ```
@@ -175,7 +177,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-263 functions in 27 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+267 functions in 28 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -648,6 +650,18 @@ No functions: this module only declares types, constants or child modules.
 | [`from_str`](src/traceparent.rs) | trait impl method | `FromStr for TraceContext` | trait |  |
 | [`from`](src/traceparent.rs) | trait impl method | `From<TraceContext> for String` | trait |  |
 | [`try_from`](src/traceparent.rs) | trait impl method | `TryFrom<String> for TraceContext` | trait |  |
+
+</details>
+
+<details>
+<summary><code>url</code> (<code>src/url.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`decode_path_segment`](src/url.rs) | fn |  | pub | Decode one percent-encoded URL path segment. |
+| [`decode_query_value`](src/url.rs) | fn |  | pub | Decode one percent-encoded query-string value. |
+| [`decode`](src/url.rs) | fn |  | private |  |
+| [`hex_value`](src/url.rs) | fn |  | private |  |
 
 </details>
 <!-- END GENERATED -->

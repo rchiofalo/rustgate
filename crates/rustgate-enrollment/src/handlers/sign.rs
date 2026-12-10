@@ -9,13 +9,30 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Request, Response, StatusCode};
 use rustgate_core::sanitize::sanitize_for_log;
+use rustgate_core::url::UrlDecodeError;
 use rustgate_resilience::SlidingWindowLimiter;
 
-use super::util::{build_response, extract_param};
+use super::util::{build_response, extract_param, malformed_param_response};
 use crate::auth::Credentials;
 use crate::response;
 use crate::server::RateLimitCallback;
 use crate::signing::CsrSigner;
+
+/// The `clientUID` query parameter (or the legacy `clientUid` spelling),
+/// truncated to 128 chars; empty when neither is present.
+///
+/// A malformed value is an error rather than an empty UID so the caller
+/// can answer 400 instead of signing under a blank or mis-decoded UID.
+fn client_uid_param(query: Option<&str>) -> Result<String, UrlDecodeError> {
+    let Some(query) = query else {
+        return Ok(String::new());
+    };
+    let uid = match extract_param(query, "clientUID")? {
+        Some(uid) => Some(uid),
+        None => extract_param(query, "clientUid")?,
+    };
+    Ok(uid.unwrap_or_default().chars().take(128).collect())
+}
 
 /// Handle the `/Marti/api/tls/config` endpoint.
 pub(crate) fn handle_tls_config(signer: &CsrSigner) -> Response<Full<Bytes>> {
@@ -91,14 +108,13 @@ pub(crate) async fn handle_sign_client_v1(
         return resp;
     };
 
-    let client_uid: String = req
-        .uri()
-        .query()
-        .and_then(|q| extract_param(q, "clientUID").or_else(|| extract_param(q, "clientUid")))
-        .unwrap_or_default()
-        .chars()
-        .take(128)
-        .collect();
+    let client_uid = match client_uid_param(req.uri().query()) {
+        Ok(uid) => uid,
+        Err(e) => {
+            tracing::debug!(error = %e, "rejecting malformed clientUID query parameter");
+            return malformed_param_response("clientUID");
+        }
+    };
 
     // `client_uid` is attacker-controlled query-param bytes (truncated
     // to 128 chars but not stripped of CR/LF or other control
@@ -230,15 +246,14 @@ pub(crate) async fn handle_sign_client_v2(
     };
 
     // Extract clientUID from query params (optional, for logging).
-    // Truncated to 128 bytes to prevent log injection / bloat.
-    let client_uid: String = req
-        .uri()
-        .query()
-        .and_then(|q| extract_param(q, "clientUID").or_else(|| extract_param(q, "clientUid")))
-        .unwrap_or_default()
-        .chars()
-        .take(128)
-        .collect();
+    // Truncated to 128 chars to prevent log bloat; a malformed value is a 400.
+    let client_uid = match client_uid_param(req.uri().query()) {
+        Ok(uid) => uid,
+        Err(e) => {
+            tracing::debug!(error = %e, "rejecting malformed clientUID query parameter");
+            return malformed_param_response("clientUID");
+        }
+    };
     // Truncation alone does not neutralize CR/LF or other control
     // characters, so sanitize before use in structured-log fields.
     // (Audit emission paths are sanitized at the audit boundary by
@@ -453,5 +468,38 @@ mod tests {
             text.contains("A&amp;B&lt;C"),
             "organization must be XML-escaped (& → &amp;, < → &lt;) for parser safety: {text}"
         );
+    }
+
+    /// `clientUID` wins over the legacy `clientUid`, values decode as
+    /// UTF-8, and the result is capped at 128 chars.
+    #[test]
+    fn client_uid_param_prefers_canonical_key_and_decodes_utf8() {
+        assert_eq!(client_uid_param(None), Ok(String::new()));
+        assert_eq!(client_uid_param(Some("other=1")), Ok(String::new()));
+        assert_eq!(
+            client_uid_param(Some("clientUid=legacy&clientUID=caf%C3%A9")),
+            Ok("café".to_string())
+        );
+        assert_eq!(
+            client_uid_param(Some("clientUid=legacy")),
+            Ok("legacy".to_string())
+        );
+        let long = "x".repeat(300);
+        assert_eq!(
+            client_uid_param(Some(&format!("clientUID={long}"))).map(|u| u.len()),
+            Ok(128)
+        );
+    }
+
+    /// A malformed value under either spelling is an error, so the
+    /// handler answers 400 instead of signing under an empty UID.
+    #[test]
+    fn client_uid_param_rejects_malformed_value() {
+        for query in ["clientUID=%GG", "clientUid=abc%", "clientUID=%FF"] {
+            assert!(
+                client_uid_param(Some(query)).is_err(),
+                "{query:?} must be rejected"
+            );
+        }
     }
 }
