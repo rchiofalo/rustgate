@@ -69,6 +69,7 @@ does.
 | [0037](0037-aws-lc-rs-post-quantum-default.md) | aws-lc-rs as the TLS crypto provider, with hybrid post-quantum key exchange and ML-DSA verification by default | Accepted |
 | [0038](0038-siem-forwarding.md) | Forward the audit trail to a SIEM over syslog-over-TLS | Accepted |
 | [0039](0039-crypto-profiles.md) | Selectable crypto profiles, from compatible to post-quantum-only | Accepted |
+| [0040](0040-mavlink-obligations-fail-closed.md) | MAVLink obligations fail closed | Accepted |
 
 ## Authoring a new ADR
 

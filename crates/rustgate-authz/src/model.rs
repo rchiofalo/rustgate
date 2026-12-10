@@ -211,13 +211,16 @@ pub enum Obligation {
         /// crafted marking cannot break out of the attribute value.
         marking: String,
     },
-    /// Refuse to forward a MAVLink actuation/command frame
-    /// (`COMMAND_LONG`, `COMMAND_INT`, `MANUAL_CONTROL`). Introduced by
-    /// ADR 0020 for the MAVLink integration: a policy can let telemetry
-    /// flow to a recipient while denying the ability to *command* the
-    /// vehicle. Non-MAVLink payloads, and MAVLink frames that are not
-    /// command frames, pass through unmodified — the actuator lives in
-    /// `rustgate_mavlink::obligations::is_command_frame`.
+    /// Withhold a MAVLink frame that is a command or vehicle input:
+    /// commands, mode and parameter writes, mission transfer, setpoints,
+    /// requests, input a vehicle acts on (sensor, battery, time, radio
+    /// readings, heartbeats), and any frame whose message is unclassified
+    /// (ADR 0040).
+    /// Introduced by ADR 0020 for the MAVLink integration: a policy can
+    /// let telemetry flow to a recipient while denying the ability to
+    /// *command* the vehicle. Non-MAVLink payloads, and MAVLink frames
+    /// classified as telemetry, pass through unmodified — the actuator
+    /// lives in `rustgate_mavlink::obligations::is_command_frame`.
     ///
     /// **Chaining group**: 1 (Redactor). It can drop the entire payload
     /// (a command frame is refused outright), so it must run before any

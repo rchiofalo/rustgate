@@ -108,9 +108,10 @@ The decoder verifies every frame's CRC-16/MCRF4XX trailer against its
 message's CRC-EXTRA byte. A frame whose CRC does not match (corrupted in
 transit) or whose message ID the decoder does not know is consumed and
 skipped, and the rest of the stream or datagram is still read. A bit flip
-in a frame's length byte can still misframe the frames after it. Any other framing error (an unsigned
-v2 frame on a signing listener, v1 when it is not allowed, a malformed
-header) closes the TCP connection or ends the UDP datagram.
+in a frame's length byte can still misframe the frames after it. Any
+other framing error (an unsigned v2 frame on a signing listener, v1 when
+it is not allowed, a malformed header) closes the TCP connection or ends
+the UDP datagram.
 
 Messages that carry a credential in plain text are never routed, even
 when their signature verifies: `CHANGE_OPERATOR_CONTROL` (passkey),
@@ -126,13 +127,33 @@ generic message, such as a parameter value, is not detected.
 
 Authorization obligations actuate on the binary wire form:
 
-- **`MaskPoint`** zeroes the `lat` / `lon` / `alt` of a
-  `GLOBAL_POSITION_INT` frame and recomputes its CRC.
+- **`MaskPoint`** zeroes the position, altitude, velocity and heading of
+  a `GLOBAL_POSITION_INT` frame and recomputes its CRC.
 - **`MaskPayload`** replaces a redacted frame with a benign zeroed
   `HEARTBEAT`.
-- **`MaskCommand`** refuses to forward actuation frames
-  (`COMMAND_LONG`, `COMMAND_INT`, `MANUAL_CONTROL`) — telemetry still
-  flows, but commands are neutralised.
+- **`MaskCommand`** withholds commands, writes, requests and input a
+  vehicle acts on (sensor, battery, time, radio and engine readings, a
+  position to follow, heartbeats, acknowledgements), so a recipient that
+  relays frames to a vehicle can neither command it nor feed it data.
+  Plain status (attitude, IMU, EKF, vibration, ESC) still flows.
+- **`DegradePosition`** masks `GLOBAL_POSITION_INT` fully (MAVLink has no
+  precision-reducing actuator), and **`StripPii`** applies to messages
+  with an identity or free text, such as `STATUSTEXT`.
+
+These obligations fail closed (ADR 0040). Every message the decoder
+accepts is classified by whether it carries a position (including
+altitude and velocity), is a command or vehicle input, or carries an
+identity or free text (`rustgate_mavlink::obligations::CLASSIFIED`).
+`MaskPoint` zeroes `GLOBAL_POSITION_INT`'s position, altitude, velocity
+and heading. Any other frame an obligation cannot clean, including one
+whose message is not classified, is withheld from that recipient and
+audited with `reason = "mavlink_withheld"` (or `mask_command_refused`)
+and `recovery = "dropped"`. For example, under `MaskPoint` a
+`GPS_RAW_INT` or `VFR_HUD` frame is withheld, while `ATTITUDE` forwards
+unchanged. `InjectMarking` cannot mark a binary frame and forwards
+MAVLink unchanged. The rules apply to frames from the MAVLink listener;
+raw MAVLink carried inside another transport's payload (MQTT, for
+example) is treated as that transport's payload.
 
 ## Post-quantum signing-key rekey (`mavlink-pq`)
 

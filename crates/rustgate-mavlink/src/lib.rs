@@ -82,8 +82,8 @@ pub use listener::{
     spawn_udp_listener,
 };
 pub use obligations::{
-    COMMAND_INT_MSG_ID, COMMAND_LONG_MSG_ID, MANUAL_CONTROL_MSG_ID, frame_msg_id, is_command_frame,
-    mask_as_heartbeat, mask_position,
+    COMMAND_INT_MSG_ID, COMMAND_LONG_MSG_ID, MANUAL_CONTROL_MSG_ID, carries_identity,
+    carries_position, frame_msg_id, is_command_frame, mask_as_heartbeat, mask_position,
 };
 #[cfg(feature = "mavlink-pq")]
 pub use rekey::{

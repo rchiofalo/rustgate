@@ -21,8 +21,10 @@
 //!   with random CNs, all four `Destination` variants, every
 //!   `MessageType`, and payloads up to 1 KiB of random bytes.
 //! - arbitrary obligation lists of length 0..=8 — mapping fuzz bytes
-//!   onto the four concrete `Obligation` variants. Empty and
+//!   onto the eight concrete `Obligation` variants. Empty and
 //!   repeated-same-variant lists are both in scope.
+//! - the MAVLink obligation path (ADR 0040), by relabelling half the
+//!   inputs with `source_protocol = "mavlink"`.
 //! - the `MaskPoint` → CoT parse path in aggregate: the XML-intent
 //!   fast-path is triggered by any payload starting with `<` after
 //!   whitespace, which the `Arbitrary` impl will produce occasionally.
@@ -42,13 +44,13 @@ use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
 use rustgate_authz::Obligation;
 use rustgate_core::message::RoutableMessage;
-use rustgate_router::obligations::{UnknownObligationPolicy, apply_obligations};
+use rustgate_router::obligations::{ObligationError, UnknownObligationPolicy, apply_obligations};
 
 /// Fuzz input envelope: a `RoutableMessage` plus raw bytes that are
 /// mapped to an obligation list. Using `Vec<u8>` (rather than
 /// `Vec<ObligationIndex>`) keeps the `arbitrary` surface stable against
 /// future `Obligation` variant additions — adding a variant just widens
-/// the modulo. Each byte maps to one of the four concrete variants.
+/// the modulo. Each byte maps to one of the eight concrete variants.
 #[derive(Debug, Arbitrary)]
 struct Input {
     msg: RoutableMessage,
@@ -59,13 +61,21 @@ fn map_obligation(byte: u8) -> Obligation {
     // `Obligation` is `#[non_exhaustive]` — stale-transport vs.
     // new-policy skew exercises the `other => …` arm in
     // `apply_obligations`, but we cannot *construct* a future variant
-    // from this side of the boundary. Four branches cover every variant
-    // currently reachable by normal policy evaluation.
-    match byte % 4 {
+    // from this side of the boundary. Every variant reachable by normal
+    // policy evaluation is covered.
+    match byte % 8 {
         0 => Obligation::MaskPoint,
         1 => Obligation::MaskPayload,
         2 => Obligation::TagClassified,
-        _ => Obligation::AuditExtended,
+        3 => Obligation::AuditExtended,
+        4 => Obligation::MaskCommand,
+        5 => Obligation::StripPii,
+        6 => Obligation::DegradePosition {
+            precision_meters: 1000,
+        },
+        _ => Obligation::InjectMarking {
+            marking: "//TEST".to_string(),
+        },
     }
 }
 
@@ -84,33 +94,50 @@ fuzz_target!(|input: Input| {
         .map(|b| map_obligation(*b))
         .collect();
 
+    // `Metadata::arbitrary` never picks "mavlink", so route half the
+    // inputs through the MAVLink obligation path (ADR 0040) explicitly.
+    if obligation_bytes.first().is_some_and(|b| b & 0x80 != 0) {
+        msg.metadata.source_protocol = "mavlink".to_string();
+    }
+    let is_mavlink = msg.metadata.source_protocol == "mavlink";
     let has_mask_payload = obligations.contains(&Obligation::MaskPayload);
 
-    // The fuzzer can only map onto the four known variants (see
-    // `map_obligation`), so the return value is always `Ok(())` —
-    // but the policy argument is threaded through to exercise the
-    // issue-#728 signature and to guard against future regressions
-    // where a known variant accidentally returns Err.
+    // Known variants only, so the only error is a MAVLink frame an
+    // obligation withholds (ADR 0040). Anything else guards against a
+    // known variant accidentally returning Err.
     let result = apply_obligations(
         &mut msg,
         &obligations,
         UnknownObligationPolicy::FailClosed,
     );
-    assert!(
-        result.is_ok(),
-        "apply_obligations returned Err for a known-variant-only list: {result:?}"
-    );
+    match result {
+        Ok(()) => {}
+        Err(ObligationError::Withheld { .. }) if is_mavlink => return,
+        Err(e) => panic!("apply_obligations returned Err for a known-variant-only list: {e:?}"),
+    }
 
-    // Invariant: `MaskPayload` is the strongest masking obligation.
-    // If it appears anywhere in the list, the delivered payload must
-    // be empty regardless of ordering with weaker obligations. A
-    // regression that short-circuited on `MaskPoint` (or skipped
+    // Invariant: `MaskPayload` is the strongest masking obligation. If it
+    // appears anywhere in the list, the delivered payload is empty, or
+    // for MAVLink the zeroed v1 HEARTBEAT placeholder (17 bytes, MSG_ID
+    // 0). A regression that short-circuited on `MaskPoint` (or skipped
     // `MaskPayload` after `MaskPoint` succeeded) would leak the body.
     if has_mask_payload {
-        assert!(
-            msg.payload.is_empty(),
-            "MaskPayload left non-empty payload of {} bytes",
-            msg.payload.len()
-        );
+        if is_mavlink {
+            assert!(
+                msg.payload.len() == 17 && msg.payload[0] == 0xFE && msg.payload[5] == 0,
+                "MaskPayload on MAVLink left a non-HEARTBEAT payload: {:?}",
+                msg.payload
+            );
+            assert!(
+                msg.payload[6..15].iter().all(|&b| b == 0),
+                "MaskPayload placeholder carries payload bytes"
+            );
+        } else {
+            assert!(
+                msg.payload.is_empty(),
+                "MaskPayload left non-empty payload of {} bytes",
+                msg.payload.len()
+            );
+        }
     }
 });

@@ -109,7 +109,8 @@ rustgate_core::on_callback!(
     /// the message was admitted into the routing pipeline. The single
     /// argument is one of the documented `reason` labels:
     /// `"no_subscribers"`, `"backpressure"`, `"acl_denied"`,
-    /// `"authz_denied"`, `"obligation_failed"`,
+    /// `"authz_denied"`, `"obligation_failed"`, `"obligation_withheld"`
+    /// (a MAVLink frame an obligation withheld, ADR 0040),
     /// `"tenant_throughput_exceeded"`,
     /// `"tenant_queued_bytes_exceeded"`. Wired by the server binary to
     /// feed the `rustgate_router_dropped_total{reason}` counter — the
@@ -261,7 +262,8 @@ rustgate_core::on_callback!(
     /// `source_cn`, `dest_cn`, `msg_uid`, and `reason` — the latter is
     /// one of the small fixed-vocabulary labels the existing
     /// [`OnDropped`] callback uses (`"backpressure"`, `"no_subscribers"`,
-    /// `"acl_denied"`, `"authz_denied"`, `"obligation_failed"`) so SIEM
+    /// `"acl_denied"`, `"authz_denied"`, `"obligation_failed"`,
+    /// `"obligation_withheld"`) so SIEM
     /// dashboards and audit queries share a vocabulary.
     ///
     /// Wired by the server binary behind `--audit-delivery` to feed
@@ -490,6 +492,23 @@ fn extract_cot_uid(payload: &[u8]) -> &str {
 /// the access target is filtered out — the `tracing::enabled!` check is
 /// O(1) against the global subscriber, and the field expressions are not
 /// evaluated when no layer is interested.
+/// Whether an obligation error is a MAVLink frame withheld by ADR 0040:
+/// policy working as intended for that recipient, not a failure.
+fn is_withheld(e: &crate::obligations::ObligationError) -> bool {
+    matches!(e, crate::obligations::ObligationError::Withheld { .. })
+}
+
+/// `message.dropped` / metric reason for an obligation error. Withheld
+/// MAVLink frames get their own reason so they do not inflate the
+/// `obligation_failed` count operators alert on.
+fn obligation_drop_reason(e: &crate::obligations::ObligationError) -> &'static str {
+    if is_withheld(e) {
+        "obligation_withheld"
+    } else {
+        "obligation_failed"
+    }
+}
+
 fn emit_access(msg: &RoutableMessage, outcome: &'static str) {
     if !tracing::enabled!(target: ACCESS_LOG_TARGET, tracing::Level::INFO) {
         return;
@@ -3617,8 +3636,15 @@ impl Router {
                         err = %e,
                         "send-side obligation actuation failed; dropping message"
                     );
-                    emit_access(&msg, "authz_obligation_failed");
-                    self.emit_dropped("obligation_failed");
+                    emit_access(
+                        &msg,
+                        if is_withheld(&e) {
+                            "authz_obligation_withheld"
+                        } else {
+                            "authz_obligation_failed"
+                        },
+                    );
+                    self.emit_dropped(obligation_drop_reason(&e));
                     return None;
                 }
             }
@@ -4480,7 +4506,7 @@ impl Router {
                                 session = %hash_cn(cn),
                                 "direct send dropped: receive obligation actuation failed"
                             );
-                            self.emit_dropped("obligation_failed");
+                            self.emit_dropped(obligation_drop_reason(&e));
                             return 0;
                         }
                     };
@@ -4767,8 +4793,10 @@ impl Router {
                             "group send skipped for recipient: obligation actuation failed"
                         );
                     }
-                    dropped += 1;
-                    self.emit_dropped("obligation_failed");
+                    if !is_withheld(&e) {
+                        dropped += 1;
+                    }
+                    self.emit_dropped(obligation_drop_reason(&e));
                     continue;
                 }
             };
@@ -4911,8 +4939,10 @@ impl Router {
                                 "broadcast send skipped for recipient: obligation actuation failed"
                             );
                         }
-                        dropped += 1;
-                        self.emit_dropped("obligation_failed");
+                        if !is_withheld(&e) {
+                            dropped += 1;
+                        }
+                        self.emit_dropped(obligation_drop_reason(&e));
                         continue;
                     }
                 };
@@ -4949,7 +4979,7 @@ impl Router {
             warn!(
                 dropped = dropped,
                 total = targets.len(),
-                "messages dropped during broadcast: channel full or disconnected"
+                "messages dropped during broadcast: channel full, disconnected, or obligation fail-closed"
             );
         }
         if filtered > 0 {
@@ -5079,7 +5109,7 @@ impl Router {
                         group = %group,
                         "group send aborted: send obligation actuation failed"
                     );
-                    self.emit_dropped("obligation_failed");
+                    self.emit_dropped(obligation_drop_reason(&e));
                     return 0;
                 }
             }
@@ -5181,6 +5211,8 @@ impl Router {
             // fan-out may still attempt this CN under its own
             // per-group Receive rules — on the off chance its
             // obligation list is actuable on this transport build.
+            // A withheld MAVLink frame (ADR 0040) is different and does
+            // mark the CN as handled.
             let delivery = match msg.with_obligations(
                 obligations,
                 self.unknown_obligation_policy,
@@ -5204,8 +5236,15 @@ impl Router {
                             "multicast group send skipped for recipient: obligation actuation failed"
                         );
                     }
-                    dropped += 1;
-                    self.emit_dropped("obligation_failed");
+                    if is_withheld(&e) {
+                        // ADR 0040: a withheld frame is a definite policy
+                        // decision for this recipient, so another group
+                        // in this multicast must not deliver it unmasked.
+                        let _ = delivered.insert(Arc::clone(&handle.identity.cn));
+                    } else {
+                        dropped += 1;
+                    }
+                    self.emit_dropped(obligation_drop_reason(&e));
                     continue;
                 }
             };
@@ -8079,6 +8118,100 @@ mod tests {
         assert!(
             reasons.iter().any(|r| r == "no_subscribers"),
             "expected no_subscribers reason; got {reasons:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn withheld_mavlink_frame_skips_only_that_recipient() {
+        // ADR 0040: a MAVLink frame MaskCommand withholds from one group
+        // member is still delivered to the others, and is counted as
+        // `obligation_withheld`, not as an `obligation_failed` error.
+        use rustgate_authz::{
+            Action as AuthzAction, Decision as AuthzDecision, DecisionOutcome, Obligation,
+            PolicyEngine, Resource as AuthzResource, Subject as AuthzSubject,
+        };
+
+        #[derive(Debug)]
+        struct MaskCommandForBob;
+        impl PolicyEngine for MaskCommandForBob {
+            fn evaluate(
+                &self,
+                subject: &AuthzSubject<'_>,
+                _resource: &AuthzResource<'_>,
+                action: AuthzAction,
+            ) -> DecisionOutcome {
+                let obligations = if action == AuthzAction::Receive && subject.cn == "bob" {
+                    vec![Obligation::MaskCommand]
+                } else {
+                    Vec::new()
+                };
+                DecisionOutcome {
+                    decision: AuthzDecision::Allow,
+                    rule_id: None,
+                    obligations,
+                }
+            }
+            fn policy_id(&self) -> &str {
+                "test-mask-command-bob"
+            }
+        }
+
+        let alice = make_identity("alice", &["alpha"]);
+        let bob = make_identity("bob", &["alpha"]);
+        let carol = make_identity("carol", &["alpha"]);
+        let router = Router::new().with_authz(Arc::new(MaskCommandForBob));
+        let dropped = Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
+        let cb_dropped = Arc::clone(&dropped);
+        router.set_on_dropped(Some(Arc::new(move |reason: &str| {
+            cb_dropped.lock().push(reason.to_string());
+        })));
+        let (ptx_a, ntx_a, _prx_a, _nrx_a) = make_channels(16, 64);
+        let (ptx_b, ntx_b, mut prx_b, mut nrx_b) = make_channels(16, 64);
+        let (ptx_c, ntx_c, mut prx_c, mut nrx_c) = make_channels(16, 64);
+        router
+            .register(SessionHandle::new(alice.clone(), ptx_a, ntx_a))
+            .await;
+        router
+            .register(SessionHandle::new(bob.clone(), ptx_b, ntx_b))
+            .await;
+        router
+            .register(SessionHandle::new(carol.clone(), ptx_c, ntx_c))
+            .await;
+
+        // A MAVLink v1 HEARTBEAT: vehicle input, so a command under
+        // MaskCommand.
+        let mut heartbeat = vec![0xFE, 9, 0, 7, 1, 0];
+        heartbeat.extend([0; 9]);
+        heartbeat.extend([0, 0]);
+        let msg = RoutableMessage {
+            source: (*alice).clone(),
+            destination: Destination::Group("alpha".into()),
+            payload: Bytes::from(heartbeat),
+            metadata: Metadata::new(
+                SystemTime::now(),
+                rustgate_core::message::SOURCE_MAVLINK.to_string(),
+                MessageType::Mavlink,
+            ),
+            entity: None,
+        };
+        router.route(msg).await;
+
+        assert!(
+            prx_c.try_recv().is_ok() || nrx_c.try_recv().is_ok(),
+            "carol receives the frame"
+        );
+        assert!(
+            prx_b.try_recv().is_err() && nrx_b.try_recv().is_err(),
+            "bob's copy is withheld"
+        );
+        let reasons = dropped.lock().clone();
+        assert!(
+            reasons.iter().any(|r| r == "obligation_withheld"),
+            "expected obligation_withheld; got {reasons:?}"
+        );
+        assert!(
+            !reasons.iter().any(|r| r == "obligation_failed"),
+            "a withheld frame is not a failure; got {reasons:?}"
         );
     }
 

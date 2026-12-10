@@ -1229,7 +1229,7 @@ pub fn init() -> prometheus::Result<()> {
             "Recipients (or whole messages) the router dropped after \
              admission, labelled by `reason` \
              (`no_subscribers`, `backpressure`, `acl_denied`, \
-             `authz_denied`, `obligation_failed`). Same `reason` \
+             `authz_denied`, `obligation_failed`, `obligation_withheld`). Same `reason` \
              vocabulary the audit log emits — Prometheus dashboards and \
              SIEM pivots stay in lock-step.",
         ),

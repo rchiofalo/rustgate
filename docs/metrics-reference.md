@@ -148,7 +148,7 @@ data when `--metrics-per-identity` is set.
 | `rustgate_messages_routed_by_kind_total` | IntCounterVec | `kind`, `protocol` | Routes counted by canonical `EntityKind` and source protocol. Populated when an `EntityCodecRegistry` is installed. |
 | `rustgate_router_fanout_total` | IntCounterVec | `destination` | Terminal `route_for_egress` calls, by destination shape (`direct`, `group`, `broadcast`, `multicast`). |
 | `rustgate_router_fanout_subscribers` | Histogram | — | Distribution of recipient counts per fan-out. The 0-bucket captures fully-filtered fan-outs. |
-| `rustgate_router_dropped_total` | IntCounterVec | `reason` | Recipients (or whole messages) dropped after admission, by reason (`no_subscribers`, `backpressure`, ...). |
+| `rustgate_router_dropped_total` | IntCounterVec | `reason` | Recipients (or whole messages) dropped after admission, by reason (`no_subscribers`, `backpressure`, `obligation_failed`, `obligation_withheld` for a MAVLink frame an obligation withheld per ADR 0040, ...). |
 | `rustgate_router_fanout_by_tenant_total` | IntCounterVec | `destination`, `tenant` | Per-tenant slice of `rustgate_router_fanout_total`. Tenant collapses to `_overflow` past the cap. |
 | `rustgate_router_dropped_by_tenant_total` | IntCounterVec | `reason`, `tenant` | Per-tenant slice of `rustgate_router_dropped_total`. Same `_overflow` semantics. |
 | `rustgate_router_interceptor_verdict_total` | IntCounterVec | `verdict` | `MessageInterceptor` verdicts (`accept`, `transformed`, `reject`). |
@@ -189,7 +189,7 @@ dashboards should prefer `authz_evaluation_seconds`.
 | `rustgate_authz_reloads_total` | IntCounterVec | `result` | Policy reload outcomes (`success`, `failure`). |
 | `rustgate_authz_obligations_emitted_total` | IntCounterVec | `obligation_type` | Obligations attached to allow decisions (`mask_point`, `mask_payload`, `tag_classified`, ...). |
 | `rustgate_obligation_applied_total` | IntCounterVec | `kind` | Data-plane obligations actually applied to outbound messages. |
-| `rustgate_obligation_failures_total` | IntCounterVec | `reason` | Obligation actuation failures (`mask_point_non_xml`, `mask_point_xml_parse_error`, ...). |
+| `rustgate_obligation_failures_total` | IntCounterVec | `reason` | Obligation actuation failures (`mask_point_non_xml`, `mask_point_xml_parse_error`, `mavlink_withheld`, `mask_command_refused`, ...). |
 | `rustgate_authz_obligation_unknown_total` | IntCounterVec | `variant` | Unknown obligation variants encountered by the transport (issue #762 forward-compat). |
 | `rustgate_reload_rollback_total` | IntCounterVec | `subsystem` | Hot-reload failures that rolled back to the previous policy (`authz`, `acl`, `crl`, ...). |
 
