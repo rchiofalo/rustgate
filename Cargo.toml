@@ -153,7 +153,6 @@ rustix = { version = "1", default-features = false, features = ["process"] }
 async-nats = { version = "0.53", default-features = false, features = ["jetstream", "nkeys", "server_2_10"] }
 prost = "0.14"
 prost-build = "0.14"
-prost-types = "0.14"
 tonic = { version = "0.14", default-features = false }
 tonic-prost = "0.14"
 tonic-prost-build = "0.14"

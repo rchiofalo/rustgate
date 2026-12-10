@@ -108,7 +108,7 @@ mock-able (`*-mock`) for local development without external infra.
 | Feature | Adds | Companion `-mock` / `-real` | Notes |
 |---|---|---|---|
 | `marti-compat` | Marti-flavour CoT compatibility shim | — | Implies `enrollment`, `video`, `rustgate-admin/marti-compat`. |
-| `lattice` | Anduril Lattice SDK integration umbrella | `lattice-mock`, `lattice-real` | Use `lattice-mock` for dev/CI; `lattice-real` requires an SDK token. |
+| `lattice` | Anduril Lattice SDK integration umbrella | `lattice-mock`, `lattice-real` | Use `lattice-mock` for dev/CI (it pulls in `tokio-stream` for the mock backend); `lattice-real` requires an SDK token. |
 | `foundry` | Palantir Foundry data-egress integration umbrella | `foundry-mock` | Mock-only in workspace (real path is enterprise). |
 | `dds` | OMG DDS / ROS 2 bridge umbrella | `dds-mock` | Mock-only in workspace; `dds-real` enables `rustdds` + `ros2-client`. |
 | `inference` | Edge ML inference pipeline (rustgate-inference) | `inference-mock` | Wired into the router's `OnRouted` callback; needs a backend (`inference-mock` today; ONNX is a follow-up). See `docs/inference.md`. |
@@ -163,7 +163,7 @@ the table below is the source of truth.
 
 | Feature | Pulls in |
 |---|---|
-| `v2` | gRPC stack (`tonic`, `tonic-prost`, `prost-build`, `rustgate-proto`) |
+| `v2` | gRPC stack (`prost`, `tonic`, `tonic-prost`, `prost-build`, `rustgate-proto`) |
 | `ha` | `async-nats` for shared HA state |
 | `api` | REST API (`hyper`, `prometheus`, `rustgate-metrics`) |
 | `fips` | `rustls/fips` |
