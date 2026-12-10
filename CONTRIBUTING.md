@@ -222,8 +222,9 @@ generated graph. The main crates:
    ```
 
    It runs `cargo xtask check` on the staged files, and if anything is
-   stale it runs `cargo xtask sync` and stops the commit so you can review
-   and add the updated READMEs.
+   stale it runs `cargo xtask sync`, lists the files it updated (crate
+   READMEs, the root README, the docs-site crates page), and stops the
+   commit so you can review and add them.
 
 ## Adding a new protocol schema-parity test
 

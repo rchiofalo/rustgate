@@ -24,10 +24,12 @@ top=$(git rev-parse --show-toplevel) || exit 0
 staged=$(mktemp -d) || exit 0
 trap 'rm -rf "$staged"' EXIT
 
-# The staged tree, as it will be committed. Builds share the clone's target
-# directory so the check does not recompile from scratch.
+# The staged tree, as it will be committed. It is built in its own target
+# directory: cargo decides what to rebuild from file times, and the copy's
+# files are newer than the working tree's, so sharing one directory could
+# leave an xtask built from the staged sources for later working-tree runs.
 git checkout-index --all --prefix="$staged/"
-output=$(cd "$staged" && CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$top/target}" cargo xtask check 2>&1)
+output=$(cd "$staged" && CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$top/target}/pre-commit" cargo xtask check 2>&1)
 status=$?
 case $status in
     0)
@@ -35,13 +37,16 @@ case $status in
         ;;
     1)
         # Stale: regenerate in the working tree and stop the commit.
-        if ! (cd "$top" && cargo xtask sync >/dev/null); then
-            echo "pre-commit: cargo xtask sync failed." >&2
+        if ! sync_output=$(cd "$top" && cargo xtask sync 2>&1); then
+            echo "pre-commit: cargo xtask sync failed:" >&2
+            printf '%s\n' "$sync_output" | tail -n 5 >&2
             exit 1
         fi
-        echo "pre-commit: the staged README blocks are out of date. cargo xtask sync has updated" >&2
-        echo "them in the working tree; review them, git add them, and commit again:" >&2
-        git -C "$top" status --short -- '*README.md' >&2
+        echo "pre-commit: these generated blocks are out of date in the staged files." >&2
+        echo "cargo xtask sync has updated them in the working tree; review them, git add them," >&2
+        echo "and commit again:" >&2
+        # The paths `check` listed after its "out of date" line.
+        printf '%s\n' "$output" | awk 'listing && /^  [^ ]/ { print } /out of date/ { listing = 1 }' >&2
         exit 1
         ;;
     *)

@@ -148,10 +148,29 @@ impl Workspace {
                 && g.id
                     .chars()
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-            if !valid || ["focus", "gated", "default"].contains(&g.id.as_str()) {
+            // Names the generated diagrams use themselves, and Mermaid
+            // keywords, which it would read as syntax in `class` lines.
+            const RESERVED: [&str; 14] = [
+                "focus",
+                "gated",
+                "default",
+                "end",
+                "style",
+                "class",
+                "classdef",
+                "click",
+                "graph",
+                "flowchart",
+                "subgraph",
+                "direction",
+                "linkstyle",
+                "call",
+            ];
+            if !valid || RESERVED.contains(&g.id.as_str()) {
                 bail!(
-                    "group id `{}` must be lowercase letters, digits and `_`, and not focus, gated or default",
-                    g.id
+                    "group id `{}` must be lowercase letters, digits and `_`, and not one of: {}",
+                    g.id,
+                    RESERVED.join(", ")
                 );
             }
             if g.title.contains(['"', '`']) {
@@ -169,11 +188,20 @@ impl Workspace {
             .collect();
         let names: Vec<&str> = in_crates.iter().map(|p| p.name.as_str()).collect();
         // Crates inherit `repository` from the workspace, so any one of them
-        // gives it.
+        // gives it. Links use GitHub's `blob/main/...` layout, so only a
+        // GitHub https URL makes crates clickable.
         let repository = in_crates
             .iter()
             .find_map(|p| p.repository.as_deref())
-            .map(|r| r.trim_end_matches('/').trim_end_matches(".git").to_string());
+            .map(|r| r.trim_end_matches('/').trim_end_matches(".git").to_string())
+            .filter(|r| {
+                r.strip_prefix("https://github.com/").is_some_and(|rest| {
+                    !rest.is_empty()
+                        && rest.chars().all(|c| {
+                            c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.')
+                        })
+                })
+            });
 
         let mut crates = BTreeMap::new();
         for pkg in &in_crates {

@@ -82,6 +82,13 @@ fn run() -> Result<ExitCode> {
     }
 
     for c in ws.crates.values() {
+        if !c.readme.exists() {
+            anyhow::bail!(
+                "{} has no README.md: every crate needs one. Create it with a title and a short \
+                 description, then run `cargo xtask sync` to add the generated maps.",
+                c.name
+            );
+        }
         let text = read(&c.readme)?;
         let mut targets = Vec::new();
         for (label, root) in &c.targets {

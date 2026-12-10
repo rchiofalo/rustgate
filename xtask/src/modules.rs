@@ -207,6 +207,26 @@ fn walk(
             // build script): nothing to read.
             continue;
         };
+        // The same file declared again under another `cfg` (one declaration
+        // per alternative) is one module: read it once, and keep only the
+        // gates both declarations share.
+        let rel = file
+            .strip_prefix(at.crate_dir)
+            .unwrap_or(&file)
+            .to_path_buf();
+        if let Some((seen, _)) = out
+            .iter_mut()
+            .find(|(m, _)| m.path == child && m.file == rel)
+        {
+            let shared = seen
+                .cfg
+                .iter()
+                .zip(&child_cfg)
+                .take_while(|(a, b)| a == b)
+                .count();
+            seen.cfg.truncate(shared);
+            continue;
+        }
         let text = read_source(&file)?;
         let parsed =
             syn::parse_file(&text).with_context(|| format!("parsing {}", file.display()))?;
@@ -684,6 +704,15 @@ fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
 /// `.` followed by a space or the end, outside code spans and parentheses,
 /// and not right after an abbreviation such as `e.g.` or `i.e.`.
 fn summary(paragraph: &str) -> Option<String> {
+    let unclosed = paragraph.matches('(').count() > paragraph.matches(')').count();
+    first_sentence(paragraph, true)
+        .or_else(|| unclosed.then(|| first_sentence(paragraph, false)).flatten())
+        .or_else(|| Some(paragraph.to_string()))
+}
+
+/// The text up to the first sentence end, if there is one; parentheses
+/// count only when `nest` (an unclosed `(` would otherwise hide every end).
+fn first_sentence(paragraph: &str, nest: bool) -> Option<String> {
     const ABBREVIATIONS: [&str; 6] = ["e.g", "i.e", "vs", "cf", "approx", "incl"];
     let mut in_code = false;
     let mut depth = 0usize;
@@ -691,8 +720,8 @@ fn summary(paragraph: &str) -> Option<String> {
     for (i, c) in chars.iter().enumerate() {
         match c {
             '`' => in_code = !in_code,
-            '(' if !in_code => depth += 1,
-            ')' if !in_code => depth = depth.saturating_sub(1),
+            '(' if nest && !in_code => depth += 1,
+            ')' if nest && !in_code => depth = depth.saturating_sub(1),
             '.' if !in_code && depth == 0 && chars.get(i + 1).is_none_or(|n| *n == ' ') => {
                 let word: String = chars[..i]
                     .iter()
@@ -709,7 +738,7 @@ fn summary(paragraph: &str) -> Option<String> {
             _ => {}
         }
     }
-    Some(paragraph.to_string())
+    None
 }
 
 /// `kind`, prefixed with `const`, `async` and `unsafe` as the signature says.
@@ -1101,6 +1130,15 @@ mod tests {
         );
         assert_eq!(summary("No full stop").as_deref(), Some("No full stop"));
         assert_eq!(
+            summary("Calls foo(bar. Then more.").as_deref(),
+            Some("Calls foo(bar.")
+        );
+        // Balanced parentheses: a full stop inside them never ends it.
+        assert_eq!(
+            summary("Runs it (see a. b) and returns").as_deref(),
+            Some("Runs it (see a. b) and returns")
+        );
+        assert_eq!(
             summary("Returns true when on (i.e. enabled). More.").as_deref(),
             Some("Returns true when on (i.e. enabled).")
         );
@@ -1181,6 +1219,26 @@ mod tests {
         // A local variable named like a module is not a use of it.
         assert!(!mods[0].uses.contains("metrics"));
         assert_eq!(mods[3].functions[0].name, "windows_impl");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn one_file_behind_alternative_cfgs_is_one_module() {
+        let dir = crate_on_disk(
+            "cfg-alternatives",
+            &[
+                (
+                    "src/lib.rs",
+                    "#[cfg(feature = \"x\")] pub mod foo;\n#[cfg(not(feature = \"x\"))] mod foo;\n",
+                ),
+                ("src/foo.rs", "pub fn once() {}\n"),
+            ],
+        );
+        let mods = read(&dir, &dir.join("src/lib.rs")).unwrap();
+        assert_eq!(mods.len(), 2);
+        assert_eq!(mods[1].functions.len(), 1);
+        // Either way the module is there, so it is not shown as gated.
+        assert!(mods[1].cfg.is_empty());
         let _ = fs::remove_dir_all(dir);
     }
 

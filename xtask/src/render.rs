@@ -75,9 +75,10 @@ fn click_lines<'a>(ws: &Workspace, names: impl IntoIterator<Item = &'a str>) -> 
     out
 }
 
-/// The legend sentence about clicking, when crates are clickable.
-fn click_hint(ws: &Workspace) -> &'static str {
-    if ws.repository.is_some() {
+/// The legend sentence about clicking, when the diagram has any `click`
+/// lines.
+fn click_hint(clicks: &str) -> &'static str {
+    if !clicks.is_empty() {
         " Click a crate to open its README."
     } else {
         ""
@@ -241,8 +242,10 @@ pub fn site_crates_block(ws: &Workspace) -> String {
 /// The workspace graph and its legend, shared by the root README and the
 /// docs site.
 fn workspace_graph(ws: &Workspace) -> String {
-    // Left to right, each group a column stacked top to bottom: the graph
-    // stays as wide as the six groups, not as wide as the widest layer.
+    // Left to right, one box per group. Mermaid ignores a group's
+    // `direction TB` once its crates link outside it (all of them do), but
+    // the left-to-right layout still stacks each group's crates in a
+    // column; the line is kept for a group that does not link out.
     let mut g = format!("```mermaid\nflowchart LR\n{}", class_defs(ws));
     let mut drawn = BTreeSet::new();
     for group in &ws.groups {
@@ -279,14 +282,15 @@ fn workspace_graph(ws: &Workspace) -> String {
             group.id
         );
     }
-    g.push_str(&click_lines(ws, drawn.iter().copied()));
+    let clicks = click_lines(ws, drawn.iter().copied());
+    g.push_str(&clicks);
     g.push_str(EDGE_STYLE);
     g.push_str("```\n");
     format!(
         "{g}\n{LEGEND} An arrow to a group's box: the crate depends directly on every crate in \
 that group. An arrow a longer path already implies is left out. Each crate's own README draws its \
 direct dependencies and dependents.{}\n",
-        click_hint(ws)
+        click_hint(&clicks)
     )
 }
 
@@ -332,10 +336,8 @@ pub fn crate_block(ws: &Workspace, c: &Crate, targets: &[(String, Vec<Module>)])
     }
     g.push_str(&class_lines(ws, &drawn));
     let _ = writeln!(g, "  class {me} focus");
-    g.push_str(&click_lines(
-        ws,
-        drawn.iter().copied().filter(|n| *n != c.name.as_str()),
-    ));
+    let clicks = click_lines(ws, drawn.iter().copied().filter(|n| *n != c.name.as_str()));
+    g.push_str(&clicks);
     g.push_str(EDGE_STYLE);
     g.push_str("```\n");
 
@@ -368,7 +370,7 @@ pub fn crate_block(ws: &Workspace, c: &Crate, targets: &[(String, Vec<Module>)])
 workspace is drawn in the [top-level README](../../README.md#architecture).\n\n\
 **Depends on:** {depends_on}\n\n**Used by:** {used_by}\n\n{inside}{MD_END}",
         inside = inside_block(ws, c, targets),
-        hint = click_hint(ws),
+        hint = click_hint(&clicks),
     )
 }
 
@@ -570,25 +572,20 @@ fn html(text: &str) -> String {
 /// A doc sentence as table-cell Markdown. Intra-doc links such as
 /// ``[`Io`](Self::Io)`` or ``[`Io`]`` become their text, since their targets
 /// do not resolve from a README. `<` and `>` outside code spans are escaped
-/// so GitHub does not read `Vec<u8>` as an HTML tag; with an unmatched
-/// backtick they are escaped everywhere.
+/// so GitHub does not read `Vec<u8>` as an HTML tag. A backtick with no
+/// partner is plain text, so what follows it is escaped too.
 fn markdown_text(text: &str) -> String {
-    let text = cell(&strip_doc_links(text));
-    if text.matches('`').count() % 2 == 1 {
-        return text.replace('<', "&lt;").replace('>', "&gt;");
-    }
-    let mut out = String::new();
-    for (i, part) in text.split('`').enumerate() {
-        if i > 0 {
-            out.push('`');
-        }
-        if i % 2 == 0 {
-            out.push_str(&part.replace('<', "&lt;").replace('>', "&gt;"));
-        } else {
-            out.push_str(part);
-        }
-    }
-    out
+    let chars: Vec<char> = cell(&strip_doc_links(text)).chars().collect();
+    let code = code_mask(&chars);
+    chars
+        .iter()
+        .zip(&code)
+        .map(|(c, in_code)| match c {
+            '<' if !in_code => "&lt;".to_string(),
+            '>' if !in_code => "&gt;".to_string(),
+            c => c.to_string(),
+        })
+        .collect()
 }
 
 /// Replace rustdoc links with their text, outside code spans only:
@@ -597,28 +594,28 @@ fn markdown_text(text: &str) -> String {
 /// such as `Self::run`). Other brackets are kept as written.
 fn strip_doc_links(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
+    let code = code_mask(&chars);
     let mut out = String::new();
-    let mut in_code = false;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if c == '`' {
-            in_code = !in_code;
-        }
-        if c != '[' || in_code {
+        if c != '[' || code[i] {
             out.push(c);
             i += 1;
             continue;
         }
-        let Some(close) = closing(&chars, i, '[', ']') else {
+        let Some(close) = closing(&chars, &code, i, '[', ']') else {
             out.push(c);
             i += 1;
             continue;
         };
         let inner: String = chars[i + 1..close].iter().collect();
+        // `a[i]` indexes; it is not a link.
+        let glued =
+            i > 0 && (chars[i - 1].is_alphanumeric() || matches!(chars[i - 1], '_' | ')' | ']'));
         match chars.get(close + 1) {
-            Some('(') => {
-                let Some(end) = closing(&chars, close + 1, '(', ')') else {
+            Some('(') if !glued => {
+                let Some(end) = closing(&chars, &code, close + 1, '(', ')') else {
                     out.push(c);
                     i += 1;
                     continue;
@@ -631,12 +628,12 @@ fn strip_doc_links(text: &str) -> String {
                 }
                 i = end + 1;
             }
-            Some('[') => {
-                let end = closing(&chars, close + 1, '[', ']').unwrap_or(close);
+            Some('[') if !glued => {
+                let end = closing(&chars, &code, close + 1, '[', ']').unwrap_or(close);
                 out.push_str(&inner);
                 i = end + 1;
             }
-            _ if intra_doc_target(&inner) => {
+            _ if !glued && intra_doc_target(&inner) => {
                 out.push_str(&inner);
                 i = close + 1;
             }
@@ -649,23 +646,59 @@ fn strip_doc_links(text: &str) -> String {
     out
 }
 
+/// Which characters are inside a code span, as Markdown reads them: a run
+/// of `n` backticks opens a span that the next run of exactly `n` closes; a
+/// run with no partner is literal text.
+fn code_mask(chars: &[char]) -> Vec<bool> {
+    let mut mask = vec![false; chars.len()];
+    let run_at = |k: usize| chars[k..].iter().take_while(|c| **c == '`').count();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '`' {
+            i += 1;
+            continue;
+        }
+        let n = run_at(i);
+        let mut k = i + n;
+        let mut end = None;
+        while k < chars.len() {
+            if chars[k] == '`' {
+                let m = run_at(k);
+                if m == n {
+                    end = Some(k + m);
+                    break;
+                }
+                k += m;
+            } else {
+                k += 1;
+            }
+        }
+        match end {
+            Some(e) => {
+                mask[i..e].iter_mut().for_each(|b| *b = true);
+                i = e;
+            }
+            None => i += n,
+        }
+    }
+    mask
+}
+
 /// Index of the bracket closing the one at `open`, skipping code spans and
 /// nested pairs.
-fn closing(chars: &[char], open: usize, left: char, right: char) -> Option<usize> {
+fn closing(chars: &[char], code: &[bool], open: usize, left: char, right: char) -> Option<usize> {
     let mut depth = 0usize;
-    let mut in_code = false;
     for (k, ch) in chars.iter().enumerate().skip(open) {
-        match ch {
-            '`' => in_code = !in_code,
-            _ if in_code => {}
-            ch if *ch == left => depth += 1,
-            ch if *ch == right => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(k);
-                }
+        if code[k] {
+            continue;
+        }
+        if *ch == left {
+            depth += 1;
+        } else if *ch == right {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return Some(k);
             }
-            _ => {}
         }
     }
     None
@@ -940,6 +973,20 @@ mod tests {
     }
 
     #[test]
+    fn the_click_hint_appears_only_with_something_to_click() {
+        let ws = workspace(&[
+            ("lone", "g1", &[]),
+            ("a", "g1", &[("b", false)]),
+            ("b", "g2", &[]),
+        ]);
+        let hint = "Click a crate to open its README.";
+        let lone = crate_block(&ws, &ws.crates["lone"], &[]);
+        assert!(!lone.contains("click ") && !lone.contains(hint));
+        let a = crate_block(&ws, &ws.crates["a"], &[]);
+        assert!(a.contains("click c_b href") && a.contains(hint));
+    }
+
+    #[test]
     fn the_site_page_lists_every_crate_under_its_group() {
         let ws = workspace(&[("a", "g1", &[("b", false)]), ("b", "g2", &[])]);
         let block = site_crates_block(&ws);
@@ -984,6 +1031,23 @@ mod tests {
         assert_eq!(
             markdown_text("Calls [Self::run] first."),
             "Calls Self::run first."
+        );
+        assert_eq!(
+            markdown_text("Index a[i] and b[j]."),
+            "Index a[i] and b[j]."
+        );
+        assert_eq!(
+            markdown_text("Matches ``[x]`` here."),
+            "Matches ``[x]`` here."
+        );
+        // A single backtick inside a double-backtick span does not end it.
+        assert_eq!(
+            markdown_text("Use ``a ` [Foo] ` b``."),
+            "Use ``a ` [Foo] ` b``."
+        );
+        assert_eq!(
+            markdown_text("A ``code ` tick`` and [Foo]."),
+            "A ``code ` tick`` and Foo."
         );
     }
 
