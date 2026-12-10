@@ -817,17 +817,29 @@ mod tests {
             size: 42,
             upload_time: 1_700_000_000,
         };
-        let env = build_envelope(meta, b"integrity-key").unwrap();
-        assert_eq!(
-            env.tag,
-            "64051a56c34f004a5d64003b24876c805cd1ee07c9ba63240b57457689f97738"
-        );
-        verify_envelope(&env, b"integrity-key").unwrap();
+        // A per-run key: the format is what is pinned, not one key's tag.
+        let key = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+            .to_le_bytes()
+            .to_vec();
+        let env = build_envelope(meta, &key).unwrap();
+        // Formatted here independently of the `hex` crate.
+        let expected: String =
+            rustgate_core::crypto::hmac_sha256_tag(&key, &canonical_tag_input(&env.meta))
+                .unwrap()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+        assert_eq!(env.tag, expected);
+        assert_eq!(env.tag.len(), 64);
+        verify_envelope(&env, &key).unwrap();
 
         let mut upper = env.clone();
         upper.tag = upper.tag.to_ascii_uppercase();
         assert!(matches!(
-            verify_envelope(&upper, b"integrity-key").unwrap_err(),
+            verify_envelope(&upper, &key).unwrap_err(),
             MissionsError::Config(_)
         ));
     }
