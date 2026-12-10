@@ -1769,6 +1769,24 @@ mod tests {
     }
 
     #[test]
+    fn routine_autopilot_messages_decode() {
+        // #1852: messages autopilots send without being asked must pass
+        // the CRC-EXTRA gate. Each of these was rejected as
+        // `UnknownMessageId` when the table held only 69 hand-picked IDs.
+        let mut codec = MavlinkFrameCodec::new();
+        // RADIO_STATUS, BATTERY_STATUS, VIBRATION, ESC_TELEMETRY_1_TO_4.
+        for id in [109u32, 147, 241, 11_030] {
+            let frame = v2_heartbeat_frame(1, 1, id, true, 0, 0, 9);
+            let mut buf = frame.clone();
+            let decoded = codec
+                .decode(&mut buf)
+                .unwrap_or_else(|e| panic!("MSG_ID {id} rejected: {e}"))
+                .unwrap_or_else(|| panic!("MSG_ID {id} did not decode"));
+            assert_eq!(decoded, frame, "MSG_ID {id}");
+        }
+    }
+
+    #[test]
     fn unknown_msg_id_rejection_burst_does_not_panic_on_release() {
         // F-73 stress test: streaming many frames with random unknown
         // MSG_IDs must not drive a panic on any iteration. Pins the

@@ -42,3 +42,6 @@ proptest = { workspace = true }
 # equivalent round-trip against the hand-rolled v1 frame header
 # encoder. Not pulled into the production crate.
 rustgate-codec-schema = { workspace = true }
+# `tests/crc_extra_official.rs` checks the CRC_EXTRA table against the
+# official MAVLink dialect definitions. Not pulled into the production crate.
+mavlink = { workspace = true }

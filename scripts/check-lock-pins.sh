@@ -13,6 +13,10 @@
 #      the `--features fips` build then fails with the obscure
 #      `syn::file::File: syn::parse_quote::ParseQuote` E0277. This check
 #      catches it in seconds from the lockfile alone, with no Rust build.
+#   2. bindgen -> prettyplease 0.2. A re-resolve can also move bindgen's
+#      prettyplease to 0.3, which is built on syn 3, while bindgen itself
+#      stays on syn 2. That fails the same way, so bindgen's prettyplease
+#      must stay on the 0.2 line.
 #
 # Skips cleanly when bindgen is absent from the lock, or when bindgen has
 # moved off the 0.73 line (a newer bindgen may support syn 3; confirm and
@@ -35,6 +39,7 @@ fi
 
 # Flatten the lockfile into tab-separated records:
 #   SYN     <version>
+#   PRETTY  <version>   (prettyplease)
 #   BINDGEN <version>
 #   BDEP    <bindgen version> <line> <dependency name+version>
 records="$(awk '
@@ -43,6 +48,7 @@ records="$(awk '
     /^version = "/     {
         version = $3; gsub(/"/, "", version)
         if (name == "syn")     print "SYN\t" version
+        if (name == "prettyplease") print "PRETTY\t" version
         if (name == "bindgen") print "BINDGEN\t" version
         next
     }
@@ -58,6 +64,11 @@ syn_versions=()
 while IFS=$'\t' read -r _ v; do
     syn_versions+=("$v")
 done < <(grep '^SYN' <<<"$records" || true)
+
+pretty_versions=()
+while IFS=$'\t' read -r _ v; do
+    pretty_versions+=("$v")
+done < <(grep '^PRETTY' <<<"$records" || true)
 
 syn2=""
 for v in "${syn_versions[@]+"${syn_versions[@]}"}"; do
@@ -83,6 +94,23 @@ for bv in $bindgen_versions; do
     while IFS=$'\t' read -r _ dep_bv line dep; do
         [[ "$dep_bv" == "$bv" ]] || continue
         case "$dep" in
+            "prettyplease "* | "prettyplease")
+                if [[ "$dep" == "prettyplease" ]]; then
+                    # Cargo omits the version when the lock holds a single prettyplease.
+                    pp="${pretty_versions[0]:-}"
+                else
+                    pp="${dep#prettyplease }"
+                fi
+                if [[ "$pp" != 0.2.* ]]; then
+                    echo "::error file=${LOCK},line=${line}::bindgen ${bv} depends on \"${dep}\" (prettyplease ${pp}); only prettyplease 0.2 is built on syn 2, so the --features fips build will fail. Pin it back to prettyplease 0.2."
+                    echo "  Fix: in ${LOCK} line ${line} (the [[package]] name = \"bindgen\" block), change"
+                    echo "         \"${dep}\","
+                    echo "       to the prettyplease 0.2 entry that main's lock uses, then check:"
+                    echo "         cargo metadata --locked --format-version 1 > /dev/null"
+                    fail=1
+                fi
+                continue
+                ;;
             "syn "*) resolved="${dep#syn }" ;;
             # Cargo omits the version when the lock holds a single syn.
             "syn")   resolved="${syn_versions[0]:-}" ;;
@@ -111,5 +139,5 @@ if [[ "$fail" -ne 0 ]]; then
 fi
 
 if [[ "$checked" -ne 0 ]]; then
-    echo "check-lock-pins: OK (bindgen -> syn ${syn2:-2.x} pin intact)."
+    echo "check-lock-pins: OK (bindgen -> syn ${syn2:-2.x} and prettyplease 0.2 pins intact)."
 fi

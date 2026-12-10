@@ -34,195 +34,180 @@
 //! per frame and exhaust memory.
 //!
 //! This module is the panic-free counterpart: a static lookup table
-//! built at compile time from the standard MAVLink common-dialect
-//! values, exposed through a single `crc_extra` function that returns
-//! `Option<u8>`. Callers that get `None` reject the frame with
+//! of MAVLink `crc_extra` values, exposed through a single `crc_extra`
+//! function that returns `Option<u8>`. Callers that get `None` reject the frame with
 //! [`crate::error::MavlinkError::UnknownMessageId`] — no allocation,
 //! no panic, no per-frame slow path.
 //!
-//! # Why a hand-rolled table, not a dialect crate
+//! # The table decides which messages the router passes
 //!
-//! `rustgate-mavlink` deliberately avoids pulling in a generated
-//! MAVLink dialect crate so that the framing layer stays
-//! protocol-agnostic and the build does not depend on `mavlink-codegen`
-//! at edit time. The table here covers the message IDs the rustgate
-//! workspace actually inspects (HEARTBEAT, common position/attitude
-//! frames, command frames, signing-relevant control messages) and
-//! is exhaustively listed inline so reviewers can see exactly which
-//! catalogue entries the security boundary trusts. Adding a new
-//! message ID is a one-line PR.
+//! The decoder rejects a frame whose `MSG_ID` is not in this table, and
+//! verifies the CRC of the frames it accepts against these values.
+//! Authorization rules match destinations, not message IDs, so adding a
+//! row exposes that message to every recipient, under whatever the
+//! obligation actuators do with it. Rows added since #1852 meet these
+//! rules, and new rows must too. The message:
 //!
-//! Values come from the upstream
-//! [`message_definitions/v1.0/common.xml`](https://github.com/mavlink/mavlink)
-//! `crc_extra` field, cross-checked against `pymavlink`'s
-//! `message_crcs` constant in `mavutil.py` for the messages listed.
+//! - carries no coordinates,
+//! - carries no credential,
+//! - is not a command or a write to the vehicle, and
+//! - is not part of a multi-frame transfer, which the router does not
+//!   keep in order.
+//!
+//! The original 69 hand-picked IDs predate these rules. They include
+//! position reports (`GPS_RAW_INT`, mission items, position targets),
+//! commands and writes (`COMMAND_LONG`, `SET_MODE`, `PARAM_SET`) and
+//! credential-bearing messages (`AUTH_KEY`, `SETUP_SIGNING`). Keeping
+//! those out of the wrong hands is the job of the listener's credential
+//! filter (#1854) and the obligation actuators (#1858), not this table.
+//!
+//! The 36 added rows are routine telemetry autopilots stream (radio,
+//! timesync, battery, power, IMU, pressure, estimator and EKF status,
+//! vibration, wind, rangefinder, compass calibration, engine and ESC
+//! telemetry). Messages with coordinates, such as `HOME_POSITION`, stay
+//! out. `table_ids_are_pinned` lists every ID, so a change to the set is
+//! a deliberate, reviewed edit.
+//!
+//! # Values come from the official dialect
+//!
+//! `tests/crc_extra_official.rs` checks every row against the official
+//! `mavlink` crate (`mavlink/rust-mavlink`), a dev-dependency only: the
+//! ID must exist in the `ardupilotmega` dialect (which includes
+//! `common`) with the same `crc_extra`. To add a message, take its row
+//! from `cargo test -p rustgate-mavlink --test crc_extra_official --
+//! --ignored --nocapture print_table`, which prints the whole dialect.
+//!
+//! The official crate is not used at runtime: its `Message::extra_crc`
+//! returns `0` for an ID it does not know, where this module must
+//! answer `None`, and it would put generated code for every message
+//! into the frame-parsing path.
 
 /// Lookup the CRC-EXTRA byte for a given MAVLink `MSG_ID`.
 ///
-/// Returns `Some(crc_extra)` when the ID is in the standard
-/// common-dialect catalogue and `None` when it is not — callers that
-/// must verify the CRC reject the frame on `None` rather than guessing
-/// or panicking.
+/// Returns `Some(crc_extra)` when the ID is in the table and `None`
+/// when it is not. Callers reject the frame on `None` rather than
+/// guessing or panicking.
 ///
-/// The lookup is `O(MSG_ID_TABLE.len())` worst case, but the table is
-/// small (well under 100 entries) and the linear scan stays in L1 for
-/// the duration of the frame decode. Switching to a perfect hash is
-/// queued behind the dialect-import work and would not change the
-/// public API.
+/// A binary search over a sorted static table: no allocation, no
+/// panic, at most eight comparisons.
 #[must_use]
 pub fn crc_extra(msg_id: u32) -> Option<u8> {
     MSG_ID_TABLE
-        .iter()
-        .copied()
-        .find_map(|(id, extra)| if id == msg_id { Some(extra) } else { None })
+        .binary_search_by_key(&msg_id, |&(id, _)| id)
+        .ok()
+        .and_then(|index| MSG_ID_TABLE.get(index))
+        .map(|&(_, extra)| extra)
 }
 
-/// Static `(msg_id, crc_extra)` table covering the common-dialect IDs
-/// the rustgate workspace inspects.
-///
-/// Keep entries sorted by `msg_id` ascending so a reviewer adding a new
-/// row can locate the insertion point by binary intuition without
-/// running a sort. The values are the canonical `crc_extra` constants
-/// from `message_definitions/v1.0/common.xml`.
+/// Static `(msg_id, crc_extra)` table, sorted by `msg_id` with no
+/// duplicates (the lookup binary-searches it). See the module docs for
+/// what may be added.
 const MSG_ID_TABLE: &[(u32, u8)] = &[
-    // HEARTBEAT — MSG_ID 0, the canonical presence ping.
-    (0, 50),
-    // SYS_STATUS — MSG_ID 1, vehicle health snapshot.
-    (1, 124),
-    // SYSTEM_TIME — MSG_ID 2, UTC clock distribution.
-    (2, 137),
-    // PING — MSG_ID 4, latency probe.
-    (4, 237),
-    // CHANGE_OPERATOR_CONTROL — MSG_ID 5, GCS authority transfer.
-    (5, 217),
-    // CHANGE_OPERATOR_CONTROL_ACK — MSG_ID 6.
-    (6, 104),
-    // AUTH_KEY — MSG_ID 7, legacy authentication.
-    (7, 119),
-    // SET_MODE — MSG_ID 11, vehicle mode change.
-    (11, 89),
-    // PARAM_REQUEST_READ — MSG_ID 20.
-    (20, 214),
-    // PARAM_REQUEST_LIST — MSG_ID 21.
-    (21, 159),
-    // PARAM_VALUE — MSG_ID 22.
-    (22, 220),
-    // PARAM_SET — MSG_ID 23.
-    (23, 168),
-    // GPS_RAW_INT — MSG_ID 24.
-    (24, 24),
-    // GPS_STATUS — MSG_ID 25.
-    (25, 23),
-    // SCALED_IMU — MSG_ID 26.
-    (26, 170),
-    // RAW_IMU — MSG_ID 27.
-    (27, 144),
-    // RAW_PRESSURE — MSG_ID 28.
-    (28, 67),
-    // SCALED_PRESSURE — MSG_ID 29.
-    (29, 115),
-    // ATTITUDE — MSG_ID 30, vehicle orientation.
-    (30, 39),
-    // ATTITUDE_QUATERNION — MSG_ID 31.
-    (31, 246),
-    // LOCAL_POSITION_NED — MSG_ID 32.
-    (32, 185),
-    // GLOBAL_POSITION_INT — MSG_ID 33, the canonical position frame.
-    (33, 104),
-    // RC_CHANNELS_SCALED — MSG_ID 34.
-    (34, 237),
-    // RC_CHANNELS_RAW — MSG_ID 35.
-    (35, 244),
-    // SERVO_OUTPUT_RAW — MSG_ID 36.
-    (36, 222),
-    // MISSION_REQUEST_PARTIAL_LIST — MSG_ID 37.
-    (37, 212),
-    // MISSION_WRITE_PARTIAL_LIST — MSG_ID 38.
-    (38, 9),
-    // MISSION_ITEM — MSG_ID 39.
-    (39, 254),
-    // MISSION_REQUEST — MSG_ID 40.
-    (40, 230),
-    // MISSION_SET_CURRENT — MSG_ID 41.
-    (41, 28),
-    // MISSION_CURRENT — MSG_ID 42.
-    (42, 28),
-    // MISSION_REQUEST_LIST — MSG_ID 43.
-    (43, 132),
-    // MISSION_COUNT — MSG_ID 44.
-    (44, 221),
-    // MISSION_CLEAR_ALL — MSG_ID 45.
-    (45, 232),
-    // MISSION_ITEM_REACHED — MSG_ID 46.
-    (46, 11),
-    // MISSION_ACK — MSG_ID 47.
-    (47, 153),
-    // SET_GPS_GLOBAL_ORIGIN — MSG_ID 48.
-    (48, 41),
-    // GPS_GLOBAL_ORIGIN — MSG_ID 49.
-    (49, 39),
-    // PARAM_MAP_RC — MSG_ID 50.
-    (50, 78),
-    // MISSION_REQUEST_INT — MSG_ID 51.
-    (51, 196),
-    // SAFETY_SET_ALLOWED_AREA — MSG_ID 54.
-    (54, 15),
-    // SAFETY_ALLOWED_AREA — MSG_ID 55.
-    (55, 3),
-    // ATTITUDE_QUATERNION_COV — MSG_ID 61.
-    (61, 167),
-    // NAV_CONTROLLER_OUTPUT — MSG_ID 62.
-    (62, 183),
-    // GLOBAL_POSITION_INT_COV — MSG_ID 63.
-    (63, 119),
-    // LOCAL_POSITION_NED_COV — MSG_ID 64.
-    (64, 191),
-    // RC_CHANNELS — MSG_ID 65.
-    (65, 118),
-    // REQUEST_DATA_STREAM — MSG_ID 66.
-    (66, 148),
-    // DATA_STREAM — MSG_ID 67.
-    (67, 21),
-    // MANUAL_CONTROL — MSG_ID 69.
-    (69, 243),
-    // RC_CHANNELS_OVERRIDE — MSG_ID 70.
-    (70, 124),
-    // MISSION_ITEM_INT — MSG_ID 73.
-    (73, 38),
-    // VFR_HUD — MSG_ID 74.
-    (74, 20),
-    // COMMAND_INT — MSG_ID 75.
-    (75, 158),
-    // COMMAND_LONG — MSG_ID 76, the canonical command frame.
-    (76, 152),
-    // COMMAND_ACK — MSG_ID 77.
-    (77, 143),
-    // COMMAND_CANCEL — MSG_ID 80.
-    (80, 14),
-    // MANUAL_SETPOINT — MSG_ID 81.
-    (81, 106),
-    // SET_ATTITUDE_TARGET — MSG_ID 82.
-    (82, 49),
-    // ATTITUDE_TARGET — MSG_ID 83.
-    (83, 22),
-    // SET_POSITION_TARGET_LOCAL_NED — MSG_ID 84.
-    (84, 143),
-    // POSITION_TARGET_LOCAL_NED — MSG_ID 85.
-    (85, 140),
-    // SET_POSITION_TARGET_GLOBAL_INT — MSG_ID 86.
-    (86, 5),
-    // POSITION_TARGET_GLOBAL_INT — MSG_ID 87.
-    (87, 150),
-    // STATUSTEXT — MSG_ID 253, the canonical operator log line.
-    (253, 83),
-    // DEBUG — MSG_ID 254.
-    (254, 46),
-    // SETUP_SIGNING — MSG_ID 256, the v2 signing key configuration message.
-    (256, 71),
-    // BUTTON_CHANGE — MSG_ID 257.
-    (257, 131),
-    // PROTOCOL_VERSION — MSG_ID 300.
-    (300, 217),
+    (0, 50),      // HEARTBEAT
+    (1, 124),     // SYS_STATUS
+    (2, 137),     // SYSTEM_TIME
+    (4, 237),     // PING
+    (5, 217),     // CHANGE_OPERATOR_CONTROL
+    (6, 104),     // CHANGE_OPERATOR_CONTROL_ACK
+    (7, 119),     // AUTH_KEY
+    (11, 89),     // SET_MODE
+    (20, 214),    // PARAM_REQUEST_READ
+    (21, 159),    // PARAM_REQUEST_LIST
+    (22, 220),    // PARAM_VALUE
+    (23, 168),    // PARAM_SET
+    (24, 24),     // GPS_RAW_INT
+    (25, 23),     // GPS_STATUS
+    (26, 170),    // SCALED_IMU
+    (27, 144),    // RAW_IMU
+    (28, 67),     // RAW_PRESSURE
+    (29, 115),    // SCALED_PRESSURE
+    (30, 39),     // ATTITUDE
+    (31, 246),    // ATTITUDE_QUATERNION
+    (32, 185),    // LOCAL_POSITION_NED
+    (33, 104),    // GLOBAL_POSITION_INT
+    (34, 237),    // RC_CHANNELS_SCALED
+    (35, 244),    // RC_CHANNELS_RAW
+    (36, 222),    // SERVO_OUTPUT_RAW
+    (37, 212),    // MISSION_REQUEST_PARTIAL_LIST
+    (38, 9),      // MISSION_WRITE_PARTIAL_LIST
+    (39, 254),    // MISSION_ITEM
+    (40, 230),    // MISSION_REQUEST
+    (41, 28),     // MISSION_SET_CURRENT
+    (42, 28),     // MISSION_CURRENT
+    (43, 132),    // MISSION_REQUEST_LIST
+    (44, 221),    // MISSION_COUNT
+    (45, 232),    // MISSION_CLEAR_ALL
+    (46, 11),     // MISSION_ITEM_REACHED
+    (47, 153),    // MISSION_ACK
+    (48, 41),     // SET_GPS_GLOBAL_ORIGIN
+    (49, 39),     // GPS_GLOBAL_ORIGIN
+    (50, 78),     // PARAM_MAP_RC
+    (51, 196),    // MISSION_REQUEST_INT
+    (54, 15),     // SAFETY_SET_ALLOWED_AREA
+    (55, 3),      // SAFETY_ALLOWED_AREA
+    (61, 167),    // ATTITUDE_QUATERNION_COV
+    (62, 183),    // NAV_CONTROLLER_OUTPUT
+    (63, 119),    // GLOBAL_POSITION_INT_COV
+    (64, 191),    // LOCAL_POSITION_NED_COV
+    (65, 118),    // RC_CHANNELS
+    (66, 148),    // REQUEST_DATA_STREAM
+    (67, 21),     // DATA_STREAM
+    (69, 243),    // MANUAL_CONTROL
+    (70, 124),    // RC_CHANNELS_OVERRIDE
+    (73, 38),     // MISSION_ITEM_INT
+    (74, 20),     // VFR_HUD
+    (75, 158),    // COMMAND_INT
+    (76, 152),    // COMMAND_LONG
+    (77, 143),    // COMMAND_ACK
+    (80, 14),     // COMMAND_CANCEL
+    (81, 106),    // MANUAL_SETPOINT
+    (82, 49),     // SET_ATTITUDE_TARGET
+    (83, 22),     // ATTITUDE_TARGET
+    (84, 143),    // SET_POSITION_TARGET_LOCAL_NED
+    (85, 140),    // POSITION_TARGET_LOCAL_NED
+    (86, 5),      // SET_POSITION_TARGET_GLOBAL_INT
+    (87, 150),    // POSITION_TARGET_GLOBAL_INT
+    (105, 93),    // HIGHRES_IMU
+    (109, 185),   // RADIO_STATUS
+    (111, 34),    // TIMESYNC
+    (116, 76),    // SCALED_IMU2
+    (125, 203),   // POWER_STATUS
+    (129, 46),    // SCALED_IMU3
+    (132, 85),    // DISTANCE_SENSOR
+    (137, 195),   // SCALED_PRESSURE2
+    (143, 131),   // SCALED_PRESSURE3
+    (147, 154),   // BATTERY_STATUS
+    (148, 178),   // AUTOPILOT_VERSION
+    (150, 134),   // SENSOR_OFFSETS
+    (152, 208),   // MEMINFO
+    (163, 127),   // AHRS
+    (165, 21),    // HWSTATUS
+    (166, 21),    // RADIO
+    (168, 1),     // WIND
+    (173, 83),    // RANGEFINDER
+    (191, 92),    // MAG_CAL_PROGRESS
+    (192, 36),    // MAG_CAL_REPORT
+    (193, 71),    // EKF_STATUS_REPORT
+    (225, 208),   // EFI_STATUS
+    (230, 163),   // ESTIMATOR_STATUS
+    (231, 105),   // WIND_COV
+    (241, 90),    // VIBRATION
+    (245, 130),   // EXTENDED_SYS_STATE
+    (253, 83),    // STATUSTEXT
+    (254, 46),    // DEBUG
+    (256, 71),    // SETUP_SIGNING
+    (257, 131),   // BUTTON_CHANGE
+    (290, 251),   // ESC_INFO
+    (291, 10),    // ESC_STATUS
+    (300, 217),   // PROTOCOL_VERSION
+    (11030, 144), // ESC_TELEMETRY_1_TO_4
+    (11031, 133), // ESC_TELEMETRY_5_TO_8
+    (11032, 85),  // ESC_TELEMETRY_9_TO_12
+    (11040, 132), // ESC_TELEMETRY_13_TO_16
+    (11041, 208), // ESC_TELEMETRY_17_TO_20
+    (11042, 201), // ESC_TELEMETRY_21_TO_24
+    (11043, 193), // ESC_TELEMETRY_25_TO_28
+    (11044, 189), // ESC_TELEMETRY_29_TO_32
 ];
 
 #[cfg(test)]
@@ -250,6 +235,26 @@ mod tests {
     }
 
     #[test]
+    fn routine_autopilot_traffic_resolves() {
+        // Messages autopilots send without being asked. Each was
+        // missing from the earlier hand-picked table, so a real
+        // vehicle's frames were rejected as `UnknownMessageId` (#1852).
+        for (id, extra) in [
+            (109, 185),   // RADIO_STATUS
+            (111, 34),    // TIMESYNC
+            (147, 154),   // BATTERY_STATUS
+            (148, 178),   // AUTOPILOT_VERSION
+            (193, 71),    // EKF_STATUS_REPORT
+            (230, 163),   // ESTIMATOR_STATUS
+            (241, 90),    // VIBRATION
+            (245, 130),   // EXTENDED_SYS_STATE
+            (11030, 144), // ESC_TELEMETRY_1_TO_4
+        ] {
+            assert_eq!(crc_extra(id), Some(extra), "MSG_ID {id}");
+        }
+    }
+
+    #[test]
     fn unknown_message_id_returns_none_no_panic() {
         // The whole point of the F-73 hardening: the API must never
         // panic on an attacker-supplied MSG_ID, no matter how absurd.
@@ -260,15 +265,55 @@ mod tests {
         // 19 sits between PARAM_REQUEST_READ (20) and SET_MODE (11) —
         // a deliberate gap-walker.
         assert_eq!(crc_extra(19), None);
-        // Just above the highest table entry.
-        assert_eq!(crc_extra(301), None);
+        // Just above the highest table entry (ESC_TELEMETRY_29_TO_32).
+        assert_eq!(crc_extra(11_045), None);
+        // Top of the 24-bit MAVLink v2 MSG_ID space.
+        assert_eq!(crc_extra(0x00FF_FFFF), None);
+    }
+
+    #[test]
+    fn position_bearing_messages_stay_out() {
+        // These carry coordinates the masking obligations cannot strip
+        // yet, so accepting them would forward real positions under a
+        // MaskPoint policy. Adding one must come with a masker.
+        for id in [
+            124,    // GPS2_RAW
+            178,    // AHRS2
+            182,    // AHRS3
+            235,    // HIGH_LATENCY2
+            242,    // HOME_POSITION
+            246,    // ADSB_VEHICLE
+            301,    // AIS_VESSEL
+            12_901, // OPEN_DRONE_ID_LOCATION
+            12_904, // OPEN_DRONE_ID_SYSTEM
+        ] {
+            assert_eq!(crc_extra(id), None, "MSG_ID {id}");
+        }
+    }
+
+    #[test]
+    fn table_ids_are_pinned() {
+        // Every accepted message is listed here, so swapping a row for a
+        // message that breaks the rules in the module docs fails review
+        // and this test, not just a row count.
+        let ids: Vec<u32> = MSG_ID_TABLE.iter().map(|&(id, _)| id).collect();
+        assert_eq!(
+            ids,
+            [
+                0, 1, 2, 4, 5, 6, 7, 11, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+                34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 54, 55, 61,
+                62, 63, 64, 65, 66, 67, 69, 70, 73, 74, 75, 76, 77, 80, 81, 82, 83, 84, 85, 86, 87,
+                105, 109, 111, 116, 125, 129, 132, 137, 143, 147, 148, 150, 152, 163, 165, 166,
+                168, 173, 191, 192, 193, 225, 230, 231, 241, 245, 253, 254, 256, 257, 290, 291,
+                300, 11030, 11031, 11032, 11040, 11041, 11042, 11043, 11044,
+            ]
+        );
     }
 
     #[test]
     fn table_is_sorted_by_msg_id() {
-        // The doc comment promises ascending order so reviewers can
-        // locate insertion points by intuition. Pin the invariant so
-        // a copy-paste mistake breaks the build.
+        // `crc_extra` binary-searches the table, so an out-of-order row
+        // makes real IDs look unknown. Pin ascending order.
         let mut prev: Option<u32> = None;
         for &(id, _) in MSG_ID_TABLE {
             if let Some(p) = prev {
@@ -280,8 +325,8 @@ mod tests {
 
     #[test]
     fn table_has_no_duplicate_msg_ids() {
-        // The lookup short-circuits on first match, so a duplicate row
-        // would silently shadow the second. Pin the invariant.
+        // With binary search a duplicate ID returns either row, so the
+        // table must hold each ID once.
         let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
         for &(id, _) in MSG_ID_TABLE {
             assert!(seen.insert(id), "duplicate MSG_ID in CRC-EXTRA table: {id}");
