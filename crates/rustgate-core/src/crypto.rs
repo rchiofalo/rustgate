@@ -163,7 +163,7 @@ mod tests {
         let data = b"Hi There";
         let expected_hex = "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7";
         let tag = hmac_sha256_tag(&key, data).unwrap();
-        assert_eq!(hex_encode(&tag), expected_hex);
+        assert_eq!(hex::encode(&tag), expected_hex);
     }
 
     #[test]
@@ -269,16 +269,5 @@ mod tests {
         let a = hmac_sha256_tag(key, b"data-a").unwrap();
         let b = hmac_sha256_tag(key, b"data-b").unwrap();
         assert_ne!(a, b);
-    }
-
-    /// Tiny hex encoder for the RFC 4231 test vector. Avoids pulling
-    /// `hex` into rustgate-core's dependency surface just to assert
-    /// against a published test vector.
-    fn hex_encode(bytes: &[u8]) -> String {
-        let mut out = String::with_capacity(bytes.len() * 2);
-        for byte in bytes {
-            out.push_str(&format!("{byte:02x}"));
-        }
-        out
     }
 }

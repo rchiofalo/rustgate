@@ -159,7 +159,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-91 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+90 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -190,7 +190,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>cedar_backend</code> (<code>src/cedar_backend.rs</code>, <code>cfg(feature = "cedar")</code>): 16 functions</summary>
+<summary><code>cedar_backend</code> (<code>src/cedar_backend.rs</code>, <code>cfg(feature = "cedar")</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -199,7 +199,6 @@ No functions: this module only declares types, constants or child modules.
 | [`from_file`](src/cedar_backend.rs) | method | `CedarBackend` | pub | Load a Cedar policy from a file path. |
 | [`with_entities`](src/cedar_backend.rs) | method | `CedarBackend` | pub | Builder: override the entity store. |
 | [`stable_id`](src/cedar_backend.rs) | fn |  | private |  |
-| [`hex_encode`](src/cedar_backend.rs) | fn |  | private |  |
 | [`action_name`](src/cedar_backend.rs) | fn |  | private |  |
 | [`resource_uid_str`](src/cedar_backend.rs) | fn |  | private | Build the resource entity UID literal, or return `None` if any component escapes to the empty string. |
 | [`escape`](src/cedar_backend.rs) | fn |  | private | Minimal escape: strip double-quotes, backslashes, and control characters so the entity id remains a valid Cedar literal. |

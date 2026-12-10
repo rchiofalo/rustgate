@@ -196,25 +196,6 @@ impl fmt::Display for TraceContext {
     }
 }
 
-/// Decode a single hex byte from two ASCII hex characters. Returns
-/// `None` when either character is not a hex digit. Inlined into the
-/// parser hot path so the per-character branch is one cmov on the happy
-/// path.
-fn decode_hex_byte(hi: u8, lo: u8) -> Option<u8> {
-    let h = hex_nibble(hi)?;
-    let l = hex_nibble(lo)?;
-    Some((h << 4) | l)
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
 fn decode_hex_field<const N: usize>(
     s: &str,
     field: &'static str,
@@ -227,13 +208,11 @@ fn decode_hex_field<const N: usize>(
             got: s.len(),
         });
     }
-    let bytes = s.as_bytes();
+    // The length is already pinned above, so the only error left is a
+    // non-hex character. `hex` accepts either case; Display re-emits
+    // lowercase.
     let mut out = [0u8; N];
-    for (i, slot) in out.iter_mut().enumerate() {
-        let hi = bytes[i * 2];
-        let lo = bytes[i * 2 + 1];
-        *slot = decode_hex_byte(hi, lo).ok_or(ParseTraceparentError::NonHex { field })?;
-    }
+    hex::decode_to_slice(s, &mut out).map_err(|_| ParseTraceparentError::NonHex { field })?;
     Ok(out)
 }
 
@@ -440,8 +419,8 @@ mod tests {
 
     #[test]
     fn traceparent_uppercase_hex_is_normalized_to_lowercase_on_display() {
-        // The parser tolerates uppercase hex (per `hex_nibble`) but the
-        // canonical wire form is lowercase (W3C section 3.2.1).
+        // The parser tolerates uppercase hex (via `hex::decode_to_slice`)
+        // but the canonical wire form is lowercase (W3C section 3.2.1).
         // Round-trip an uppercase input through Display and assert it
         // emerges lowercase.
         let upper = "00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01";
