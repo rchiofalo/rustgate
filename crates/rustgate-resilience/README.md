@@ -102,4 +102,163 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-enrollment`](../rustgate-enrollment/README.md), [`rustgate-federation`](../rustgate-federation/README.md), [`rustgate-guard`](../rustgate-guard/README.md), [`rustgate-http`](../rustgate-http/README.md), [`rustgate-mqtt`](../rustgate-mqtt/README.md), [`rustgate-nats`](../rustgate-nats/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-server`](../rustgate-server/README.md), [`rustgate-transport`](../rustgate-transport/README.md), [`rustgate-websocket`](../rustgate-websocket/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-resilience"]
+  c_m_20_lib_20_backpressure["backpressure"]
+  c_m_20_lib_20_circuit["circuit"]
+  c_m_20_lib_20_conn__rate__limiter["conn_rate_limiter"]
+  c_m_20_lib_20_reconnect["reconnect"]
+  c_m_20_lib_20_retry["retry"]
+  c_m_20_lib_20_sliding__window["sliding_window"]
+  c_m_20_lib_20_token__bucket["token_bucket"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_backpressure
+  c_m_20_lib_20_ --> c_m_20_lib_20_circuit
+  c_m_20_lib_20_ --> c_m_20_lib_20_conn__rate__limiter
+  c_m_20_lib_20_ --> c_m_20_lib_20_reconnect
+  c_m_20_lib_20_ --> c_m_20_lib_20_retry
+  c_m_20_lib_20_ --> c_m_20_lib_20_sliding__window
+  c_m_20_lib_20_ --> c_m_20_lib_20_token__bucket
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_sliding__window
+  c_m_20_lib_20_conn__rate__limiter -.-> c_m_20_lib_20_sliding__window
+  class c_m_20_lib_20_,c_m_20_lib_20_backpressure,c_m_20_lib_20_circuit,c_m_20_lib_20_conn__rate__limiter,c_m_20_lib_20_reconnect,c_m_20_lib_20_retry,c_m_20_lib_20_sliding__window,c_m_20_lib_20_token__bucket foundation
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+58 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>backpressure</code> (<code>src/backpressure.rs</code>): 20 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/backpressure.rs#L154) | trait impl method | `Debug for BackpressureGate` | trait |  |
+| [`new`](src/backpressure.rs#L169) | method | `BackpressureGate` | pub | Create a new gate with the given high-water mark. The low-water |
+| [`with_limits`](src/backpressure.rs#L183) | method | `BackpressureGate` | pub | Create a new gate with explicit high-water and low-water marks. |
+| [`with_resume_dwell`](src/backpressure.rs#L220) | method | `BackpressureGate` | pub | Set the minimum time the counter must stay at/below the |
+| [`set_on_deferred`](src/backpressure.rs#L243) | method | `BackpressureGate` | pub | Register a callback invoked each time the accept loop is deferred |
+| [`set_on_bytes_changed`](src/backpressure.rs#L266) | method | `BackpressureGate` | pub | Register a callback invoked on every byte-count change. Typically |
+| [`high_water`](src/backpressure.rs#L282) | method | `BackpressureGate` | pub | High-water mark in bytes. |
+| [`low_water`](src/backpressure.rs#L287) | method | `BackpressureGate` | pub | Low-water mark in bytes. |
+| [`resume_dwell`](src/backpressure.rs#L293) | method | `BackpressureGate` | pub | Minimum time the counter must stay at/below the low-water mark |
+| [`current`](src/backpressure.rs#L298) | method | `BackpressureGate` | pub | Current tracked queued bytes. |
+| [`is_admitting`](src/backpressure.rs#L304) | method | `BackpressureGate` | pub | Returns `true` if the gate is currently admitting new connections |
+| [`add`](src/backpressure.rs#L309) | method | `BackpressureGate` | pub | Add `n` bytes to the counter. Trips the high-water mark if crossed. |
+| [`sub`](src/backpressure.rs#L340) | method | `BackpressureGate` | pub | Subtract `n` bytes from the counter. Wakes the accept loop if the |
+| [`try_resume`](src/backpressure.rs#L377) | method | `BackpressureGate` | private | Attempt to clear the `blocking` flag if (a) we are currently |
+| [`now_ticks_nonzero`](src/backpressure.rs#L411) | method | `BackpressureGate` | private | Current tick count (nanos since `dwell_epoch`), forced non-zero |
+| [`wait_for_capacity`](src/backpressure.rs#L432) | async method | `BackpressureGate` | pub | Park the caller until the gate is below the low-water mark. |
+| [`acquire`](src/backpressure.rs#L470) | method | `BackpressureGate` | pub | Acquire a permit sized for `n` bytes. The permit releases the |
+| [`bytes`](src/backpressure.rs#L488) | method | `BackpressurePermit` | pub | Number of bytes reserved by this permit. |
+| [`fmt`](src/backpressure.rs#L494) | trait impl method | `Debug for BackpressurePermit` | trait |  |
+| [`drop`](src/backpressure.rs#L502) | trait impl method | `Drop for BackpressurePermit` | trait |  |
+
+</details>
+
+<details>
+<summary><code>circuit</code> (<code>src/circuit.rs</code>): 12 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/circuit.rs#L93) | trait impl method | `Debug for CircuitBreaker` | trait |  |
+| [`new`](src/circuit.rs#L124) | method | `CircuitBreaker` | pub | Create a new circuit breaker. |
+| [`with_on_state_change`](src/circuit.rs#L158) | method | `CircuitBreaker` | pub | Attach an on-state-change callback (builder). |
+| [`notify_state_change`](src/circuit.rs#L166) | method | `CircuitBreaker` | private | Fire the on-state-change callback if one is configured. |
+| [`allow_request`](src/circuit.rs#L179) | method | `CircuitBreaker` | pub | Returns `true` if the request should be allowed through. |
+| [`record_success`](src/circuit.rs#L205) | method | `CircuitBreaker` | pub | Record a successful request. |
+| [`record_failure`](src/circuit.rs#L226) | method | `CircuitBreaker` | pub | Record a failed request. May trip the circuit to Open. |
+| [`state_value`](src/circuit.rs#L252) | method | `CircuitBreaker` | pub | Current state as a numeric value. |
+| [`is_closed`](src/circuit.rs#L257) | method | `CircuitBreaker` | pub | Returns `true` if the circuit is currently closed (healthy). |
+| [`close`](src/circuit.rs#L262) | method | `CircuitBreaker` | private | Transition to Closed state, resetting all counters. |
+| [`trip`](src/circuit.rs#L274) | method | `CircuitBreaker` | private | Transition to Open state, recording the current timestamp. |
+| [`try_half_open`](src/circuit.rs#L291) | method | `CircuitBreaker` | private | Attempt to transition from Open → HalfOpen if cooldown elapsed. |
+
+</details>
+
+<details>
+<summary><code>conn_rate_limiter</code> (<code>src/conn_rate_limiter.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/conn_rate_limiter.rs#L65) | method | `ConnRateLimiter` | pub | Create a rate limiter that allows `max_connections` per IP within `window`. |
+| [`with_max_tracked_ips`](src/conn_rate_limiter.rs#L75) | method | `ConnRateLimiter` | pub | Override the tracked-IP map cap. Primarily useful for tests that |
+| [`is_limited`](src/conn_rate_limiter.rs#L85) | method | `ConnRateLimiter` | pub | Returns `true` if the IP should be rejected (rate-limited). |
+| [`fmt`](src/conn_rate_limiter.rs#L95) | trait impl method | `Debug for ConnRateLimiter` | trait |  |
+
+</details>
+
+<details>
+<summary><code>reconnect</code> (<code>src/reconnect.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`backoff_delay`](src/reconnect.rs#L28) | fn |  | pub | Calculate exponential backoff delay. |
+| [`should_stop_reconnecting`](src/reconnect.rs#L38) | fn |  | pub | Check whether reconnection attempts should stop. |
+
+</details>
+
+<details>
+<summary><code>retry</code> (<code>src/retry.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`backoff_with_jitter`](src/retry.rs#L35) | fn |  | pub | Calculate exponential backoff delay with random jitter. |
+| [`is_retryable_status`](src/retry.rs#L64) | fn |  | pub | Returns `true` if the HTTP status code is retryable. |
+
+</details>
+
+<details>
+<summary><code>sliding_window</code> (<code>src/sliding_window.rs</code>): 12 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/sliding_window.rs#L90) | method | `SlidingWindowLimiter` | pub | Create a limiter that allows `max` events per key within `window`. |
+| [`with_sweep_interval`](src/sliding_window.rs#L109) | method | `SlidingWindowLimiter` | pub | Override the entries-since-last-sweep threshold for lazy prune. |
+| [`with_max_tracked_keys`](src/sliding_window.rs#L117) | method | `SlidingWindowLimiter` | pub | Override the tracked-key map cap. Useful for tests that want to |
+| [`with_ipv6_64_collapse`](src/sliding_window.rs#L126) | method | `SlidingWindowLimiter` | pub | Enable `/64` prefix collapsing for IPv6 keys. Required for |
+| [`max`](src/sliding_window.rs#L132) | method | `SlidingWindowLimiter` | pub | Configured maximum events per key within the window. |
+| [`window`](src/sliding_window.rs#L137) | method | `SlidingWindowLimiter` | pub | Configured sliding-window duration. |
+| [`category`](src/sliding_window.rs#L142) | method | `SlidingWindowLimiter` | pub | Configured audit category label. |
+| [`try_check`](src/sliding_window.rs#L155) | method | `SlidingWindowLimiter` | pub | Returns `true` if the event from `key` is allowed (under the |
+| [`is_limited`](src/sliding_window.rs#L224) | method | `SlidingWindowLimiter` | pub | Convenience wrapper that samples `Instant::now()` internally. |
+| [`fmt`](src/sliding_window.rs#L230) | trait impl method | `Debug for SlidingWindowLimiter` | trait |  |
+| [`collapse_ipv6_64`](src/sliding_window.rs#L244) | fn |  | private | Canonicalize an IPv6 address to its `/64` prefix; pass IPv4 through |
+| [`format_peer`](src/sliding_window.rs#L261) | fn |  | private | Format an `IpAddr` for the audit `peer` field. We do not pre-mask |
+
+</details>
+
+<details>
+<summary><code>token_bucket</code> (<code>src/token_bucket.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/token_bucket.rs#L43) | method | `TokenBucket` | pub | Create a new token bucket. |
+| [`try_acquire`](src/token_bucket.rs#L61) | method | `TokenBucket` | pub | Try to consume one token. Returns `true` if the request is allowed. |
+| [`try_acquire_n`](src/token_bucket.rs#L85) | method | `TokenBucket` | pub | Try to consume `n` tokens at once. Returns `Ok(())` on success. |
+| [`current_tokens`](src/token_bucket.rs#L114) | method | `TokenBucket` | pub | Snapshot of the current token level. Lazily refills the bucket |
+| [`capacity`](src/token_bucket.rs#L130) | method | `TokenBucket` | pub | Configured maximum bucket capacity (tokens). Exposed so audit |
+| [`fmt`](src/token_bucket.rs#L149) | trait impl method | `Display for TokenBucketRejection` | trait |  |
+
+</details>
 <!-- END GENERATED -->

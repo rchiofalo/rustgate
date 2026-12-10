@@ -143,4 +143,792 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-admin`](../rustgate-admin/README.md), [`rustgate-archive`](../rustgate-archive/README.md), [`rustgate-asterix`](../rustgate-asterix/README.md), [`rustgate-authz`](../rustgate-authz/README.md), [`rustgate-core`](../rustgate-core/README.md), [`rustgate-correlation`](../rustgate-correlation/README.md), [`rustgate-cot`](../rustgate-cot/README.md), [`rustgate-dds`](../rustgate-dds/README.md), [`rustgate-dis`](../rustgate-dis/README.md), [`rustgate-enrollment`](../rustgate-enrollment/README.md), [`rustgate-federation`](../rustgate-federation/README.md), [`rustgate-foundry`](../rustgate-foundry/README.md), [`rustgate-guard`](../rustgate-guard/README.md), [`rustgate-http`](../rustgate-http/README.md), [`rustgate-inference`](../rustgate-inference/README.md), [`rustgate-lattice`](../rustgate-lattice/README.md), [`rustgate-link16`](../rustgate-link16/README.md), [`rustgate-mavlink`](../rustgate-mavlink/README.md), [`rustgate-meshtastic`](../rustgate-meshtastic/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md), [`rustgate-missions`](../rustgate-missions/README.md), [`rustgate-mqtt`](../rustgate-mqtt/README.md), [`rustgate-nats`](../rustgate-nats/README.md), [`rustgate-nffi`](../rustgate-nffi/README.md), [`rustgate-ogc-sensorthings`](../rustgate-ogc-sensorthings/README.md), [`rustgate-proto`](../rustgate-proto/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-sapient`](../rustgate-sapient/README.md), [`rustgate-stanag4586`](../rustgate-stanag4586/README.md), [`rustgate-tls`](../rustgate-tls/README.md), [`rustgate-transport`](../rustgate-transport/README.md), [`rustgate-vmf`](../rustgate-vmf/README.md), [`rustgate-websocket`](../rustgate-websocket/README.md)
 
 **Used by:** none
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_bin_20_rustgate_20_["rustgate-server"]
+  c_m_20_bin_20_rustgate_20_audit["audit"]
+  c_m_20_bin_20_rustgate_20_authz__reloader["authz_reloader"]
+  c_m_20_bin_20_rustgate_20_cli["cli"]
+  c_m_20_bin_20_rustgate_20_diagnostics["diagnostics"]
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_cert__info["cert_info"]
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__cert__expiry["check_cert_expiry"]
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__config["check_config"]
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_crl__info["crl_info"]
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_dump__state["dump_state"]
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_emit__schema["emit_schema<br/>cfg(feature = #quot;schema#quot;)"]
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_generate__config["generate_config"]
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_migrate__config["migrate_config"]
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_test__connection["test_connection"]
+  c_m_20_bin_20_rustgate_20_federation__reloader["federation_reloader<br/>cfg(feature = #quot;federation#quot;)"]
+  c_m_20_bin_20_rustgate_20_guard["guard<br/>cfg(feature = #quot;guard#quot;)"]
+  c_m_20_bin_20_rustgate_20_mavlink["mavlink"]
+  c_m_20_bin_20_rustgate_20_metrics["metrics<br/>cfg(feature = #quot;metrics#quot;)"]
+  c_m_20_bin_20_rustgate_20_mgmt__api["mgmt_api<br/>cfg(feature = #quot;metrics#quot;)"]
+  c_m_20_bin_20_rustgate_20_otel["otel<br/>cfg(feature = #quot;otel#quot;)"]
+  c_m_20_bin_20_rustgate_20_otel__metrics["otel_metrics<br/>cfg(all(feature = #quot;otel#quot;, feature = #quot;metrics#quot;))"]
+  c_m_20_bin_20_rustgate_20_session["session"]
+  c_m_20_bin_20_rustgate_20_setup["setup"]
+  c_m_20_bin_20_rustgate_20_siem["siem"]
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_format["format"]
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_layer["layer"]
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_redact["redact"]
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_transport["transport"]
+  c_m_20_bin_20_rustgate_20_tactical__ingress["tactical_ingress"]
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_audit
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_authz__reloader
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_diagnostics
+  c_m_20_bin_20_rustgate_20_diagnostics --> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_cert__info
+  c_m_20_bin_20_rustgate_20_diagnostics --> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__cert__expiry
+  c_m_20_bin_20_rustgate_20_diagnostics --> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__config
+  c_m_20_bin_20_rustgate_20_diagnostics --> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_crl__info
+  c_m_20_bin_20_rustgate_20_diagnostics --> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_dump__state
+  c_m_20_bin_20_rustgate_20_diagnostics --> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_emit__schema
+  c_m_20_bin_20_rustgate_20_diagnostics --> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_generate__config
+  c_m_20_bin_20_rustgate_20_diagnostics --> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_migrate__config
+  c_m_20_bin_20_rustgate_20_diagnostics --> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_test__connection
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_federation__reloader
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_guard
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_mavlink
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_metrics
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_mgmt__api
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_otel
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_otel__metrics
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_session
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_setup
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_siem
+  c_m_20_bin_20_rustgate_20_siem --> c_m_20_bin_20_rustgate_20_siem_3a__3a_format
+  c_m_20_bin_20_rustgate_20_siem --> c_m_20_bin_20_rustgate_20_siem_3a__3a_layer
+  c_m_20_bin_20_rustgate_20_siem --> c_m_20_bin_20_rustgate_20_siem_3a__3a_redact
+  c_m_20_bin_20_rustgate_20_siem --> c_m_20_bin_20_rustgate_20_siem_3a__3a_transport
+  c_m_20_bin_20_rustgate_20_ --> c_m_20_bin_20_rustgate_20_tactical__ingress
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_audit
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_authz__reloader
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_cert__info
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__cert__expiry
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__config
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_crl__info
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_dump__state
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_emit__schema
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_generate__config
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_migrate__config
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_test__connection
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_federation__reloader
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_guard
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_mavlink
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_metrics
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_mgmt__api
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_otel
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_otel__metrics
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_session
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_setup
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_siem
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_layer
+  c_m_20_bin_20_rustgate_20_ -.-> c_m_20_bin_20_rustgate_20_tactical__ingress
+  c_m_20_bin_20_rustgate_20_authz__reloader -.-> c_m_20_bin_20_rustgate_20_metrics
+  c_m_20_bin_20_rustgate_20_cli -.-> c_m_20_bin_20_rustgate_20_siem
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__config -.-> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_dump__state -.-> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_dump__state -.-> c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_crl__info
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_emit__schema -.-> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_generate__config -.-> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_guard -.-> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_mavlink -.-> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_mgmt__api -.-> c_m_20_bin_20_rustgate_20_metrics
+  c_m_20_bin_20_rustgate_20_session -.-> c_m_20_bin_20_rustgate_20_audit
+  c_m_20_bin_20_rustgate_20_session -.-> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_session -.-> c_m_20_bin_20_rustgate_20_metrics
+  c_m_20_bin_20_rustgate_20_setup -.-> c_m_20_bin_20_rustgate_20_cli
+  c_m_20_bin_20_rustgate_20_setup -.-> c_m_20_bin_20_rustgate_20_metrics
+  c_m_20_bin_20_rustgate_20_setup -.-> c_m_20_bin_20_rustgate_20_session
+  c_m_20_bin_20_rustgate_20_siem -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_format
+  c_m_20_bin_20_rustgate_20_siem -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_layer
+  c_m_20_bin_20_rustgate_20_siem -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_redact
+  c_m_20_bin_20_rustgate_20_siem -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_transport
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_format -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_layer
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_layer -.-> c_m_20_bin_20_rustgate_20_metrics
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_redact -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_layer
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_transport -.-> c_m_20_bin_20_rustgate_20_metrics
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_transport -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_format
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_transport -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_layer
+  c_m_20_bin_20_rustgate_20_siem_3a__3a_transport -.-> c_m_20_bin_20_rustgate_20_siem_3a__3a_redact
+  c_m_20_bin_20_rustgate_20_tactical__ingress -.-> c_m_20_bin_20_rustgate_20_cli
+  class c_m_20_bin_20_rustgate_20_,c_m_20_bin_20_rustgate_20_audit,c_m_20_bin_20_rustgate_20_authz__reloader,c_m_20_bin_20_rustgate_20_cli,c_m_20_bin_20_rustgate_20_diagnostics,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_cert__info,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__cert__expiry,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_check__config,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_crl__info,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_dump__state,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_generate__config,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_migrate__config,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_test__connection,c_m_20_bin_20_rustgate_20_mavlink,c_m_20_bin_20_rustgate_20_session,c_m_20_bin_20_rustgate_20_setup,c_m_20_bin_20_rustgate_20_siem,c_m_20_bin_20_rustgate_20_siem_3a__3a_format,c_m_20_bin_20_rustgate_20_siem_3a__3a_layer,c_m_20_bin_20_rustgate_20_siem_3a__3a_redact,c_m_20_bin_20_rustgate_20_siem_3a__3a_transport,c_m_20_bin_20_rustgate_20_tactical__ingress,c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_emit__schema,c_m_20_bin_20_rustgate_20_federation__reloader,c_m_20_bin_20_rustgate_20_guard,c_m_20_bin_20_rustgate_20_metrics,c_m_20_bin_20_rustgate_20_mgmt__api,c_m_20_bin_20_rustgate_20_otel,c_m_20_bin_20_rustgate_20_otel__metrics ops
+  class c_m_20_bin_20_rustgate_20_diagnostics_3a__3a_emit__schema,c_m_20_bin_20_rustgate_20_federation__reloader,c_m_20_bin_20_rustgate_20_guard,c_m_20_bin_20_rustgate_20_metrics,c_m_20_bin_20_rustgate_20_mgmt__api,c_m_20_bin_20_rustgate_20_otel,c_m_20_bin_20_rustgate_20_otel__metrics gated
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+427 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/main.rs</code>): 18 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/main.rs#L66) | method | `EncryptedLineWriter` | private |  |
+| [`pending_break`](src/main.rs#L103) | method | `AuditAnchorHandle` | private |  |
+| [`write`](src/main.rs#L113) | trait impl method | `Write for EncryptedLineWriter` | trait |  |
+| [`flush`](src/main.rs#L118) | trait impl method | `Write for EncryptedLineWriter` | trait |  |
+| [`main`](src/main.rs#L130) | fn |  | private |  |
+| [`build_entity_codec_registry`](src/main.rs#L705) | fn |  | private | Build the canonical [`rustgate_core::entity::EntityCodecRegistry`] wired |
+| [`run`](src/main.rs#L742) | async fn |  | private |  |
+| [`shutdown_signal`](src/main.rs#L2772) | async fn |  | private | Wait for SIGTERM or SIGINT (Ctrl-C). |
+| [`skipped`](src/main.rs#L2829) | method | `ComponentReloadOutcome` | private |  |
+| [`success`](src/main.rs#L2835) | method | `ComponentReloadOutcome` | private |  |
+| [`failure`](src/main.rs#L2842) | method | `ComponentReloadOutcome` | private |  |
+| [`reload_all_configs`](src/main.rs#L2881) | async fn |  | private | Reload server config components in sequence on a SIGHUP-style signal. |
+| [`reload_crl_file`](src/main.rs#L3095) | fn |  | private | Read and parse a CRL PEM file. Returns a summary with the entry count |
+| [`read_queue_key_file`](src/main.rs#L3114) | fn |  | private | Read a client-queue HMAC key file and return the decoded 32-byte key |
+| [`read_packages_integrity_key_file`](src/main.rs#L3154) | fn |  | private | Read the data-package store integrity key file and return the decoded (`cfg(all(feature = "metrics", feature = "missions"))`) |
+| [`build_tls_target`](src/main.rs#L3195) | fn |  | private | Read the on-disk PEM material for a `test-connection --tls` probe |
+| [`build_management_api_providers`](src/main.rs#L3260) | fn |  | private | Build the [`rustgate_admin::Providers`] bag for the expanded (`cfg(all(feature = "metrics", feature = "management-api"))`) |
+| [`compiled_features`](src/main.rs#L3416) | fn |  | private | Returns the list of feature flags compiled into the running (`cfg(all(feature = "metrics", feature = "management-api"))`) |
+
+</details>
+
+<details>
+<summary><code>audit</code> (<code>src/audit.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>authz_reloader</code> (<code>src/authz_reloader.rs</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`check_rule_count`](src/authz_reloader.rs#L67) | fn |  | private | Validate the rule count of a parsed policy before expensive |
+| [`read_policy_bounded`](src/authz_reloader.rs#L92) | fn |  | private | Read the policy file at `path`, rejecting files larger than |
+| [`load_once`](src/authz_reloader.rs#L136) | fn |  | pub(crate) | Read, parse, and compile the policy at `path`. |
+| [`new`](src/authz_reloader.rs#L190) | method | `AuthzReloader` | pub(crate) |  |
+| [`current_policy_id`](src/authz_reloader.rs#L206) | method | `AuthzReloader` | private | Snapshot the policy id of the currently installed engine, if |
+| [`emit_rollback`](src/authz_reloader.rs#L222) | method | `AuthzReloader` | private | Emit the structured rollback audit event and increment the |
+| [`reload`](src/authz_reloader.rs#L232) | method | `AuthzReloader` | pub(crate) | Re-read the policy file and swap if changed. Returns `Ok(true)` |
+| [`spawn_watcher`](src/authz_reloader.rs#L323) | method | `AuthzReloader` | pub(crate) | Spawn a background polling task. File I/O runs on a blocking |
+| [`spawn_authz_reloader`](src/authz_reloader.rs#L373) | fn |  | pub(crate) | Spawn a watcher task. Convenience wrapper used from `main.rs`. |
+| [`compute_hash`](src/authz_reloader.rs#L384) | fn |  | pub(crate) |  |
+
+</details>
+
+<details>
+<summary><code>cli</code> (<code>src/cli.rs</code>): 22 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`parse_socket_addr`](src/cli.rs#L29) | fn |  | private | Validate that a CLI argument is a valid socket address (ip:port). |
+| [`parse_max_connections`](src/cli.rs#L37) | fn |  | private | Validate max_connections: must be 1..=u32::MAX since it backs a `Semaphore`. |
+| [`redact_optional_secret`](src/cli.rs#L53) | fn |  | private | Serde `serialize_with` helper that replaces any non-empty secret with the |
+| [`parse_nonzero_usize`](src/cli.rs#L65) | fn |  | private | Validate a positive usize (must be &gt;= 1). |
+| [`parse_nonzero_u64`](src/cli.rs#L78) | fn |  | private | Validate a positive u64 (must be &gt;= 1). |
+| [`parse_write_buffer_bytes`](src/cli.rs#L95) | fn |  | private | Validate write buffer size: 64 KiB .. 64 MiB inclusive. |
+| [`validate_write_buffer_range`](src/cli.rs#L102) | fn |  | private | Range-check a write buffer size, usable from both the clap parser and |
+| [`from`](src/cli.rs#L2719) | trait impl method | `From<MqttWildcardPolicy> for WildcardPolicy` | trait | (`cfg(feature = "mqtt")`) |
+| [`from`](src/cli.rs#L2740) | trait impl method | `From<Framing> for FramingStrategy` | trait |  |
+| [`build_codec`](src/cli.rs#L2760) | fn |  | pub(crate) | Build a codec from the CLI `--framing` and `--encoding` flags. |
+| [`apply_to`](src/cli.rs#L2828) | fn in macro | `macro define_config_file!` | pub(crate) |  |
+| [`plaintext_host`](src/cli.rs#L3100) | fn |  | pub(crate) | The host of `url` when connecting to it would carry traffic to another |
+| [`is_loopback_host`](src/cli.rs#L3112) | fn |  | private |  |
+| [`crypto_policy`](src/cli.rs#L3130) | method | `Cli` | pub(crate) | Resolve `--crypto-profile` and the operator's narrowing choices |
+| [`plaintext_destinations`](src/cli.rs#L3190) | method | `Cli` | private | Outbound destinations set on the command line that would connect |
+| [`validate_siem`](src/cli.rs#L3248) | method | `Cli` | private | Check the `--siem-*` flags; see [`Self::siem_settings`]. |
+| [`siem_settings`](src/cli.rs#L3296) | method | `Cli` | pub(crate) | The SIEM forwarder settings, when `--siem-endpoint` is set. |
+| [`parse_with_config`](src/cli.rs#L3311) | method | `Cli` | pub(crate) | Parse command-line arguments, then layer in any TOML configuration |
+| [`validate`](src/cli.rs#L3330) | method | `Cli` | pub(crate) | Validate cross-field invariants on the merged configuration. |
+| [`warn_secure_by_default_warmup`](src/cli.rs#L3494) | method | `Cli` | private | Emit the secure-by-default warm-up warnings (ADR 0036, #1559). |
+| [`to_toml`](src/cli.rs#L3559) | method | `Cli` | pub(crate) | Serialize the merged configuration as TOML for `print-config`. |
+| [`load_config_file`](src/cli.rs#L3566) | fn |  | pub(crate) | Load and parse a TOML configuration file via figment. |
+
+</details>
+
+<details>
+<summary><code>diagnostics</code> (<code>src/diagnostics/mod.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>diagnostics::cert_info</code> (<code>src/diagnostics/cert_info.rs</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`run`](src/diagnostics/cert_info.rs#L68) | fn |  | pub(crate) | CLI entry point. Reads the file at `path`, parses the first |
+| [`build_report`](src/diagnostics/cert_info.rs#L84) | fn |  | pub(crate) | Parse the file and build a [`CertReport`]. |
+| [`build_report_from_der`](src/diagnostics/cert_info.rs#L103) | fn |  | pub(crate) | Core parser. Exposed to tests so they can feed synthetic DER bytes |
+| [`first_rdn_value`](src/diagnostics/cert_info.rs#L260) | fn |  | private | First RDN value matching the given OID, or `None` if absent or the |
+| [`format_ip`](src/diagnostics/cert_info.rs#L272) | fn |  | private | Format an `IPAddress` SAN byte slice as either IPv4 (4 bytes) or |
+| [`describe_key_usage`](src/diagnostics/cert_info.rs#L285) | fn |  | private | Human-readable key-usage flags, in RFC 5280 §4.2.1.3 order. |
+| [`describe_extended_key_usage`](src/diagnostics/cert_info.rs#L319) | fn |  | private | Extended-key-usage flags in a fixed order, with unknown OIDs |
+| [`asn1_to_rfc3339`](src/diagnostics/cert_info.rs#L358) | fn |  | private | Convert an `ASN1Time` to an RFC 3339 UTC string. Falls back to the |
+| [`render_human`](src/diagnostics/cert_info.rs#L368) | fn |  | pub(crate) | Render the human-readable block. Purely cosmetic — not a stable |
+
+</details>
+
+<details>
+<summary><code>diagnostics::check_cert_expiry</code> (<code>src/diagnostics/check_cert_expiry.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`severity`](src/diagnostics/check_cert_expiry.rs#L95) | method | `CertStatus` | private | Order the statuses so `worst_of` can bubble up the most severe |
+| [`as_str`](src/diagnostics/check_cert_expiry.rs#L108) | method | `CertStatus` | private | Render as the stable JSON string. Kept separate from `Serialize` |
+| [`run`](src/diagnostics/check_cert_expiry.rs#L169) | fn |  | pub(crate) | CLI entry point. Reads each file, builds the report, prints it, and |
+| [`build_report`](src/diagnostics/check_cert_expiry.rs#L191) | fn |  | pub(crate) | Build a report from a fixed `now` so tests can pin the clock. |
+| [`build_file_report`](src/diagnostics/check_cert_expiry.rs#L223) | fn |  | private | Inspect a single file and produce a `FileReport`. |
+| [`build_cert_entry`](src/diagnostics/check_cert_expiry.rs#L281) | fn |  | private | Parse one DER certificate and classify it against the warning |
+| [`compute_overall_status`](src/diagnostics/check_cert_expiry.rs#L332) | fn |  | private | Aggregate the per-file / per-cert statuses into a top-level string. |
+| [`exit_code`](src/diagnostics/check_cert_expiry.rs#L368) | fn |  | pub(crate) | Map the report to the exit code contract documented at the top of |
+| [`first_rdn_value`](src/diagnostics/check_cert_expiry.rs#L381) | fn |  | private | First RDN value matching the given OID. Mirrors the helper in |
+| [`asn1_to_rfc3339`](src/diagnostics/check_cert_expiry.rs#L393) | fn |  | private | RFC 3339 rendering of an `ASN1Time`. Returns an error instead of |
+| [`render_human`](src/diagnostics/check_cert_expiry.rs#L402) | fn |  | pub(crate) | Human-readable rendering. Cosmetic — not a stability contract. |
+
+</details>
+
+<details>
+<summary><code>diagnostics::check_config</code> (<code>src/diagnostics/check_config.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`run`](src/diagnostics/check_config.rs#L81) | fn |  | pub(crate) | CLI entry point. Reads the config at `path`, runs every parse and |
+| [`build_report`](src/diagnostics/check_config.rs#L96) | fn |  | pub(crate) | Build a [`CheckReport`] for `path` without writing anything to |
+| [`exit_code`](src/diagnostics/check_config.rs#L242) | fn |  | pub(crate) | Map the report to the exit-code contract documented at the top of |
+| [`check_strict_referenced_paths`](src/diagnostics/check_config.rs#L269) | fn |  | private | `--strict` extension: confirm that every TLS / authz / ACL file the |
+| [`check_file_permissions`](src/diagnostics/check_config.rs#L329) | fn |  | private | On Unix, push an error if `path` exists but has any group/other |
+| [`render_human`](src/diagnostics/check_config.rs#L358) | fn |  | pub(crate) | Render the report as plain human-readable text. Cosmetic only — |
+| [`command_for_check_config`](src/diagnostics/check_config.rs#L391) | method | `Cli` | pub(crate) | Build the clap `Command` used by `check-config`. Identical to |
+| [`archive_key_file_str`](src/diagnostics/check_config.rs#L399) | method | `Cli` | pub(crate) | Returns the `archive_key_file` field as an `Option<String>` for |
+
+</details>
+
+<details>
+<summary><code>diagnostics::crl_info</code> (<code>src/diagnostics/crl_info.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`run`](src/diagnostics/crl_info.rs#L74) | fn |  | pub(crate) | CLI entry point. Returns the operator-facing exit code: |
+| [`build_report`](src/diagnostics/crl_info.rs#L95) | fn |  | pub(crate) | A report for the first CRL in the PEM file at `path`; any later blocks |
+| [`build_reports`](src/diagnostics/crl_info.rs#L107) | fn |  | pub(crate) | A report for each CRL in the PEM file at `path`, in file order. |
+| [`build_report_from_der`](src/diagnostics/crl_info.rs#L122) | fn |  | pub(crate) |  |
+| [`asn1_to_rfc3339`](src/diagnostics/crl_info.rs#L172) | fn |  | private |  |
+| [`render_human`](src/diagnostics/crl_info.rs#L180) | fn |  | pub(crate) |  |
+
+</details>
+
+<details>
+<summary><code>diagnostics::dump_state</code> (<code>src/diagnostics/dump_state.rs</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`run`](src/diagnostics/dump_state.rs#L177) | fn |  | pub(crate) | CLI entry point. Builds the snapshot, then serialises it to |
+| [`build_snapshot`](src/diagnostics/dump_state.rs#L204) | fn |  | pub(crate) | Build a [`Snapshot`] from the on-disk config without performing any |
+| [`load_cli_from_config`](src/diagnostics/dump_state.rs#L255) | fn |  | private | Build a [`Cli`] populated with values from the given config file. |
+| [`redact_config`](src/diagnostics/dump_state.rs#L289) | fn |  | private | Serialize the [`Cli`] to a JSON value, then walk the top-level |
+| [`should_redact`](src/diagnostics/dump_state.rs#L313) | fn |  | private | True if a field's serialized value is something operators would |
+| [`audit_snapshot_from_path`](src/diagnostics/dump_state.rs#L336) | fn |  | private | Read the configured audit log and return the last |
+| [`read_audit_tail`](src/diagnostics/dump_state.rs#L372) | fn |  | private | Read the last [`AUDIT_TAIL_MAX_LINES`] lines from the audit log, |
+| [`render`](src/diagnostics/dump_state.rs#L405) | fn |  | private | Render the [`Snapshot`] in the requested output format. |
+| [`json_to_toml`](src/diagnostics/dump_state.rs#L436) | fn |  | private | Convert a `serde_json::Value` to `toml::Value`. TOML cannot |
+| [`write_to_file`](src/diagnostics/dump_state.rs#L477) | fn |  | private | Write the snapshot body to the requested file path with |
+
+</details>
+
+<details>
+<summary><code>diagnostics::emit_schema</code> (<code>src/diagnostics/emit_schema.rs</code>, <code>cfg(feature = "schema")</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`run`](src/diagnostics/emit_schema.rs#L47) | fn |  | pub(crate) | Entry point wired from `main.rs`. Writes the JSON Schema for |
+| [`build_schema_json`](src/diagnostics/emit_schema.rs#L56) | fn |  | pub(crate) | Render the JSON Schema as a pretty-printed string. Extracted from |
+
+</details>
+
+<details>
+<summary><code>diagnostics::generate_config</code> (<code>src/diagnostics/generate_config.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`run`](src/diagnostics/generate_config.rs#L142) | fn |  | pub(crate) | Entry point wired from `main.rs`. Writes the template to stdout so |
+| [`build_template_with_opts`](src/diagnostics/generate_config.rs#L161) | fn |  | pub(crate) | Render the template under the supplied [`BuildOpts`]. Splitting the |
+| [`section_for`](src/diagnostics/generate_config.rs#L235) | fn |  | private | Return the section title when `field` opens a new section, else `None`. |
+| [`lookup_arg`](src/diagnostics/generate_config.rs#L243) | fn |  | private | Find the clap `Arg` whose snake-case id matches `field`. |
+| [`to_kebab_case`](src/diagnostics/generate_config.rs#L249) | fn |  | private | Convert a snake_case field name to the kebab-case TOML key that the |
+| [`render_field`](src/diagnostics/generate_config.rs#L256) | fn |  | private | Emit one field block: a wrapped help comment, an `env:` line (if any), |
+| [`effective_help`](src/diagnostics/generate_config.rs#L309) | fn |  | private | Return the best help string we have for `arg`. Prefers the long form |
+| [`wrap_comment`](src/diagnostics/generate_config.rs#L323) | fn |  | private | Wrap `text` at `column` boundaries, respecting existing newlines. |
+| [`default_value`](src/diagnostics/generate_config.rs#L360) | fn |  | private | Extract the first default value from `arg`, formatted as a TOML |
+| [`is_required`](src/diagnostics/generate_config.rs#L377) | fn |  | private | Heuristic for "required" that combines clap's explicit `required` |
+| [`format_toml_literal`](src/diagnostics/generate_config.rs#L410) | fn |  | private | Render `value` as a TOML literal for the appropriate type. The |
+
+</details>
+
+<details>
+<summary><code>diagnostics::migrate_config</code> (<code>src/diagnostics/migrate_config.rs</code>): 20 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`as_str`](src/diagnostics/migrate_config.rs#L103) | const method | `Version` | pub(crate) | Stable string used in `--from` flags, the `# rustgate-version` |
+| [`current`](src/diagnostics/migrate_config.rs#L112) | const method | `Version` | pub(crate) | The schema version of the running binary — i.e. the target every |
+| [`parse`](src/diagnostics/migrate_config.rs#L122) | method | `Version` | pub(crate) | Parse a `--from` flag value. Accepts the canonical strings |
+| [`is_no_op`](src/diagnostics/migrate_config.rs#L183) | method | `MigrationReport` | pub(crate) | `true` when the chain made no key-level changes — equivalent to |
+| [`run`](src/diagnostics/migrate_config.rs#L216) | fn |  | pub(crate) | CLI entry point. Reads the TOML at `input`, applies the migration |
+| [`migrate_text`](src/diagnostics/migrate_config.rs#L235) | fn |  | pub(crate) | Apply the migration pipeline to a TOML string and return the |
+| [`detect_source_version`](src/diagnostics/migrate_config.rs#L269) | fn |  | private | Walk the explicit flag, then the in-file comment, then the obsolete |
+| [`parse_version_comment`](src/diagnostics/migrate_config.rs#L290) | fn |  | private | Look for `# rustgate-version: <value>` in the document prefix or |
+| [`leading_decor`](src/diagnostics/migrate_config.rs#L300) | fn |  | private | Read whatever leading-comment block sits at the very top of the |
+| [`extract_version_comment`](src/diagnostics/migrate_config.rs#L324) | fn |  | private | Extract the value half of `# rustgate-version: <value>` from a |
+| [`has_obsolete_pre_v08_keys`](src/diagnostics/migrate_config.rs#L337) | fn |  | private | Heuristic check: presence of a known pre-v0.8 key implies the file |
+| [`chain_for`](src/diagnostics/migrate_config.rs#L349) | fn |  | private | Pure migrations the chain understands, indexed by the version they |
+| [`apply`](src/diagnostics/migrate_config.rs#L360) | trait method | `trait Migration` | private |  |
+| [`apply`](src/diagnostics/migrate_config.rs#L383) | trait impl method | `Migration for MigratePreV08ToV08` | trait |  |
+| [`take_key`](src/diagnostics/migrate_config.rs#L405) | fn |  | private | Remove a top-level key, returning the original [`Item`] if present. |
+| [`rename_key`](src/diagnostics/migrate_config.rs#L420) | fn |  | private | Rename a top-level key in place, preserving: |
+| [`ensure_generation_banner`](src/diagnostics/migrate_config.rs#L456) | fn |  | private | Stamp the document with `# Generated by rustgate migrate-config from |
+| [`scrub_banner_lines`](src/diagnostics/migrate_config.rs#L549) | fn |  | private | Drop any `# Generated by rustgate migrate-config …` and |
+| [`log_actions`](src/diagnostics/migrate_config.rs#L567) | fn |  | private | Surface every migration action on stderr so a wrapper that pipes |
+| [`write_rendered`](src/diagnostics/migrate_config.rs#L587) | fn |  | private | Final stage: write the rendered TOML to disk or stdout. |
+
+</details>
+
+<details>
+<summary><code>diagnostics::test_connection</code> (<code>src/diagnostics/test_connection.rs</code>): 20 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`exit_code`](src/diagnostics/test_connection.rs#L135) | method | `ProbeStatus` | private | Map each status to the exit code documented at the top of the |
+| [`as_str`](src/diagnostics/test_connection.rs#L149) | method | `ProbeStatus` | private |  |
+| [`tls_exit_code`](src/diagnostics/test_connection.rs#L165) | fn |  | private | Exit-code ladder for the TLS probe. Kept separate from the |
+| [`as_str`](src/diagnostics/test_connection.rs#L193) | method | `TargetType` | private |  |
+| [`run`](src/diagnostics/test_connection.rs#L285) | fn |  | pub(crate) | CLI entry point. Runs the probe, prints the report, and returns the |
+| [`probe`](src/diagnostics/test_connection.rs#L307) | async fn |  | pub(crate) | Run the probe asynchronously and return a structured report. Pure |
+| [`probe_tcp`](src/diagnostics/test_connection.rs#L325) | async fn |  | private | TCP probe: DNS-resolve, three-way handshake, report. |
+| [`probe_tls`](src/diagnostics/test_connection.rs#L366) | async fn |  | private | TLS handshake probe: TCP connect, drive the rustls client handshake |
+| [`build_client_config`](src/diagnostics/test_connection.rs#L520) | fn |  | private | Build a `rustls::ClientConfig` from PEM material in [`TlsTarget`]. |
+| [`extract_peer_info`](src/diagnostics/test_connection.rs#L544) | fn |  | private | Parse the peer certificate just enough to surface the Subject CN |
+| [`tls_error_report`](src/diagnostics/test_connection.rs#L591) | fn |  | private | Build a `ProbeStatus::Error` report for a TLS probe that failed |
+| [`probe_nats`](src/diagnostics/test_connection.rs#L617) | async fn |  | private | NATS probe: TCP connect, read the first line and require it to (`cfg(feature = "nats")`) |
+| [`probe_http`](src/diagnostics/test_connection.rs#L679) | async fn |  | private | HTTP probe: plain TCP + minimal `GET / HTTP/1.0` and read the (`cfg(feature = "http")`) |
+| [`classify_io_error`](src/diagnostics/test_connection.rs#L737) | fn |  | private | Split an `std::io::Error` into `(ProbeStatus, Option<String>)`. |
+| [`classify_http_status_line`](src/diagnostics/test_connection.rs#L752) | fn |  | private | Classify an HTTP/1.x status line. Any 2xx/3xx/4xx is treated as (`cfg(feature = "http")`) |
+| [`error_report`](src/diagnostics/test_connection.rs#L780) | fn |  | private | Build an `error` report for validation failures that never even (`cfg(any(feature = "nats", feature = "http"))`) |
+| [`strip_scheme`](src/diagnostics/test_connection.rs#L806) | fn |  | private | Strip a known scheme prefix or return the original string as-is. (`cfg(feature = "nats")`) |
+| [`parse_http_url`](src/diagnostics/test_connection.rs#L827) | fn |  | private | (`cfg(feature = "http")`) |
+| [`exit_code`](src/diagnostics/test_connection.rs#L867) | fn |  | pub(crate) | Map a report to the exit code contract documented in the module |
+| [`render_human`](src/diagnostics/test_connection.rs#L876) | fn |  | pub(crate) | Human-readable rendering of the report. Emphasises the status line |
+
+</details>
+
+<details>
+<summary><code>federation_reloader</code> (<code>src/federation_reloader.rs</code>, <code>cfg(feature = "federation")</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/federation_reloader.rs#L52) | method | `FederationPeerReloader` | pub(crate) | Create a new reloader for the given peers file and federation manager. |
+| [`compute_hash`](src/federation_reloader.rs#L66) | method | `FederationPeerReloader` | pub(crate) | SHA-256 digest of the file bytes. |
+| [`reload`](src/federation_reloader.rs#L77) | async method | `FederationPeerReloader` | pub(crate) | Re-read the peers file and reconcile the manager's peer set if the |
+| [`spawn_watcher`](src/federation_reloader.rs#L157) | method | `FederationPeerReloader` | pub(crate) | Spawn a background task that polls the peers file at the given interval |
+
+</details>
+
+<details>
+<summary><code>guard</code> (<code>src/guard.rs</code>, <code>cfg(feature = "guard")</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`per_call_direction`](src/guard.rs#L60) | fn |  | private | Map the configured deployment direction to the concrete per-call |
+| [`start_guard`](src/guard.rs#L80) | fn |  | pub(crate) | Install the cross-domain egress guard on the router if `--guard-config` |
+
+</details>
+
+<details>
+<summary><code>mavlink</code> (<code>src/mavlink.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`parse_link_id`](src/mavlink.rs#L96) | fn |  | private | Parse a `link_id` table key: decimal (`"7"`) or hex (`"0x42"` / |
+| [`decode_key`](src/mavlink.rs#L112) | fn |  | private | Decode a 64-char hex string into a 32-byte key, wiping the hex input. |
+| [`build_runtime`](src/mavlink.rs#L128) | fn |  | private | Build the signing store + link registry from the manifest file and CLI. |
+| [`destination`](src/mavlink.rs#L176) | fn |  | private | Build the destination every ingested frame routes to (ADR 0020 §2): |
+| [`router_sink`](src/mavlink.rs#L186) | fn |  | private | Build the router sink. The listener calls this once per accepted frame; |
+| [`start_mavlink`](src/mavlink.rs#L206) | async fn |  | pub(crate) | Start the MAVLink UDP and/or TCP listeners if their binds are set. |
+
+</details>
+
+<details>
+<summary><code>metrics</code> (<code>src/metrics.rs</code>, <code>cfg(feature = "metrics")</code>): 124 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`enabled_features`](src/metrics.rs#L261) | fn |  | pub(crate) | Return the comma-separated list of optional features enabled at |
+| [`init`](src/metrics.rs#L331) | fn |  | pub | Register all metrics with the default Prometheus registry. |
+| [`observe_authz_event`](src/metrics.rs#L1431) | fn |  | pub | Observe an authz evaluation event emitted by the router PEP. |
+| [`record_authz_reload`](src/metrics.rs#L1452) | fn |  | pub | Record an authz policy reload outcome and update the rule-count gauge. |
+| [`record_reload_rollback`](src/metrics.rs#L1474) | fn |  | pub | Record a hot-reload rollback for a subsystem. |
+| [`authz_decisions`](src/metrics.rs#L1480) | fn |  | pub |  |
+| [`authz_eval_nanos`](src/metrics.rs#L1490) | fn |  | pub |  |
+| [`authz_reloads`](src/metrics.rs#L1494) | fn |  | pub |  |
+| [`reload_rollback`](src/metrics.rs#L1502) | fn |  | pub | Subsystem-labelled rollback counter; see [`record_reload_rollback`] |
+| [`authz_obligation_unknown`](src/metrics.rs#L1518) | fn |  | pub | Unknown-obligation encounter counter (issue #769, F-3b). |
+| [`router_fanout_total`](src/metrics.rs#L1533) | fn |  | pub | Per-destination router-fanout counter. Wired by the server binary |
+| [`router_fanout_subscribers`](src/metrics.rs#L1540) | fn |  | pub | Histogram of recipient counts per fanout. Closes #768. |
+| [`router_dropped_total`](src/metrics.rs#L1548) | fn |  | pub | Per-reason router-drop counter. Wired by the server binary at |
+| [`router_fanout_by_tenant_total`](src/metrics.rs#L1555) | fn |  | pub | Per-tenant slice of [`router_fanout_total`]. Closes #859. |
+| [`router_dropped_by_tenant_total`](src/metrics.rs#L1566) | fn |  | pub | Per-tenant slice of [`router_dropped_total`]. Closes #859. |
+| [`tenant_label_registry`](src/metrics.rs#L1599) | fn |  | private |  |
+| [`tenant_label_for`](src/metrics.rs#L1617) | fn |  | pub | Resolve the per-metric tenant label for a Prometheus emission, |
+| [`pep_send_decisions`](src/metrics.rs#L1671) | fn |  | pub | Send-PEP decision counter. Wired alongside |
+| [`pep_receive_decisions`](src/metrics.rs#L1683) | fn |  | pub | Receive-PEP decision counter. Sibling of |
+| [`pep_evaluation_seconds`](src/metrics.rs#L1694) | fn |  | pub | Per-direction PEP evaluation latency histogram (seconds). |
+| [`obligation_applied_total`](src/metrics.rs#L1705) | fn |  | pub | Per-kind data-plane obligation-applied counter. Closes #768. |
+| [`obligation_failures_total`](src/metrics.rs#L1717) | fn |  | pub | Per-reason obligation actuation failure counter. The label |
+| [`router_fanout_callback`](src/metrics.rs#L1732) | fn |  | pub | Build the [`rustgate_router::OnFanout`] callback that feeds the |
+| [`router_dropped_callback`](src/metrics.rs#L1746) | fn |  | pub | Build the [`rustgate_router::OnDropped`] callback that feeds the |
+| [`router_fanout_by_tenant_callback`](src/metrics.rs#L1757) | fn |  | pub | Closes #859. Build the [`rustgate_router::OnFanoutByTenant`] |
+| [`router_dropped_by_tenant_callback`](src/metrics.rs#L1778) | fn |  | pub | Closes #859. Build the [`rustgate_router::OnDroppedByTenant`] |
+| [`router_pep_decision_callback`](src/metrics.rs#L1801) | fn |  | pub | Build the [`rustgate_router::OnPepDecision`] callback that feeds |
+| [`router_obligation_applied_callback`](src/metrics.rs#L1819) | fn |  | pub | Build the [`rustgate_router::OnObligationApplied`] callback that |
+| [`router_interceptor_verdict_total`](src/metrics.rs#L1831) | fn |  | pub | Per-verdict MessageInterceptor SPI counter. Wired by the server |
+| [`router_interceptor_verdict_callback`](src/metrics.rs#L1847) | fn |  | pub | Build the [`rustgate_router::OnInterceptorVerdict`] callback that |
+| [`authz_evaluations_in_flight`](src/metrics.rs#L1856) | fn |  | pub | Accessor for the in-flight authz-evaluations gauge. Issue #721. |
+| [`router_authz_in_flight_callback`](src/metrics.rs#L1868) | fn |  | pub | Build the [`rustgate_router::OnAuthzInFlightChanged`] callback |
+| [`authz_policy_rules`](src/metrics.rs#L1874) | fn |  | pub |  |
+| [`authz_cache_hits`](src/metrics.rs#L1878) | fn |  | pub |  |
+| [`authz_cache_misses`](src/metrics.rs#L1882) | fn |  | pub |  |
+| [`record_authz_cache_stats`](src/metrics.rs#L1889) | fn |  | pub | Record a delta of authz decision-cache hits/misses. Called on a timer |
+| [`federation_peer_queue_bytes`](src/metrics.rs#L1905) | fn |  | pub | Returns the federation per-peer queue-bytes gauge vector. (`cfg(feature = "federation")`) |
+| [`federation_peer_oldest_seconds`](src/metrics.rs#L1914) | fn |  | pub | Returns the federation per-peer oldest-message-age gauge vector. (`cfg(feature = "federation")`) |
+| [`spawn_federation_lag_updater`](src/metrics.rs#L1924) | fn |  | pub | Spawn a background task that periodically snapshots per-peer federation (`cfg(feature = "federation")`) |
+| [`archive_bytes`](src/metrics.rs#L1990) | fn |  | pub | Returns the archive-bytes gauge (current total size of the CoT |
+| [`crl_age_seconds`](src/metrics.rs#L1997) | fn |  | pub | Returns the CRL-age gauge. The value is the age in seconds of the |
+| [`siem_events_sent`](src/metrics.rs#L2002) | fn |  | pub | Audit events written to the SIEM collector. |
+| [`siem_events_dropped`](src/metrics.rs#L2008) | fn |  | pub | Audit events the SIEM forwarder did not deliver, by `reason`. |
+| [`siem_connected`](src/metrics.rs#L2019) | fn |  | pub | Whether the SIEM forwarder is connected (1) or not (0). |
+| [`connections_accepted`](src/metrics.rs#L2031) | fn |  | pub |  |
+| [`connections_active`](src/metrics.rs#L2036) | fn |  | pub |  |
+| [`connections_rejected`](src/metrics.rs#L2040) | fn |  | pub |  |
+| [`accept_errors`](src/metrics.rs#L2045) | fn |  | pub |  |
+| [`queued_bytes`](src/metrics.rs#L2049) | fn |  | pub |  |
+| [`admission_deferred_total`](src/metrics.rs#L2053) | fn |  | pub |  |
+| [`messages_received`](src/metrics.rs#L2058) | fn |  | pub |  |
+| [`messages_dropped`](src/metrics.rs#L2063) | fn |  | pub |  |
+| [`messages_expired`](src/metrics.rs#L2078) | fn |  | pub |  |
+| [`messages_replayed`](src/metrics.rs#L2082) | fn |  | pub |  |
+| [`dedup_hits`](src/metrics.rs#L2087) | fn |  | pub |  |
+| [`dedup_cache_size`](src/metrics.rs#L2091) | fn |  | pub |  |
+| [`position_cache_size`](src/metrics.rs#L2095) | fn |  | pub |  |
+| [`cot_delta_full`](src/metrics.rs#L2099) | fn |  | pub |  |
+| [`cot_delta_delta`](src/metrics.rs#L2103) | fn |  | pub |  |
+| [`cot_delta_suppressed`](src/metrics.rs#L2107) | fn |  | pub |  |
+| [`cot_delta_bytes_saved`](src/metrics.rs#L2112) | fn |  | pub |  |
+| [`cot_delta_evicted`](src/metrics.rs#L2117) | fn |  | pub |  |
+| [`cot_delta_oversized`](src/metrics.rs#L2122) | fn |  | pub |  |
+| [`messages_routed`](src/metrics.rs#L2127) | fn |  | pub |  |
+| [`messages_routed_by_kind`](src/metrics.rs#L2145) | fn |  | pub | Accessor for the per-kind routed-message counter (closes #847). |
+| [`router_routed_by_kind_callback`](src/metrics.rs#L2159) | fn |  | pub | Build the [`rustgate_router::OnRoutedByKind`] callback that feeds |
+| [`sessions_active`](src/metrics.rs#L2167) | fn |  | pub |  |
+| [`nats_publishes`](src/metrics.rs#L2171) | fn |  | pub |  |
+| [`mqtt_connections`](src/metrics.rs#L2178) | fn |  | pub | Counter incremented once per mTLS-authenticated MQTT session accepted (`cfg(feature = "mqtt")`) |
+| [`mqtt_connections_rejected`](src/metrics.rs#L2186) | fn |  | pub | Counter incremented once per MQTT connection rejected because the (`cfg(feature = "mqtt")`) |
+| [`ws_connections`](src/metrics.rs#L2194) | fn |  | pub | Accepted WebSocket session counter. Fired once per session the router (`cfg(feature = "websocket")`) |
+| [`ws_connections_rejected`](src/metrics.rs#L2203) | fn |  | pub | Rejected WebSocket connection counter. Fired once per connection refused (`cfg(feature = "websocket")`) |
+| [`mqtt_publishes`](src/metrics.rs#L2212) | fn |  | pub | Counter incremented once per MQTT PUBLISH authorised and handed to (`cfg(feature = "mqtt")`) |
+| [`mqtt_publishes_rejected`](src/metrics.rs#L2221) | fn |  | pub | Counter incremented once per MQTT PUBLISH rejected by the session (`cfg(feature = "mqtt")`) |
+| [`mqtt_subscribes`](src/metrics.rs#L2230) | fn |  | pub | Counter incremented once per MQTT SUBSCRIBE topic filter bound to an (`cfg(feature = "mqtt")`) |
+| [`mqtt_subscribes_rejected`](src/metrics.rs#L2238) | fn |  | pub | Counter incremented once per MQTT SUBSCRIBE topic filter rejected by (`cfg(feature = "mqtt")`) |
+| [`mqtt_retain_stored`](src/metrics.rs#L2247) | fn |  | pub | Counter incremented once per MQTT PUBLISH that inserted or (`cfg(feature = "mqtt")`) |
+| [`mqtt_retain_cleared`](src/metrics.rs#L2257) | fn |  | pub | Counter incremented once per MQTT PUBLISH that triggered the (`cfg(feature = "mqtt")`) |
+| [`mqtt_retain_replayed`](src/metrics.rs#L2266) | fn |  | pub | Counter incremented once per retained MQTT message delivered to a (`cfg(feature = "mqtt")`) |
+| [`mqtt_will_published`](src/metrics.rs#L2275) | fn |  | pub | Counter incremented once per MQTT will message published on a (`cfg(feature = "mqtt")`) |
+| [`admin_drain_triggered`](src/metrics.rs#L2288) | fn |  | pub | Per-source counter for operator-initiated graceful drain triggers |
+| [`mavlink_heartbeats`](src/metrics.rs#L2317) | fn |  | pub | Per-system_id counter for MAVLink HEARTBEAT (MSG_ID 0) frame |
+| [`multicast_oversize_dropped`](src/metrics.rs#L2331) | fn |  | pub | Counter for multicast messages dropped because the destination |
+| [`sa_auto_upgraded`](src/metrics.rs#L2342) | fn |  | pub | Counter for SA payloads whose `<event version=…>` attribute was |
+| [`sa_auto_upgraded_callback`](src/metrics.rs#L2359) | fn |  | pub | Build the [`rustgate_cot::OnSaAutoUpgraded`] callback that feeds the |
+| [`nats_consumer_pending`](src/metrics.rs#L2367) | fn |  | pub | Returns the JetStream consumer `num_pending` gauge if registered. (`cfg(feature = "nats")`) |
+| [`nats_consumer_num_redelivered`](src/metrics.rs#L2373) | fn |  | pub | Returns the JetStream consumer `num_redelivered` gauge if registered. (`cfg(feature = "nats")`) |
+| [`nats_consumer_ack_floor_stream_seq`](src/metrics.rs#L2379) | fn |  | pub | Returns the JetStream consumer `ack_floor.stream_seq` gauge if registered. (`cfg(feature = "nats")`) |
+| [`nats_consumer_info_seconds`](src/metrics.rs#L2385) | fn |  | pub | Returns the JetStream `consumer.info()` poll latency histogram if registered. (`cfg(feature = "nats")`) |
+| [`negotiations`](src/metrics.rs#L2394) | fn |  | pub |  |
+| [`handshake_failures`](src/metrics.rs#L2400) | fn |  | pub |  |
+| [`tls_handshake_duration_seconds`](src/metrics.rs#L2410) | fn |  | pub | Histogram of TLS handshake durations in seconds, labelled by |
+| [`spiffe_refresh_total`](src/metrics.rs#L2424) | fn |  | pub | Counter for SPIFFE X.509-SVID refresh outcomes, labelled by (`cfg(feature = "spiffe")`) |
+| [`spiffe_svid_expiry_seconds`](src/metrics.rs#L2438) | fn |  | pub | Gauge tracking the unix-seconds expiry (`notAfter`) of the active (`cfg(feature = "spiffe")`) |
+| [`refresh_jemalloc_stats`](src/metrics.rs#L2454) | fn |  | pub | Refresh jemalloc memory statistics gauges. (`cfg(all(feature = "jemalloc", not(target_os = "windows")))`) |
+| [`client_ocsp_cache_hits`](src/metrics.rs#L2489) | fn |  | pub | Returns the client-cert OCSP cache hit counter. |
+| [`client_ocsp_cache_misses`](src/metrics.rs#L2497) | fn |  | pub | Returns the client-cert OCSP cache miss counter. |
+| [`enrollment_rate_limited`](src/metrics.rs#L2505) | fn |  | pub | Counter for CSR signing requests rejected by the enrollment server's (`cfg(feature = "enrollment")`) |
+| [`enrollment_rate_limit_poison`](src/metrics.rs#L2532) | fn |  | pub | Counter for CSR signing requests observed while the enrollment (`cfg(feature = "enrollment")`) |
+| [`tenant_quota_rejections`](src/metrics.rs#L2538) | fn |  | pub | Per-tenant quota rejection counter, labelled by `tenant`. |
+| [`tenant_throughput_rejections`](src/metrics.rs#L2553) | fn |  | pub | Per-tenant aggregate-throughput rejection counter (issue #883 |
+| [`tenant_throughput_bps`](src/metrics.rs#L2572) | fn |  | pub | Per-tenant aggregate-throughput level gauge (issue #883 |
+| [`client_queue_depth`](src/metrics.rs#L2592) | fn |  | pub | Returns the client-queue depth gauge vector (Tier 1, registered |
+| [`client_queue_bytes`](src/metrics.rs#L2597) | fn |  | pub | Returns the client-queue byte-usage gauge vector. |
+| [`client_queue_drops`](src/metrics.rs#L2602) | fn |  | pub | Returns the client-queue drop counter. |
+| [`client_queue_drains`](src/metrics.rs#L2607) | fn |  | pub | Returns the client-queue drain counter. |
+| [`client_queue_enqueues`](src/metrics.rs#L2612) | fn |  | pub | Returns the client-queue enqueues counter. |
+| [`client_queue_writer_drops`](src/metrics.rs#L2617) | fn |  | pub | Returns the client-queue async writer overflow/close drop counter. |
+| [`client_queue_expired`](src/metrics.rs#L2622) | fn |  | pub | Returns the client-queue TTL-expired-on-drain counter. |
+| [`client_queue_skipped_unsupported`](src/metrics.rs#L2627) | fn |  | pub | Returns the client-queue skipped-non-direct-on-reopen counter. |
+| [`store_forward_dwell_seconds`](src/metrics.rs#L2639) | fn |  | pub | Returns the per-message store-forward dwell histogram (issue #729). |
+| [`spawn_client_queue_metrics_task`](src/metrics.rs#L2653) | fn |  | pub | Spawn a background task that periodically samples the given client |
+| [`classify_handshake_error`](src/metrics.rs#L2748) | fn |  | pub | Classify a TLS handshake error into a metric label. |
+| [`new`](src/metrics.rs#L2802) | method | `MetricsIdentity` | pub | Construct a new `MetricsIdentity`. |
+| [`disabled`](src/metrics.rs#L2815) | method | `MetricsIdentity` | pub | Construct a disabled identity (no allowlist, Tier 2 off). |
+| [`bucket`](src/metrics.rs#L2827) | method | `MetricsIdentity` | pub | Returns the bucketed label for a CN. |
+| [`per_identity_enabled`](src/metrics.rs#L2836) | method | `MetricsIdentity` | pub | Whether Tier 2 per-identity metrics are enabled. |
+| [`bucket_cn`](src/metrics.rs#L2846) | fn |  | pub | Bucket a CN against an optional allowlist. |
+| [`load_identity_allowlist`](src/metrics.rs#L2857) | fn |  | pub | Load a CN allowlist from a file. |
+| [`init_per_identity`](src/metrics.rs#L2870) | fn |  | pub | Initialize Tier 2 per-identity metrics. Idempotent: subsequent calls |
+| [`per_identity_handshake_failures`](src/metrics.rs#L2921) | fn |  | pub | Returns the per-identity handshake failures counter, if Tier 2 is |
+| [`per_identity_session_duration`](src/metrics.rs#L2927) | fn |  | pub | Returns the per-identity session duration histogram, if Tier 2 is |
+| [`per_identity_bytes_sent`](src/metrics.rs#L2932) | fn |  | pub | Returns the per-identity bytes-sent counter, if Tier 2 is enabled. |
+| [`per_identity_bytes_received`](src/metrics.rs#L2938) | fn |  | pub | Returns the per-identity bytes-received counter, if Tier 2 is |
+
+</details>
+
+<details>
+<summary><code>mgmt_api</code> (<code>src/mgmt_api.rs</code>, <code>cfg(feature = "metrics")</code>): 23 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/mgmt_api.rs#L137) | trait impl method | `Debug for MgmtApiState` | trait |  |
+| [`internal_error_response`](src/mgmt_api.rs#L163) | fn |  | private |  |
+| [`json_ok`](src/mgmt_api.rs#L169) | fn |  | private |  |
+| [`json_error`](src/mgmt_api.rs#L178) | fn |  | private |  |
+| [`auth_ok`](src/mgmt_api.rs#L190) | fn |  | pub(crate) | Constant-time bearer-token check. Exposed `pub(crate)` so the |
+| [`handle_request`](src/mgmt_api.rs#L239) | async fn |  | pub | Entry point called by the metrics HTTP server. Returns `Some(resp)` |
+| [`route`](src/mgmt_api.rs#L257) | async fn |  | private |  |
+| [`cert_status`](src/mgmt_api.rs#L388) | fn |  | private |  |
+| [`build_cert_status`](src/mgmt_api.rs#L423) | fn |  | pub(crate) | Parse a DER-encoded leaf and build a [`CertStatus`]. Exposed |
+| [`first_rdn_value`](src/mgmt_api.rs#L477) | fn |  | private |  |
+| [`format_ip`](src/mgmt_api.rs#L486) | fn |  | private |  |
+| [`asn1_to_rfc3339`](src/mgmt_api.rs#L498) | fn |  | private |  |
+| [`crl_status`](src/mgmt_api.rs#L532) | fn |  | private |  |
+| [`dedup_stats`](src/mgmt_api.rs#L578) | fn |  | private |  |
+| [`v1_crl_pem`](src/mgmt_api.rs#L629) | fn |  | private | `GET /api/v1/crl` — return the active CRL contents in PEM format. |
+| [`v1_dedup_stats`](src/mgmt_api.rs#L688) | fn |  | private | `GET /api/v1/dedup/stats` — return the dedup-cache counters. |
+| [`v1_cert_status`](src/mgmt_api.rs#L779) | fn |  | private | `GET /api/v1/cert-status` — return the server's own leaf certificate |
+| [`build_v1_cert_status`](src/mgmt_api.rs#L818) | fn |  | pub(crate) | Parse a DER-encoded leaf and build a [`V1CertStatus`]. Exposed |
+| [`v1_disconnect_client_handler`](src/mgmt_api.rs#L903) | async fn |  | private | `POST /api/v1/clients/{cn}/disconnect` — force-close any active |
+| [`disconnect_client_handler`](src/mgmt_api.rs#L939) | async fn |  | private |  |
+| [`dlq_replay_handler`](src/mgmt_api.rs#L975) | fn |  | private | (`cfg(feature = "http")`) |
+| [`reload_handler`](src/mgmt_api.rs#L1013) | async fn |  | private |  |
+| [`drain_handler`](src/mgmt_api.rs#L1055) | fn |  | private | Initiate a graceful drain — fires the shared shutdown `Notify` that |
+
+</details>
+
+<details>
+<summary><code>otel</code> (<code>src/otel.rs</code>, <code>cfg(feature = "otel")</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`init_layer`](src/otel.rs#L42) | fn |  | pub(crate) | Initialize the OTel tracer provider and return a boxed layer. |
+| [`shutdown`](src/otel.rs#L84) | fn |  | pub(crate) | Flush pending spans and shut down the tracer provider. |
+
+</details>
+
+<details>
+<summary><code>otel_metrics</code> (<code>src/otel_metrics.rs</code>, <code>cfg(all(feature = "otel", feature = "metrics"))</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/otel_metrics.rs#L90) | method | `FamilyCache` | private |  |
+| [`refresh_if_stale`](src/otel_metrics.rs#L99) | method | `FamilyCache` | private | Gather the Prometheus default registry if the cached snapshot is |
+| [`with_cached_family`](src/otel_metrics.rs#L124) | fn |  | private | Run `f` against the cached `MetricFamily` for `name`, refreshing the |
+| [`invalidate_cache`](src/otel_metrics.rs#L140) | fn |  | private | Force the cache to refresh on its next access. Called from `shutdown` |
+| [`init`](src/otel_metrics.rs#L163) | fn |  | pub(crate) | Configure an OTLP push exporter that scrapes the Prometheus default |
+| [`attach_family`](src/otel_metrics.rs#L216) | fn |  | private | Attach one observable instrument to `meter` that observes the named |
+| [`attach_histogram_or_summary_like`](src/otel_metrics.rs#L264) | fn |  | private | Emit a histogram or summary family as a pair of observable counters |
+| [`label_pairs_to_kv`](src/otel_metrics.rs#L320) | fn |  | private | Translate Prometheus label pairs into OTEL `KeyValue` attributes. |
+| [`shutdown`](src/otel_metrics.rs#L332) | fn |  | pub(crate) | Flush pending metrics and shut down the meter provider. |
+
+</details>
+
+<details>
+<summary><code>session</code> (<code>src/session.rs</code>): 15 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`build_encoder`](src/session.rs#L76) | method | `DeltaConfig` | pub(crate) | Construct a [`DeltaEncoder`] matching this configuration when |
+| [`publish`](src/session.rs#L152) | trait method | `trait NatsPublish` | pub(crate) |  |
+| [`publish`](src/session.rs#L157) | async trait impl method | `NatsPublish for NatsPublisher` | trait | (`cfg(feature = "nats")`) |
+| [`publish`](src/session.rs#L164) | async trait impl method | `NatsPublish for ()` | trait |  |
+| [`handle_session`](src/session.rs#L168) | async fn |  | pub(crate) | Handle a single authenticated TLS session from accept to disconnect. |
+| [`negotiate_tak_protocol`](src/session.rs#L388) | async fn |  | private | TAK protocol negotiation handshake. (`cfg(feature = "proto")`) |
+| [`run_session_loops`](src/session.rs#L467) | async fn |  | private | Spawn concurrent read and write loops as a `select` race. |
+| [`codec_is_xml`](src/session.rs#L509) | fn |  | private | Whether the active codec speaks XML on the wire. The delta encoder |
+| [`read_loop`](src/session.rs#L515) | async fn |  | private | Decode inbound frames, apply rate limiting, and route to local clients, |
+| [`write_loop`](src/session.rs#L683) | async fn |  | private | Encode outbound messages and send to the client with a write timeout. |
+| [`apply_delta`](src/session.rs#L757) | fn |  | private | Run one payload through the per-session delta encoder, updating the |
+| [`run_plaintext_tcp`](src/session.rs#L829) | async fn |  | pub(crate) | Accept loop for plaintext TCP connections. |
+| [`run_plaintext_session_loops`](src/session.rs#L1034) | async fn |  | private | Read/write loops for a plaintext TCP session. |
+| [`new`](src/session.rs#L1238) | method | `PrefixedReader<R>` | pub(crate) |  |
+| [`poll_read`](src/session.rs#L1249) | trait impl method | `AsyncRead for PrefixedReader<R>` | trait |  |
+
+</details>
+
+<details>
+<summary><code>setup</code> (<code>src/setup.rs</code>): 44 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`load_group_acl`](src/setup.rs#L57) | async fn |  | pub(crate) | Load group access control policy from a JSON configuration file. |
+| [`build_tls_config`](src/setup.rs#L121) | async fn |  | pub(crate) | Build the TLS configuration from CLI flags. |
+| [`bind_tls_listener`](src/setup.rs#L241) | async fn |  | pub(crate) | Bind the TLS listener with a handshake concurrency limit. |
+| [`validate_framing`](src/setup.rs#L562) | fn |  | pub(crate) | Validate framing/encoding feature requirements and consistency at startup. |
+| [`build_throttle_config`](src/setup.rs#L595) | fn |  | pub(crate) | Build per-client rate-limiting configuration (if enabled). |
+| [`connect_nats`](src/setup.rs#L648) | async fn |  | pub(crate) | Connect to NATS, run JetStream replay, and return the publisher (`cfg(feature = "nats")`) |
+| [`start_nats_subscriber`](src/setup.rs#L737) | fn |  | pub(crate) | Wire the optional federation / HTTP / NATS-publish forwarders onto (`cfg(feature = "nats")`) |
+| [`warn_nats_disabled`](src/setup.rs#L785) | fn |  | pub(crate) | Stub for when the `nats` feature is disabled. (`cfg(not(feature = "nats"))`) |
+| [`connect_http`](src/setup.rs#L801) | async fn |  | pub(crate) | Build and start the HTTP egress publisher. (`cfg(feature = "http")`) |
+| [`warn_http_disabled`](src/setup.rs#L903) | fn |  | pub(crate) | Warn when --http-config is set but the `http` feature is disabled. (`cfg(not(feature = "http"))`) |
+| [`start_lattice`](src/setup.rs#L933) | async fn |  | pub(crate) | Start the Anduril Lattice bridge. (`cfg(feature = "lattice")`) |
+| [`warn_lattice_disabled`](src/setup.rs#L1018) | fn |  | pub(crate) | Warn when --lattice-config is set but the `lattice` feature is disabled. (`cfg(not(feature = "lattice"))`) |
+| [`init_foundry_scaffold`](src/setup.rs#L1052) | fn |  | pub(crate) | Initialise the Foundry bridge scaffold. (`cfg(feature = "foundry")`) |
+| [`init_dds_scaffold`](src/setup.rs#L1096) | fn |  | pub(crate) | Initialise the DDS bridge scaffold. (`cfg(feature = "dds")`) |
+| [`start_ogc_sensorthings`](src/setup.rs#L1130) | async fn |  | pub(crate) | Start the OGC SensorThings v1.0 polling client. (`cfg(feature = "ogc-sensorthings")`) |
+| [`warn_ogc_sensorthings_disabled`](src/setup.rs#L1226) | fn |  | pub(crate) | Warn when --ogc-sensorthings-config is set but the (`cfg(not(feature = "ogc-sensorthings"))`) |
+| [`activate_crypto_policy`](src/setup.rs#L1239) | fn |  | pub(crate) | Resolve the crypto profile (see [`Cli::crypto_policy`]), install it as |
+| [`policy_min_version`](src/setup.rs#L1276) | fn |  | private | The active crypto policy's minimum TLS version (TLS 1.2 before one is |
+| [`check_server_identity`](src/setup.rs#L1284) | fn |  | private | Refuse a server identity the crypto policy rules out: a certificate chain |
+| [`check_own_chain_file`](src/setup.rs#L1301) | fn |  | pub(crate) | Refuse a client certificate file the crypto policy rules out. |
+| [`start_enrollment`](src/setup.rs#L1319) | async fn |  | pub(crate) | Start the enrollment HTTPS server for client certificate provisioning. (`cfg(feature = "enrollment")`) |
+| [`read_enrollment_ca_key`](src/setup.rs#L1628) | async fn |  | private | Read an enrollment CA private key. (`cfg(feature = "enrollment")`) |
+| [`warn_enrollment_disabled`](src/setup.rs#L1646) | fn |  | pub(crate) | Warn when enrollment is requested without the feature. (`cfg(not(feature = "enrollment"))`) |
+| [`start_metrics`](src/setup.rs#L1670) | async fn |  | pub(crate) | Initialize and optionally start the Prometheus metrics HTTP server. (`cfg(feature = "metrics")`) |
+| [`warn_metrics_disabled`](src/setup.rs#L1832) | fn |  | pub(crate) | Warn when metrics is requested without the feature. (`cfg(not(feature = "metrics"))`) |
+| [`build_federation_config`](src/setup.rs#L1853) | async fn |  | private | Build the federation configuration from CLI flags and peer config file. (`cfg(feature = "federation")`) |
+| [`wire_federation_api`](src/setup.rs#L1930) | fn |  | private | Wire the federation REST API handler into the metrics HTTP server. (`cfg(all(feature = "federation", feature = "metrics"))`) |
+| [`setup_ha_handlers`](src/setup.rs#L1996) | async fn |  | private | Spawn HA adoption and claim-lost handler tasks. (`cfg(feature = "federation-ha")`) |
+| [`build_federation_inbound_handler`](src/setup.rs#L2101) | fn |  | pub(crate) | Build the federation `OnInbound` callback used by (`cfg(feature = "federation")`) |
+| [`fire_federation_inbound_forwarding`](src/setup.rs#L2194) | fn |  | private | Fan out the post-Send-PEP routed message from the federation (`cfg(feature = "federation")`) |
+| [`start_federation`](src/setup.rs#L2227) | async fn |  | pub(crate) | Start the federation subsystem and return the forwarding callback + shutdown handle. (`cfg(feature = "federation")`) |
+| [`warn_federation_disabled`](src/setup.rs#L2324) | fn |  | pub(crate) | Warn when federation features are requested without the feature flags. (`cfg(not(feature = "federation"))`) |
+| [`start_federation_peer_discovery`](src/setup.rs#L2348) | fn |  | pub(crate) | Spawn the federation peer discovery reconciler (issue #571). (`cfg(feature = "federation")`) |
+| [`warn_federation_peer_discovery_disabled`](src/setup.rs#L2503) | fn |  | pub(crate) | Warn when peer-discovery flags are set but federation itself is disabled. (`cfg(not(feature = "federation"))`) |
+| [`warn_federation_ha_disabled`](src/setup.rs#L2512) | fn |  | pub(crate) | Warn when federation-ha is requested without the feature. (`cfg(not(feature = "federation-ha"))`) |
+| [`start_websocket`](src/setup.rs#L2540) | fn |  | pub(crate) | Start the WebSocket listener and return its subsystem handle. (`cfg(feature = "websocket")`) |
+| [`warn_websocket_disabled`](src/setup.rs#L2663) | fn |  | pub(crate) | Warn when websocket is requested without the feature. (`cfg(not(feature = "websocket"))`) |
+| [`start_mqtt`](src/setup.rs#L2693) | fn |  | pub(crate) | Start the MQTT listener and return its subsystem handle. (`cfg(feature = "mqtt")`) |
+| [`warn_mqtt_disabled`](src/setup.rs#L2826) | fn |  | pub(crate) | Warn when MQTT is requested without the feature. (`cfg(not(feature = "mqtt"))`) |
+| [`start_plaintext_tcp`](src/setup.rs#L2845) | async fn |  | pub(crate) | Start the plaintext TCP listener and return its subsystem handle. |
+| [`start_udp`](src/setup.rs#L2933) | async fn |  | pub(crate) | Start the UDP input listener and return its subsystem handle. |
+| [`start_udp_multicast`](src/setup.rs#L3056) | async fn |  | pub(crate) | Start the UDP multicast input listener (and optional rebroadcast egress) |
+| [`start_inference`](src/setup.rs#L3175) | async fn |  | pub(crate) | Start the optional edge ML inference pipeline (closes #858). (`cfg(feature = "inference")`) |
+| [`warn_inference_disabled`](src/setup.rs#L3307) | fn |  | pub(crate) | Warn when --inference-config is set but the `inference` feature is (`cfg(not(feature = "inference"))`) |
+
+</details>
+
+<details>
+<summary><code>siem</code> (<code>src/siem/mod.rs</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`layer`](src/siem/mod.rs#L54) | fn |  | pub(crate) | Build the capture layer and the queue it feeds. |
+| [`start`](src/siem/mod.rs#L76) | fn |  | pub(crate) | Load the TLS material and spawn the sender. Must run inside the tokio |
+| [`local_hostname`](src/siem/mod.rs#L121) | fn |  | private | This machine's hostname for the RFC 5424 `HOSTNAME` field. `$HOSTNAME` |
+
+</details>
+
+<details>
+<summary><code>siem::format</code> (<code>src/siem/format.rs</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`severity`](src/siem/format.rs#L180) | fn |  | pub(crate) | CEF severity (0-10) for `record`. |
+| [`syslog_severity`](src/siem/format.rs#L197) | fn |  | private | Syslog severity (RFC 5424 §6.2.1) for a CEF severity. |
+| [`syslog_frame`](src/siem/format.rs#L208) | fn |  | pub(crate) | One RFC 5425 frame (`MSG-LEN SP SYSLOG-MSG`) for `record`. |
+| [`rfc5424_timestamp`](src/siem/format.rs#L231) | fn |  | private | RFC 5424 `TIMESTAMP` in UTC with millisecond precision (the grammar |
+| [`syslog_hostname`](src/siem/format.rs#L247) | fn |  | pub(crate) | Normalize a hostname for the RFC 5424 `HOSTNAME` field: printable |
+| [`cef`](src/siem/format.rs#L262) | fn |  | pub(crate) | Render `record` as a CEF v0 line: |
+| [`escape_cef_header`](src/siem/format.rs#L300) | fn |  | private | CEF header fields escape `\` and `\|`. The format has no escape for |
+| [`escape_cef_value`](src/siem/format.rs#L318) | fn |  | private | CEF extension values escape `\` and `=`, and encode CR / LF as `\r` / |
+| [`cef_key`](src/siem/format.rs#L335) | fn |  | private | A CEF extension key for an audit field without a dictionary key: CEF |
+| [`json`](src/siem/format.rs#L360) | fn |  | pub(crate) | Render `record` as one JSON object (no trailing newline). Field names |
+
+</details>
+
+<details>
+<summary><code>siem::layer</code> (<code>src/siem/layer.rs</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`field`](src/siem/layer.rs#L53) | method | `AuditRecord` | pub(crate) | The value of field `name`, if present. |
+| [`new`](src/siem/layer.rs#L81) | method | `SiemLayer` | pub(crate) |  |
+| [`on_event`](src/siem/layer.rs#L95) | trait impl method | `Layer<S> for SiemLayer` | trait |  |
+| [`push`](src/siem/layer.rs#L132) | method | `Visitor` | private |  |
+| [`record_str`](src/siem/layer.rs#L142) | trait impl method | `Visit for Visitor` | trait |  |
+| [`record_debug`](src/siem/layer.rs#L146) | trait impl method | `Visit for Visitor` | trait |  |
+| [`record_i64`](src/siem/layer.rs#L150) | trait impl method | `Visit for Visitor` | trait |  |
+| [`record_u64`](src/siem/layer.rs#L154) | trait impl method | `Visit for Visitor` | trait |  |
+| [`record_bool`](src/siem/layer.rs#L158) | trait impl method | `Visit for Visitor` | trait |  |
+
+</details>
+
+<details>
+<summary><code>siem::redact</code> (<code>src/siem/redact.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/siem/redact.rs#L53) | trait impl method | `Debug for Redactor` | trait |  |
+| [`new`](src/siem/redact.rs#L67) | method | `Redactor` | pub(crate) | A redactor with a fresh random key from the installed crypto |
+| [`applies`](src/siem/redact.rs#L86) | method | `Redactor` | private | Whether `record` ties a person to classified traffic. |
+| [`redact`](src/siem/redact.rs#L97) | method | `Redactor` | pub(crate) | `record` with identities pseudonymized, the uid dropped and the |
+| [`pseudonym`](src/siem/redact.rs#L122) | method | `Redactor` | private | `p:` plus the first [`TOKEN_HEX_LEN`] hex characters of |
+| [`classification_level`](src/siem/redact.rs#L142) | fn |  | private | The classification level of a CAPCO-style marking: the part before the |
+
+</details>
+
+<details>
+<summary><code>siem::transport</code> (<code>src/siem/transport.rs</code>): 12 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`client_config`](src/siem/transport.rs#L65) | fn |  | pub(crate) | Build the TLS client config: trust only the certificates in `ca`, and |
+| [`run`](src/siem/transport.rs#L105) | async method | `Sender` | pub(crate) | Forward records until `shutdown` fires or every sender is gone. |
+| [`serve`](src/siem/transport.rs#L170) | async method | `Sender` | private | Write queued records to one connection until it fails, shutdown is |
+| [`final_flush`](src/siem/transport.rs#L252) | async method | `Sender` | private | While disconnected at shutdown: one bounded attempt to connect and |
+| [`frame`](src/siem/transport.rs#L288) | method | `Sender` | private | Redact (unless `--siem-include-classified`) and frame one record. |
+| [`connect`](src/siem/transport.rs#L296) | async method | `Sender` | private |  |
+| [`write`](src/siem/transport.rs#L311) | async method | `Sender` | private |  |
+| [`flush`](src/siem/transport.rs#L332) | async method | `Sender` | private | Write whatever is already queued, within [`SHUTDOWN_FLUSH`]; count |
+| [`disconnected`](src/siem/transport.rs#L355) | method | `Sender` | private |  |
+| [`count_undelivered`](src/siem/transport.rs#L362) | method | `Sender` | private |  |
+| [`close`](src/siem/transport.rs#L379) | async fn |  | private | Send TLS close_notify, within [`SHUTDOWN_CLOSE`]. |
+| [`drain_count`](src/siem/transport.rs#L383) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>tactical_ingress</code> (<code>src/tactical_ingress.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`spawn`](src/tactical_ingress.rs#L63) | async fn |  | private | Bind the socket and spawn the shared listener for one protocol, or return |
+| [`parse_cidrs`](src/tactical_ingress.rs#L120) | fn |  | private | Parse a comma-separated `--<proto>-allowed-cidrs` list. Empty entries are |
+| [`parse_multicast_group`](src/tactical_ingress.rs#L142) | fn |  | private | Parse an optional `--<proto>-multicast-group` IPv4 address, rejecting a |
+| [`start_dis`](src/tactical_ingress.rs#L171) | async fn |  | pub(crate) | Start DIS (IEEE 1278.1) Entity State PDU ingress if `--dis-bind` is set. |
+| [`start_stanag4586`](src/tactical_ingress.rs#L200) | async fn |  | pub(crate) | Start STANAG 4586 (UCS/UAV) ingress over UDP if `--stanag4586-bind` is |
+| [`start_asterix`](src/tactical_ingress.rs#L226) | async fn |  | pub(crate) | Start ASTERIX (CAT-062) datablock ingress if `--asterix-bind` is set. |
+| [`start_vmf`](src/tactical_ingress.rs#L254) | async fn |  | pub(crate) | Start VMF (MIL-STD-6017 K05.1) position-report ingress if `--vmf-bind` |
+| [`spawn_tcp`](src/tactical_ingress.rs#L299) | async fn |  | private | Bind a TCP listener and spawn the shared stream-ingress listener, or |
+| [`start_sapient`](src/tactical_ingress.rs#L356) | async fn |  | pub(crate) | Start SAPIENT (BSI Flex 335) protobuf ingress over TCP if `--sapient-bind` |
+| [`start_link16`](src/tactical_ingress.rs#L386) | async fn |  | pub(crate) | Start Link 16 / JREAP-C (STANAG 5518) ingress over TCP if `--link16-bind` |
+| [`start_nffi`](src/tactical_ingress.rs#L418) | async fn |  | pub(crate) | Start NFFI (NATO Friendly Force Information, STANAG 5527) ingress over TCP |
+
+</details>
 <!-- END GENERATED -->

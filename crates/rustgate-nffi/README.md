@@ -140,4 +140,89 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-nffi"]
+  c_m_20_lib_20_codec["codec"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_sidc["sidc"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_sidc
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_sidc
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_sidc
+  c_m_20_lib_20_sidc -.-> c_m_20_lib_20_error
+  class c_m_20_lib_20_,c_m_20_lib_20_codec,c_m_20_lib_20_error,c_m_20_lib_20_sidc codecs
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+21 functions in 4 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 19 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/codec.rs#L198) | const method | `NffiCodec` | pub | Construct a fresh codec instance. Equivalent to |
+| [`to_entity`](src/codec.rs#L206) | trait impl method | `EntityCodec for NffiCodec` | trait |  |
+| [`from_entity`](src/codec.rs#L212) | trait impl method | `EntityCodec for NffiCodec` | trait |  |
+| [`decode_document`](src/codec.rs#L229) | fn |  | pub | Decode an NFFI XML payload into a typed [`NffiDocument`]. |
+| [`encode_document`](src/codec.rs#L452) | fn |  | pub | Encode an [`NffiDocument`] into the canonical NFFI XML wire form. |
+| [`write_track`](src/codec.rs#L478) | fn |  | private |  |
+| [`read_wgs84`](src/codec.rs#L623) | fn |  | private |  |
+| [`read_kinematics`](src/codec.rs#L658) | fn |  | private |  |
+| [`parse_f64`](src/codec.rs#L698) | fn |  | private |  |
+| [`check_range`](src/codec.rs#L709) | fn |  | private |  |
+| [`format_f64`](src/codec.rs#L722) | fn |  | private | Render an `f64` with the `{}` formatter. Whole-number floats |
+| [`parse_iso8601`](src/codec.rs#L733) | fn |  | private | Best-effort ISO-8601 → `SystemTime`. Returns `None` for any |
+| [`format_iso8601`](src/codec.rs#L783) | fn |  | private | Render a `SystemTime` as an RFC-3339 / ISO-8601 string in UTC. |
+| [`epoch_to_ymdhms`](src/codec.rs#L797) | fn |  | private | Convert epoch seconds into broken-down (year, month, day, |
+| [`is_leap`](src/codec.rs#L833) | fn |  | private |  |
+| [`track_to_entity`](src/codec.rs#L849) | fn |  | private | Translate an [`NffiTrack`] into the canonical `Entity` shape. |
+| [`entity_to_document`](src/codec.rs#L951) | fn |  | private | Translate an `Entity` back into an [`NffiDocument`] carrying |
+| [`attr_str`](src/codec.rs#L1042) | fn |  | private |  |
+| [`attr_float`](src/codec.rs#L1050) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>sidc</code> (<code>src/sidc.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`parse`](src/sidc.rs#L188) | method | `AppSixA` | pub | Parse the four-position APP-6A header from a 15-character |
+| [`entity_kind`](src/sidc.rs#L248) | method | `AppSixA` | pub | Map the battle-dimension byte to a canonical |
+
+</details>
 <!-- END GENERATED -->

@@ -85,4 +85,87 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-transport`](../rustgate-transport/README.md)
 
 **Used by:** none
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-client"]
+  c_m_20_lib_20_connect["connect"]
+  c_m_20_lib_20_reconnect["reconnect"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_connect
+  c_m_20_lib_20_ --> c_m_20_lib_20_reconnect
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_connect
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_reconnect
+  c_m_20_lib_20_reconnect -.-> c_m_20_lib_20_connect
+  class c_m_20_lib_20_,c_m_20_lib_20_connect,c_m_20_lib_20_reconnect ops
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+30 functions in 3 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 17 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`to_framed`](src/lib.rs#L147) | method | `Codec` | private |  |
+| [`builder`](src/lib.rs#L205) | method | `ClientConfig` | pub | Start a new builder. |
+| [`fmt`](src/lib.rs#L211) | trait impl method | `Debug for ClientConfig` | trait |  |
+| [`server_addr`](src/lib.rs#L238) | method | `ClientConfigBuilder` | pub | Set the `host:port` of the server to dial. |
+| [`server_name`](src/lib.rs#L272) | method | `ClientConfigBuilder` | pub | Override the SNI / server name presented during the TLS handshake. |
+| [`mtls_pem_files`](src/lib.rs#L278) | method | `ClientConfigBuilder` | pub | Configure mTLS using PEM files on disk. |
+| [`mtls_pem_bytes`](src/lib.rs#L293) | method | `ClientConfigBuilder` | pub | Configure mTLS using in-memory PEM byte buffers. |
+| [`codec`](src/lib.rs#L303) | method | `ClientConfigBuilder` | pub | Choose the wire codec. Defaults to [`Codec::LengthPrefixed4`]. |
+| [`plaintext`](src/lib.rs#L309) | method | `ClientConfigBuilder` | pub | Disable TLS entirely. Intended for tests against a plaintext listener. |
+| [`connect_timeout`](src/lib.rs#L317) | method | `ClientConfigBuilder` | pub | Cap how long [`Client::connect`] will wait before erroring out. |
+| [`reconnect`](src/lib.rs#L323) | method | `ClientConfigBuilder` | pub | Enable auto-reconnect with the given backoff policy. |
+| [`build`](src/lib.rs#L330) | method | `ClientConfigBuilder` | pub | Finalise the builder. Returns an error if required fields are missing |
+| [`connect`](src/lib.rs#L396) | async method | `Client` | pub | Connect to a rustgate server using the supplied configuration. |
+| [`send`](src/lib.rs#L434) | async method | `Client` | pub | Send a payload to the server. |
+| [`subscribe`](src/lib.rs#L450) | method | `Client` | pub | Subscribe to inbound messages. Returns a stream that yields every |
+| [`disconnect`](src/lib.rs#L460) | async method | `Client` | pub | Gracefully disconnect: signal the background loop to shut down, |
+| [`drop`](src/lib.rs#L479) | trait impl method | `Drop for ClientInner` | trait |  |
+
+</details>
+
+<details>
+<summary><code>connect</code> (<code>src/connect.rs</code>): 7 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`poll_read`](src/connect.rs#L30) | trait impl method | `AsyncRead for Stream` | trait |  |
+| [`poll_write`](src/connect.rs#L43) | trait impl method | `AsyncWrite for Stream` | trait |  |
+| [`poll_flush`](src/connect.rs#L54) | trait impl method | `AsyncWrite for Stream` | trait |  |
+| [`poll_shutdown`](src/connect.rs#L64) | trait impl method | `AsyncWrite for Stream` | trait |  |
+| [`dial`](src/connect.rs#L75) | async fn |  | pub(crate) |  |
+| [`dial_inner`](src/connect.rs#L87) | async fn |  | private |  |
+| [`build_tls_config`](src/connect.rs#L111) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>reconnect</code> (<code>src/reconnect.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`default`](src/reconnect.rs#L34) | trait impl method | `Default for ReconnectPolicy` | trait |  |
+| [`run`](src/reconnect.rs#L43) | async fn |  | pub(crate) |  |
+| [`read_loop`](src/reconnect.rs#L163) | async fn |  | private |  |
+| [`write_loop`](src/reconnect.rs#L188) | async fn |  | private |  |
+| [`is_fatal_dial_error`](src/reconnect.rs#L224) | fn |  | private |  |
+| [`compute_backoff`](src/reconnect.rs#L231) | fn |  | private |  |
+
+</details>
 <!-- END GENERATED -->

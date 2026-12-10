@@ -113,4 +113,147 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-codec-schema`](../rustgate-codec-schema/README.md), [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-vmf"]
+  c_m_20_lib_20_bitstream["bitstream"]
+  c_m_20_lib_20_codec["codec"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_header["header"]
+  c_m_20_lib_20_k05__1["k05_1"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_bitstream
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_header
+  c_m_20_lib_20_ --> c_m_20_lib_20_k05__1
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_bitstream
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_header
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_k05__1
+  c_m_20_lib_20_bitstream -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_bitstream
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_header
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_k05__1
+  c_m_20_lib_20_header -.-> c_m_20_lib_20_bitstream
+  c_m_20_lib_20_header -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_k05__1 -.-> c_m_20_lib_20_bitstream
+  c_m_20_lib_20_k05__1 -.-> c_m_20_lib_20_error
+  class c_m_20_lib_20_,c_m_20_lib_20_bitstream,c_m_20_lib_20_codec,c_m_20_lib_20_error,c_m_20_lib_20_header,c_m_20_lib_20_k05__1 codecs
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+51 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>bitstream</code> (<code>src/bitstream.rs</code>): 18 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/bitstream.rs#L52) | method | `BitReader` | pub | Wrap a byte slice as a bit reader positioned at the first bit. |
+| [`remaining_bits`](src/bitstream.rs#L58) | method | `BitReader` | pub | Bits remaining to be read. |
+| [`position_bits`](src/bitstream.rs#L64) | method | `BitReader` | pub | Current read position in bits from the start of the slice. |
+| [`payload`](src/bitstream.rs#L73) | method | `BitReader` | pub | Borrow the underlying byte slice. Surface for callers that |
+| [`advance_bits`](src/bitstream.rs#L83) | method | `BitReader` | pub | Advance the bit cursor by `n` bits without reading. Used by |
+| [`read_bits`](src/bitstream.rs#L101) | method | `BitReader` | pub | Read `n` bits (1..=32) and return them right-justified in a |
+| [`read_bit`](src/bitstream.rs#L147) | method | `BitReader` | pub | Read a single bit. |
+| [`read_bits_signed`](src/bitstream.rs#L152) | method | `BitReader` | pub | Read `n` bits as a signed two's-complement integer in i32. |
+| [`read_bytes`](src/bitstream.rs#L179) | method | `BitReader` | pub | Read `n` bytes (byte-aligned). Returns [`VmfError::Truncated`] |
+| [`new`](src/bitstream.rs#L225) | method | `BitWriter` | pub | Construct an empty writer. |
+| [`with_capacity`](src/bitstream.rs#L232) | method | `BitWriter` | pub | Construct a writer with capacity reserved for `bytes` bytes of |
+| [`byte_len`](src/bitstream.rs#L242) | method | `BitWriter` | pub | Number of complete bytes written so far (excluding any |
+| [`bit_len`](src/bitstream.rs#L248) | method | `BitWriter` | pub | Total bits written. |
+| [`write_bits`](src/bitstream.rs#L259) | method | `BitWriter` | pub | Append `n` bits (1..=32) from the low bits of `value`. Returns |
+| [`write_bit`](src/bitstream.rs#L304) | method | `BitWriter` | pub | Append a single bit. |
+| [`write_bits_signed`](src/bitstream.rs#L310) | method | `BitWriter` | pub | Append `n` bits from a signed integer using two's-complement |
+| [`write_bytes`](src/bitstream.rs#L339) | method | `BitWriter` | pub | Append `data` byte-aligned. Pads the in-progress partial byte |
+| [`into_bytes`](src/bitstream.rs#L351) | method | `BitWriter` | pub | Finish, padding the trailing partial byte with zeros. |
+
+</details>
+
+<details>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`to_entity`](src/codec.rs#L128) | trait impl method | `EntityCodec for VmfCodec` | trait |  |
+| [`from_entity`](src/codec.rs#L138) | trait impl method | `EntityCodec for VmfCodec` | trait |  |
+| [`decode_message`](src/codec.rs#L145) | fn |  | pub | Decode the next VMF frame. Returns the header plus the typed body |
+| [`encode_k05_1`](src/codec.rs#L174) | fn |  | pub | Encode a header + K05.1 body pair into a wire frame. |
+| [`k05_1_to_entity`](src/codec.rs#L189) | fn |  | private | Build an [`Entity`] from a decoded K05.1 frame. |
+| [`encode_k05_1_from_entity`](src/codec.rs#L227) | fn |  | private | Encode a position-bearing [`Entity`] as a K05.1 wire frame. |
+| [`populate_attributes`](src/codec.rs#L283) | fn |  | private | Walk header + body and dump every decoded scalar into the |
+| [`classify_kind`](src/codec.rs#L346) | fn |  | private | Coarse `EntityKind` classification for a K05.1 report. K05.1 is a |
+| [`parse_uid`](src/codec.rs#L359) | fn |  | private | Recover the reporting URN from a `vmf-<8 hex>` UID. Returns `None` |
+| [`attr_int`](src/codec.rs#L368) | fn |  | private | Look up an integer attribute under the `vmf.<key>` namespace. |
+| [`dtg_to_systemtime`](src/codec.rs#L376) | fn |  | private | Convert a wire-format DTG into a [`SystemTime`]. |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>header</code> (<code>src/header.rs</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`raw`](src/header.rs#L91) | method | `Classification` | pub | Wire-format raw value (0..=7). |
+| [`from_raw`](src/header.rs#L103) | method | `Classification` | pub | Construct from the wire-format raw value. |
+| [`as_str`](src/header.rs#L115) | method | `Classification` | pub | Stable lowercase tag used by audit / metrics. |
+| [`from_seconds`](src/header.rs#L142) | method | `Dtg` | pub | Construct a DTG from POSIX seconds with no sub-second carry. |
+| [`as_u16`](src/header.rs#L176) | method | `MessageId` | pub | Pack into a single u16 the rest of the codec uses for dispatch. |
+| [`is_k05_1`](src/header.rs#L184) | method | `MessageId` | pub | True if this identifier is K05.1 Position Report. |
+| [`new_k05_1`](src/header.rs#L221) | method | `VmfHeader` | pub | Default-construct a position-report header for the given |
+| [`decode`](src/header.rs#L237) | method | `VmfHeader` | pub | Decode a header from a [`BitReader`] positioned at the start |
+| [`encode`](src/header.rs#L302) | method | `VmfHeader` | pub | Encode the header into the supplied [`BitWriter`]. |
+
+</details>
+
+<details>
+<summary><code>k05_1</code> (<code>src/k05_1.rs</code>): 13 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`schema_codec`](src/k05_1.rs#L63) | fn |  | private | Cached [`SchemaCodec`] built from the embedded K05.1 body |
+| [`new`](src/k05_1.rs#L140) | method | `K051PositionReport` | pub | Construct a minimal K05.1 with the required position fields |
+| [`decode`](src/k05_1.rs#L164) | method | `K051PositionReport` | pub | Decode a K05.1 body from a bit reader positioned at the first |
+| [`encode`](src/k05_1.rs#L292) | method | `K051PositionReport` | pub | Encode this position report into the supplied bit writer. |
+| [`read_u32_attr`](src/k05_1.rs#L386) | fn |  | private | Read a `u32`-typed attribute from the schema-decoded entity. |
+| [`read_i32_attr`](src/k05_1.rs#L417) | fn |  | private | Read an `i32`-typed attribute. The schema's signed bit-packed |
+| [`read_u8_attr`](src/k05_1.rs#L444) | fn |  | private | Read a `u8`-typed attribute (used for the FPI flag bits). |
+| [`read_u64_attr`](src/k05_1.rs#L476) | fn |  | private | Read a `u64`-typed attribute (used for the 56-bit |
+| [`short_name_to_static`](src/k05_1.rs#L505) | fn |  | private | Map a short field name to a `&'static str` for `VmfError`'s |
+| [`decode_latitude`](src/k05_1.rs#L523) | fn |  | private | Decode the wire-format latitude raw integer into decimal degrees. |
+| [`decode_longitude`](src/k05_1.rs#L537) | fn |  | private | Decode the wire-format longitude raw integer into decimal degrees. |
+| [`encode_latitude`](src/k05_1.rs#L546) | fn |  | private | Encode decimal-degree latitude into the wire-format raw integer. |
+| [`encode_longitude`](src/k05_1.rs#L566) | fn |  | private | Encode decimal-degree longitude into the wire-format raw integer. |
+
+</details>
 <!-- END GENERATED -->

@@ -89,4 +89,126 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-router`](../rustgate-router/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-inference"]
+  c_m_20_lib_20_config["config"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_model["model"]
+  c_m_20_lib_20_pipeline["pipeline"]
+  c_m_20_lib_20_wiring["wiring"]
+  c_m_20_lib_20_mock["mock<br/>cfg(feature = #quot;inference-mock#quot;)"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_config
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_model
+  c_m_20_lib_20_ --> c_m_20_lib_20_pipeline
+  c_m_20_lib_20_ --> c_m_20_lib_20_wiring
+  c_m_20_lib_20_ --> c_m_20_lib_20_mock
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_model
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_pipeline
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_wiring
+  c_m_20_lib_20_config -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_model -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_pipeline -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_pipeline -.-> c_m_20_lib_20_model
+  c_m_20_lib_20_wiring -.-> c_m_20_lib_20_pipeline
+  c_m_20_lib_20_mock -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_mock -.-> c_m_20_lib_20_model
+  class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_error,c_m_20_lib_20_model,c_m_20_lib_20_pipeline,c_m_20_lib_20_wiring,c_m_20_lib_20_mock pipeline
+  class c_m_20_lib_20_mock gated
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+21 functions in 7 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>config</code> (<code>src/config.rs</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`as_str`](src/config.rs#L61) | method | `ModelTarget` | pub | Stable string tag for log fields and metric labels. |
+| [`validate`](src/config.rs#L123) | method | `InferenceConfig` | pub | Validate the config. Returns |
+| [`default_reload_interval_secs`](src/config.rs#L164) | const fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>model</code> (<code>src/model.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`classification`](src/model.rs#L57) | method | `InferenceResult` | pub | Convenience constructor for the common classification case. |
+| [`name`](src/model.rs#L110) | trait method | `trait InferenceModel` | pub | The logical model name as known to operators and the config |
+| [`metadata`](src/model.rs#L115) | trait method | `trait InferenceModel` | pub | Static metadata about the model. Cheap — should not perform |
+| [`infer`](src/model.rs#L120) | async trait method | `trait InferenceModel` | pub | Run the model against one entity. The pipeline does not |
+
+</details>
+
+<details>
+<summary><code>pipeline</code> (<code>src/pipeline.rs</code>): 7 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/pipeline.rs#L53) | method | `Pipeline` | pub | Build a new pipeline with the given default confidence |
+| [`with_default_threshold`](src/pipeline.rs#L62) | method | `Pipeline` | pub | Pipeline with the workspace default threshold. |
+| [`reload`](src/pipeline.rs#L69) | method | `Pipeline` | pub | Replace the registered model list. Subsequent calls to |
+| [`registered_names`](src/pipeline.rs#L75) | method | `Pipeline` | pub | Snapshot the currently registered model names. Useful for |
+| [`threshold`](src/pipeline.rs#L84) | method | `Pipeline` | pub | The configured pipeline-wide default threshold. |
+| [`run`](src/pipeline.rs#L96) | async method | `Pipeline` | pub | Run every registered model against `entity` and collect the |
+| [`default`](src/pipeline.rs#L124) | trait impl method | `Default for Pipeline` | trait |  |
+
+</details>
+
+<details>
+<summary><code>wiring</code> (<code>src/wiring.rs</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`router_callback`](src/wiring.rs#L57) | fn |  | pub | Build an `OnRouted` callback wired against the given pipeline, |
+| [`annotate_message`](src/wiring.rs#L119) | fn |  | private | Build the annotated message for one [`crate::InferenceResult`]. |
+| [`attr_to_json`](src/wiring.rs#L161) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>mock</code> (<code>src/mock.rs</code>, <code>cfg(feature = "inference-mock")</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/mock.rs#L33) | method | `MockInferenceModel` | pub | Build a mock that emits a fixed label and confidence on |
+| [`name`](src/mock.rs#L53) | trait impl method | `InferenceModel for MockInferenceModel` | trait |  |
+| [`metadata`](src/mock.rs#L57) | trait impl method | `InferenceModel for MockInferenceModel` | trait |  |
+| [`infer`](src/mock.rs#L61) | async trait impl method | `InferenceModel for MockInferenceModel` | trait |  |
+
+</details>
 <!-- END GENERATED -->

@@ -109,4 +109,134 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-stanag4586`](../rustgate-stanag4586/README.md), [`rustgate-vmf`](../rustgate-vmf/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-codec-schema"]
+  c_m_20_lib_20_bitstream["bitstream"]
+  c_m_20_lib_20_codec["codec"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_schema["schema"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_bitstream
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_schema
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_schema
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_schema
+  c_m_20_lib_20_schema -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_schema -.-> c_m_20_lib_20_error
+  class c_m_20_lib_20_,c_m_20_lib_20_bitstream,c_m_20_lib_20_codec,c_m_20_lib_20_error,c_m_20_lib_20_schema foundation
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+55 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>bitstream</code> (<code>src/bitstream.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`shift_left`](src/bitstream.rs#L88) | fn |  | pub | Shift a byte slice **left by `bit_shift` bits**, producing a |
+| [`splice_at`](src/bitstream.rs#L155) | fn |  | pub | Splice a body byte stream into a header byte stream at a |
+
+</details>
+
+<details>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 44 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/codec.rs#L127) | method | `SchemaCodec` | pub | Construct a codec from an already-parsed + validated |
+| [`from_schema_text`](src/codec.rs#L135) | method | `SchemaCodec` | pub | Parse a schema YAML / JSON document and construct a codec. |
+| [`schema`](src/codec.rs#L145) | method | `SchemaCodec` | pub | Borrow the underlying schema. Exposed so observability code |
+| [`select_message_type_for_payload`](src/codec.rs#L153) | method | `SchemaCodec` | private | Choose the message type to apply for an inbound payload. |
+| [`select_message_type_for_entity`](src/codec.rs#L201) | method | `SchemaCodec` | private | Encode-side variant of message-type selection. Multi-message |
+| [`discriminator_attribute_key`](src/codec.rs#L255) | method | `SchemaCodec` | private | Attribute key used to round-trip the discriminator byte for |
+| [`decode_field`](src/codec.rs#L281) | method | `SchemaCodec` | private | Decode a single field at its declared offset, optionally |
+| [`encode_field`](src/codec.rs#L389) | method | `SchemaCodec` | private | Encode one field at its declared offset into a mutable |
+| [`fmt`](src/codec.rs#L638) | trait impl method | `Debug for SchemaCodec` | trait |  |
+| [`to_entity`](src/codec.rs#L649) | trait impl method | `EntityCodec for SchemaCodec` | trait |  |
+| [`from_entity`](src/codec.rs#L850) | trait impl method | `EntityCodec for SchemaCodec` | trait |  |
+| [`check_range_on_decode`](src/codec.rs#L1015) | method | `SchemaCodec` | private | Apply the field's optional [`crate::schema::Range`] check on the calibrated |
+| [`check_range_on_encode`](src/codec.rs#L1041) | method | `SchemaCodec` | private | Apply the field's optional [`crate::schema::Range`] check on an |
+| [`apply_value_mapping`](src/codec.rs#L1074) | method | `SchemaCodec` | private | Apply the field's [`ValueMapping`] to a freshly-decoded |
+| [`repeat_dyn_size`](src/codec.rs#L1124) | method | `SchemaCodec` | private | Compute the dynamic wire span of a `repeat` field from the |
+| [`record_raw_int`](src/codec.rs#L1159) | method | `SchemaCodec` | private | Record the raw integer value of a freshly-decoded field in |
+| [`record_raw_int_for_encode`](src/codec.rs#L1185) | method | `SchemaCodec` | private | Encode-side variant of [`Self::record_raw_int`]. Reads the |
+| [`reverse_value_mapping`](src/codec.rs#L1223) | method | `SchemaCodec` | private | Reverse-lookup the raw integer for a string label via a |
+| [`to_calibrated_f64`](src/codec.rs#L1258) | method | `DecodedValue` | private |  |
+| [`to_string_value`](src/codec.rs#L1271) | method | `DecodedValue` | private |  |
+| [`to_attribute_value`](src/codec.rs#L1281) | method | `DecodedValue` | private |  |
+| [`to_physical`](src/codec.rs#L1319) | method | `EncodedValue` | private | Best-effort conversion to the field's physical (calibrated) |
+| [`as_u64`](src/codec.rs#L1332) | method | `EncodedValue` | private |  |
+| [`as_i64`](src/codec.rs#L1362) | method | `EncodedValue` | private |  |
+| [`as_f64`](src/codec.rs#L1379) | method | `EncodedValue` | private |  |
+| [`as_str`](src/codec.rs#L1396) | method | `EncodedValue` | private |  |
+| [`as_bytes`](src/codec.rs#L1407) | method | `EncodedValue` | private |  |
+| [`reverse_calibration`](src/codec.rs#L1418) | method | `EncodedValue` | private |  |
+| [`lookup_encoded_value`](src/codec.rs#L1426) | fn |  | private |  |
+| [`attr_to_encoded`](src/codec.rs#L1509) | fn |  | private |  |
+| [`hex_decode`](src/codec.rs#L1530) | fn |  | private | Parse a lowercase-hex string into a byte vector. Returns `None` |
+| [`hex_nibble`](src/codec.rs#L1546) | fn |  | private |  |
+| [`read_u16`](src/codec.rs#L1555) | fn |  | private |  |
+| [`read_u32`](src/codec.rs#L1564) | fn |  | private |  |
+| [`read_u64`](src/codec.rs#L1573) | fn |  | private |  |
+| [`write_u16`](src/codec.rs#L1582) | fn |  | private |  |
+| [`write_u32`](src/codec.rs#L1590) | fn |  | private |  |
+| [`write_u64`](src/codec.rs#L1598) | fn |  | private |  |
+| [`trim_trailing_nuls`](src/codec.rs#L1606) | fn |  | private |  |
+| [`bit_packed_bytes_touched`](src/codec.rs#L1622) | fn |  | private | Number of bytes a bit-packed field touches when starting at the |
+| [`read_bit_span`](src/codec.rs#L1648) | fn |  | private | Read a `bit_width`-bit MSB-first big-endian bit stream from |
+| [`write_bit_span`](src/codec.rs#L1693) | fn |  | private | Write a `bit_width`-bit value to `out` starting at byte |
+| [`sign_extend_bit_span`](src/codec.rs#L1746) | fn |  | private | Sign-extend a `bit_width`-bit raw bit pattern read out of the |
+| [`bit_packed_byte_masks`](src/codec.rs#L1783) | fn |  | pub(crate) | Iterator yielding `(byte_offset, bit_mask)` pairs for every byte |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>schema</code> (<code>src/schema.rs</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`default`](src/schema.rs#L164) | trait impl method | `Default for Calibration` | trait |  |
+| [`fixed_size`](src/schema.rs#L218) | method | `FieldType` | pub | Byte width of this primitive when fixed (returns `None` for |
+| [`as_str`](src/schema.rs#L230) | method | `FieldType` | pub | Stable lowercase tag for tracing and metrics labels. |
+| [`is_bit_packed`](src/schema.rs#L551) | method | `FieldDef` | pub | Whether this field is declared as a bit-packed sub-byte field |
+| [`is_identity_calibration`](src/schema.rs#L556) | fn |  | private |  |
+| [`parse`](src/schema.rs#L617) | method | `Schema` | pub | Parse a schema document from a YAML / JSON string. The |
+| [`validate`](src/schema.rs#L634) | method | `Schema` | pub | Validate the schema's structural invariants: |
+| [`validate_message_type`](src/schema.rs#L689) | method | `Schema` | private |  |
+| [`max_count_for_repeat_field`](src/schema.rs#L1315) | fn |  | private | Upper bound on the count a `repeat.count_from` field can carry, |
+
+</details>
 <!-- END GENERATED -->

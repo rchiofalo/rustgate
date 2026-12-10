@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
+use crate::modules::{Function, Module};
 use crate::workspace::{Crate, Workspace};
 
 /// Opens every generated block.
@@ -138,7 +139,7 @@ Each crate's own README draws its direct dependencies and dependents.\n{MD_END}"
 
 /// A crate's generated block: its group, its neighbourhood graph, and
 /// links to the crates on either side.
-pub fn crate_block(ws: &Workspace, c: &Crate) -> String {
+pub fn crate_block(ws: &Workspace, c: &Crate, targets: &[(String, Vec<Module>)]) -> String {
     let dependents = ws.dependents(&c.name);
     let me = id(&c.name);
     let mut g = format!("```mermaid\nflowchart LR\n{CLASS_DEFS}");
@@ -195,8 +196,196 @@ pub fn crate_block(ws: &Workspace, c: &Crate) -> String {
     format!(
         "{MD_BEGIN}\n## Place in the workspace\n\n**Group:** {group}\n\n{g}\n{LEGEND} The whole \
 workspace is drawn in the [top-level README](../../README.md#architecture).\n\n\
-**Depends on:** {depends_on}\n\n**Used by:** {used_by}\n{MD_END}"
+**Depends on:** {depends_on}\n\n**Used by:** {used_by}\n\n{inside}{MD_END}",
+        inside = inside_block(c, targets),
     )
+}
+
+/// "Inside the crate": the module graph, then every function, one table
+/// per module.
+fn inside_block(c: &Crate, targets: &[(String, Vec<Module>)]) -> String {
+    let multi = targets.len() > 1;
+    let mut out = String::from("## Inside the crate\n\n");
+    out.push_str(&modules_graph(c, targets, multi));
+
+    let total: usize = targets
+        .iter()
+        .flat_map(|(_, mods)| mods.iter())
+        .map(|m| m.functions.len())
+        .sum();
+    let modules: usize = targets.iter().map(|(_, mods)| mods.len()).sum();
+    let _ = write!(
+        out,
+        "\n### Functions\n\n{total} functions in {modules} modules. Every function outside \
+test code is listed: free functions, methods, trait methods, trait impl methods and functions \
+nested in other functions, and functions written inside a `macro_rules!` body in this crate. \
+Functions that a macro from another crate generates are not, since only this crate's source is \
+read. Each name links to its line in the source.\n"
+    );
+    for (target, mods) in targets {
+        for m in mods {
+            out.push_str(&module_table(target, m, multi));
+        }
+    }
+    out
+}
+
+/// A module's display name: its path, with the target when the crate has
+/// several, and `crate root` for the root.
+fn module_name(target: &str, path: &str, multi: bool) -> String {
+    let base = if path.is_empty() {
+        "crate root".to_string()
+    } else {
+        path.to_string()
+    };
+    if multi {
+        format!("{target}: {base}")
+    } else {
+        base
+    }
+}
+
+fn modules_graph(c: &Crate, targets: &[(String, Vec<Module>)], multi: bool) -> String {
+    let count: usize = targets.iter().map(|(_, m)| m.len()).sum();
+    if count <= 1 {
+        return "One module: the crate root.\n".to_string();
+    }
+    let class = c.group.as_str();
+    let nid = |target: &str, path: &str| id(&format!("m {target} {path}"));
+    let mut g =
+        format!("```mermaid\nflowchart LR\n{CLASS_DEFS}  classDef gated stroke-dasharray:4 3\n");
+    let mut gated = Vec::new();
+    let mut plain = Vec::new();
+    for (target, mods) in targets {
+        for m in mods {
+            let leaf = if m.path.is_empty() {
+                if multi {
+                    format!("{} ({target})", c.name)
+                } else {
+                    c.name.clone()
+                }
+            } else {
+                m.path.rsplit("::").next().unwrap_or(&m.path).to_string()
+            };
+            let text = match &m.cfg {
+                Some(cfg) => format!("{leaf}<br/>{cfg}"),
+                None => leaf,
+            };
+            let node = nid(target, &m.path);
+            let _ = writeln!(g, "  {node}[\"{}\"]", label(&text));
+            if m.cfg.is_some() {
+                gated.push(node)
+            } else {
+                plain.push(node)
+            }
+        }
+    }
+    for (target, mods) in targets {
+        for m in mods.iter().filter(|m| !m.path.is_empty()) {
+            let parent = m.path.rsplit_once("::").map_or("", |(p, _)| p);
+            let _ = writeln!(g, "  {} --> {}", nid(target, parent), nid(target, &m.path));
+        }
+        for m in mods {
+            for u in &m.uses {
+                let _ = writeln!(g, "  {} -.-> {}", nid(target, &m.path), nid(target, u));
+            }
+        }
+    }
+    let all: Vec<String> = plain.iter().chain(gated.iter()).cloned().collect();
+    let _ = writeln!(g, "  class {} {class}", all.join(","));
+    if !gated.is_empty() {
+        let _ = writeln!(g, "  class {} gated", gated.join(","));
+    }
+    g.push_str("```\n");
+    g.push_str(
+        "\nSolid arrows: a module and the modules inside it. Dashed arrows: one module uses \
+another. A dashed border marks a module behind a `cfg` gate. Read from the source.\n",
+    );
+    g
+}
+
+/// One module's functions, collapsed under its name.
+fn module_table(target: &str, m: &Module, multi: bool) -> String {
+    let file = m.file.display().to_string().replace('\\', "/");
+    let name = module_name(target, &m.path, multi);
+    let n = m.functions.len();
+    let noun = if n == 1 { "function" } else { "functions" };
+    let gate = m
+        .cfg
+        .as_deref()
+        .map(|c| format!(", <code>{}</code>", html(c)))
+        .unwrap_or_default();
+    let mut out = format!(
+        "\n<details>\n<summary><code>{}</code> (<code>{}</code>{gate}): {n} {noun}</summary>\n\n",
+        html(&name),
+        html(&file)
+    );
+    if n == 0 {
+        out.push_str(
+            "No functions: this module only declares types, constants or child modules.\n",
+        );
+    } else {
+        out.push_str(
+            "| Function | Kind | Belongs to | Visibility | Description |\n|---|---|---|---|---|\n",
+        );
+        for f in &m.functions {
+            out.push_str(&function_row(&file, f));
+        }
+    }
+    out.push_str("\n</details>\n");
+    out
+}
+
+fn function_row(file: &str, f: &Function) -> String {
+    let owner = f
+        .owner
+        .as_deref()
+        .map(|o| format!("`{}`", cell(o)))
+        .unwrap_or_default();
+    let mut desc = f.doc.as_deref().map(markdown_text).unwrap_or_default();
+    if let Some(cfg) = &f.cfg {
+        if !desc.is_empty() {
+            desc.push(' ');
+        }
+        let _ = write!(desc, "(`{}`)", cell(cfg));
+    }
+    format!(
+        "| [`{name}`]({file}#L{line}) | {kind} | {owner} | {vis} | {desc} |\n",
+        name = f.name,
+        line = f.line,
+        kind = f.kind,
+        vis = f.visibility,
+    )
+}
+
+/// Text inside a Markdown table cell: a `|` would start a new cell and a
+/// line break would end the row.
+fn cell(text: &str) -> String {
+    text.replace('|', "\\|").replace(['\n', '\r'], " ")
+}
+
+/// Text for inline HTML (the `<summary>` line).
+fn html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// A doc line as table-cell Markdown: `<` and `>` outside code spans are
+/// escaped so GitHub does not read `Vec<u8>` as an HTML tag.
+fn markdown_text(text: &str) -> String {
+    let mut out = String::new();
+    for (i, part) in cell(text).split('`').enumerate() {
+        if i > 0 {
+            out.push('`');
+        }
+        if i % 2 == 0 {
+            out.push_str(&part.replace('<', "&lt;").replace('>', "&gt;"));
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
 }
 
 /// Replace the text between `MD_BEGIN` and `MD_END`, markers included, with

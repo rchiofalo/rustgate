@@ -104,4 +104,1159 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md), [`rustgate-proto`](../rustgate-proto/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md), [`rustgate-tls`](../rustgate-tls/README.md), [`rustgate-transport`](../rustgate-transport/README.md)
 
 **Used by:** [`rustgate-admin`](../rustgate-admin/README.md), [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-federation"]
+  c_m_20_lib_20_config["config"]
+  c_m_20_lib_20_connector["connector"]
+  c_m_20_lib_20_dedup["dedup"]
+  c_m_20_lib_20_discovery["discovery<br/>cfg(any(feature = #quot;peer-discovery-dns-sd#quot;, feature = #quot;peer-discovery-consul#quot;, feature = #quot;peer-discovery-etcd#quot;))"]
+  c_m_20_lib_20_discovery_3a__3a_consul["consul<br/>cfg(feature = #quot;peer-discovery-consul#quot;)"]
+  c_m_20_lib_20_discovery_3a__3a_dns__sd["dns_sd<br/>cfg(feature = #quot;peer-discovery-dns-sd#quot;)"]
+  c_m_20_lib_20_discovery_3a__3a_etcd["etcd<br/>cfg(feature = #quot;peer-discovery-etcd#quot;)"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_ha["ha<br/>cfg(feature = #quot;ha#quot;)"]
+  c_m_20_lib_20_ha_3a__3a_claims["claims<br/>cfg(feature = #quot;ha#quot;)"]
+  c_m_20_lib_20_ha_3a__3a_registry["registry<br/>cfg(feature = #quot;ha#quot;)"]
+  c_m_20_lib_20_heartbeat["heartbeat"]
+  c_m_20_lib_20_jwks["jwks"]
+  c_m_20_lib_20_jwks__client["jwks_client<br/>cfg(feature = #quot;jwks#quot;)"]
+  c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat["humantime_serde_compat<br/>cfg(feature = #quot;jwks#quot;)"]
+  c_m_20_lib_20_jwks__rotation["jwks_rotation<br/>cfg(feature = #quot;jwks#quot;)"]
+  c_m_20_lib_20_jwt["jwt"]
+  c_m_20_lib_20_manager["manager"]
+  c_m_20_lib_20_mesh["mesh<br/>cfg(feature = #quot;mesh-routing#quot;)"]
+  c_m_20_lib_20_peer["peer"]
+  c_m_20_lib_20_provenance["provenance"]
+  c_m_20_lib_20_replay__buffer["replay_buffer"]
+  c_m_20_lib_20_replay__persist["replay_persist"]
+  c_m_20_lib_20_store["store"]
+  c_m_20_lib_20_store_3a__3a_file["file"]
+  c_m_20_lib_20_store_3a__3a_kv["kv<br/>cfg(feature = #quot;ha#quot;)"]
+  c_m_20_lib_20_topology["topology"]
+  c_m_20_lib_20_trust__store["trust_store"]
+  c_m_20_lib_20_v1["v1"]
+  c_m_20_lib_20_v1_3a__3a_client["client"]
+  c_m_20_lib_20_v1_3a__3a_server["server"]
+  c_m_20_lib_20_v2["v2"]
+  c_m_20_lib_20_v2_3a__3a_client["client<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_v2_3a__3a_convert["convert<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event["cot_to_event<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message["routable_message<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps["timestamps<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_v2_3a__3a_proto["proto<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb["figpb<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload["binarypayload<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_v2_3a__3a_server["server<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_v2_3a__3a_traceparent["traceparent<br/>cfg(feature = #quot;v2#quot;)"]
+  c_m_20_lib_20_api["api<br/>cfg(feature = #quot;api#quot;)"]
+  c_m_20_lib_20_api_3a__3a_handlers["handlers<br/>cfg(feature = #quot;api#quot;)"]
+  c_m_20_lib_20_api_3a__3a_helpers["helpers<br/>cfg(feature = #quot;api#quot;)"]
+  c_m_20_lib_20_api_3a__3a_types["types<br/>cfg(feature = #quot;api#quot;)"]
+  c_m_20_lib_20_metrics["metrics<br/>cfg(feature = #quot;api#quot;)"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_config
+  c_m_20_lib_20_ --> c_m_20_lib_20_connector
+  c_m_20_lib_20_ --> c_m_20_lib_20_dedup
+  c_m_20_lib_20_ --> c_m_20_lib_20_discovery
+  c_m_20_lib_20_discovery --> c_m_20_lib_20_discovery_3a__3a_consul
+  c_m_20_lib_20_discovery --> c_m_20_lib_20_discovery_3a__3a_dns__sd
+  c_m_20_lib_20_discovery --> c_m_20_lib_20_discovery_3a__3a_etcd
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_ha
+  c_m_20_lib_20_ha --> c_m_20_lib_20_ha_3a__3a_claims
+  c_m_20_lib_20_ha --> c_m_20_lib_20_ha_3a__3a_registry
+  c_m_20_lib_20_ --> c_m_20_lib_20_heartbeat
+  c_m_20_lib_20_ --> c_m_20_lib_20_jwks
+  c_m_20_lib_20_ --> c_m_20_lib_20_jwks__client
+  c_m_20_lib_20_jwks__client --> c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat
+  c_m_20_lib_20_ --> c_m_20_lib_20_jwks__rotation
+  c_m_20_lib_20_ --> c_m_20_lib_20_jwt
+  c_m_20_lib_20_ --> c_m_20_lib_20_manager
+  c_m_20_lib_20_ --> c_m_20_lib_20_mesh
+  c_m_20_lib_20_ --> c_m_20_lib_20_peer
+  c_m_20_lib_20_ --> c_m_20_lib_20_provenance
+  c_m_20_lib_20_ --> c_m_20_lib_20_replay__buffer
+  c_m_20_lib_20_ --> c_m_20_lib_20_replay__persist
+  c_m_20_lib_20_ --> c_m_20_lib_20_store
+  c_m_20_lib_20_store --> c_m_20_lib_20_store_3a__3a_file
+  c_m_20_lib_20_store --> c_m_20_lib_20_store_3a__3a_kv
+  c_m_20_lib_20_ --> c_m_20_lib_20_topology
+  c_m_20_lib_20_ --> c_m_20_lib_20_trust__store
+  c_m_20_lib_20_ --> c_m_20_lib_20_v1
+  c_m_20_lib_20_v1 --> c_m_20_lib_20_v1_3a__3a_client
+  c_m_20_lib_20_v1 --> c_m_20_lib_20_v1_3a__3a_server
+  c_m_20_lib_20_ --> c_m_20_lib_20_v2
+  c_m_20_lib_20_v2 --> c_m_20_lib_20_v2_3a__3a_client
+  c_m_20_lib_20_v2 --> c_m_20_lib_20_v2_3a__3a_convert
+  c_m_20_lib_20_v2_3a__3a_convert --> c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event
+  c_m_20_lib_20_v2_3a__3a_convert --> c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message
+  c_m_20_lib_20_v2_3a__3a_convert --> c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps
+  c_m_20_lib_20_v2 --> c_m_20_lib_20_v2_3a__3a_proto
+  c_m_20_lib_20_v2_3a__3a_proto --> c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb
+  c_m_20_lib_20_v2_3a__3a_proto --> c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload
+  c_m_20_lib_20_v2 --> c_m_20_lib_20_v2_3a__3a_server
+  c_m_20_lib_20_v2 --> c_m_20_lib_20_v2_3a__3a_traceparent
+  c_m_20_lib_20_ --> c_m_20_lib_20_api
+  c_m_20_lib_20_api --> c_m_20_lib_20_api_3a__3a_handlers
+  c_m_20_lib_20_api --> c_m_20_lib_20_api_3a__3a_helpers
+  c_m_20_lib_20_api --> c_m_20_lib_20_api_3a__3a_types
+  c_m_20_lib_20_ --> c_m_20_lib_20_metrics
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_config -.-> c_m_20_lib_20_replay__buffer
+  c_m_20_lib_20_config -.-> c_m_20_lib_20_replay__persist
+  c_m_20_lib_20_connector -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_discovery -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_discovery -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_discovery -.-> c_m_20_lib_20_manager
+  c_m_20_lib_20_discovery_3a__3a_consul -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_discovery_3a__3a_consul -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_discovery_3a__3a_dns__sd -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_discovery_3a__3a_dns__sd -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_discovery_3a__3a_etcd -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_discovery_3a__3a_etcd -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ha_3a__3a_claims -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ha_3a__3a_registry -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_jwks -.-> c_m_20_lib_20_jwt
+  c_m_20_lib_20_jwks__client -.-> c_m_20_lib_20_jwks__rotation
+  c_m_20_lib_20_jwks__client -.-> c_m_20_lib_20_jwt
+  c_m_20_lib_20_jwks__rotation -.-> c_m_20_lib_20_jwt
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_connector
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_dedup
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_ha_3a__3a_claims
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_ha_3a__3a_registry
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_mesh
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_metrics
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_peer
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_provenance
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_replay__buffer
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_replay__persist
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_trust__store
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_v1
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_v1_3a__3a_client
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_v2_3a__3a_client
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_v2_3a__3a_convert
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb
+  c_m_20_lib_20_manager -.-> c_m_20_lib_20_v2_3a__3a_server
+  c_m_20_lib_20_mesh -.-> c_m_20_lib_20_provenance
+  c_m_20_lib_20_peer -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_peer -.-> c_m_20_lib_20_metrics
+  c_m_20_lib_20_replay__buffer -.-> c_m_20_lib_20_metrics
+  c_m_20_lib_20_replay__buffer -.-> c_m_20_lib_20_replay__persist
+  c_m_20_lib_20_replay__persist -.-> c_m_20_lib_20_metrics
+  c_m_20_lib_20_store -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_store -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_store_3a__3a_file -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_store_3a__3a_file -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_store_3a__3a_kv -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_store_3a__3a_kv -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_store_3a__3a_kv -.-> c_m_20_lib_20_metrics
+  c_m_20_lib_20_topology -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_topology -.-> c_m_20_lib_20_peer
+  c_m_20_lib_20_trust__store -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_v1 -.-> c_m_20_lib_20_v1_3a__3a_client
+  c_m_20_lib_20_v1 -.-> c_m_20_lib_20_v1_3a__3a_server
+  c_m_20_lib_20_v1_3a__3a_client -.-> c_m_20_lib_20_connector
+  c_m_20_lib_20_v1_3a__3a_client -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_v1_3a__3a_client -.-> c_m_20_lib_20_heartbeat
+  c_m_20_lib_20_v1_3a__3a_client -.-> c_m_20_lib_20_peer
+  c_m_20_lib_20_v1_3a__3a_client -.-> c_m_20_lib_20_replay__buffer
+  c_m_20_lib_20_v1_3a__3a_server -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_v1_3a__3a_server -.-> c_m_20_lib_20_heartbeat
+  c_m_20_lib_20_v2_3a__3a_client -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_v2_3a__3a_client -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_v2_3a__3a_client -.-> c_m_20_lib_20_metrics
+  c_m_20_lib_20_v2_3a__3a_client -.-> c_m_20_lib_20_peer
+  c_m_20_lib_20_v2_3a__3a_client -.-> c_m_20_lib_20_provenance
+  c_m_20_lib_20_v2_3a__3a_client -.-> c_m_20_lib_20_replay__buffer
+  c_m_20_lib_20_v2_3a__3a_client -.-> c_m_20_lib_20_v2_3a__3a_convert
+  c_m_20_lib_20_v2_3a__3a_client -.-> c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb
+  c_m_20_lib_20_v2_3a__3a_client -.-> c_m_20_lib_20_v2_3a__3a_traceparent
+  c_m_20_lib_20_v2_3a__3a_convert -.-> c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event
+  c_m_20_lib_20_v2_3a__3a_convert -.-> c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message
+  c_m_20_lib_20_v2_3a__3a_convert -.-> c_m_20_lib_20_v2_3a__3a_proto
+  c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event -.-> c_m_20_lib_20_provenance
+  c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event -.-> c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps
+  c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message -.-> c_m_20_lib_20_provenance
+  c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message -.-> c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event
+  c_m_20_lib_20_v2_3a__3a_server -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_v2_3a__3a_server -.-> c_m_20_lib_20_metrics
+  c_m_20_lib_20_v2_3a__3a_server -.-> c_m_20_lib_20_provenance
+  c_m_20_lib_20_v2_3a__3a_server -.-> c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb
+  c_m_20_lib_20_v2_3a__3a_server -.-> c_m_20_lib_20_v2_3a__3a_traceparent
+  c_m_20_lib_20_api -.-> c_m_20_lib_20_api_3a__3a_handlers
+  c_m_20_lib_20_api -.-> c_m_20_lib_20_api_3a__3a_helpers
+  c_m_20_lib_20_api -.-> c_m_20_lib_20_api_3a__3a_types
+  c_m_20_lib_20_api -.-> c_m_20_lib_20_jwks
+  c_m_20_lib_20_api -.-> c_m_20_lib_20_manager
+  c_m_20_lib_20_api -.-> c_m_20_lib_20_peer
+  c_m_20_lib_20_api -.-> c_m_20_lib_20_store
+  c_m_20_lib_20_api -.-> c_m_20_lib_20_trust__store
+  c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_api_3a__3a_helpers
+  c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_api_3a__3a_types
+  c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_store
+  c_m_20_lib_20_api_3a__3a_helpers -.-> c_m_20_lib_20_api_3a__3a_types
+  c_m_20_lib_20_api_3a__3a_types -.-> c_m_20_lib_20_config
+  class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_connector,c_m_20_lib_20_dedup,c_m_20_lib_20_error,c_m_20_lib_20_heartbeat,c_m_20_lib_20_jwks,c_m_20_lib_20_jwt,c_m_20_lib_20_manager,c_m_20_lib_20_peer,c_m_20_lib_20_provenance,c_m_20_lib_20_replay__buffer,c_m_20_lib_20_replay__persist,c_m_20_lib_20_store,c_m_20_lib_20_store_3a__3a_file,c_m_20_lib_20_topology,c_m_20_lib_20_trust__store,c_m_20_lib_20_v1,c_m_20_lib_20_v1_3a__3a_client,c_m_20_lib_20_v1_3a__3a_server,c_m_20_lib_20_v2,c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics transports
+  class c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics gated
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+564 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>config</code> (<code>src/config.rs</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/config.rs#L38) | trait impl method | `Display for Protocol` | trait |  |
+| [`from_str`](src/config.rs#L49) | trait impl method | `FromStr for Protocol` | trait |  |
+| [`as_str`](src/config.rs#L143) | method | `TopologyRole` | pub | Stable lowercase tag for tracing fields and Prometheus labels. |
+| [`default`](src/config.rs#L287) | trait impl method | `Default for FederationConfig` | trait |  |
+| [`effective_inbound_groups`](src/config.rs#L444) | method | `PeerConfig` | pub | Groups used for inbound filtering (accepting messages from this peer). |
+| [`effective_outbound_groups`](src/config.rs#L450) | method | `PeerConfig` | pub | Groups used for outbound filtering (sending messages to this peer). |
+| [`serves_tenant`](src/config.rs#L474) | method | `PeerConfig` | pub | Returns `true` when this peer's `tenants` scope accepts the |
+| [`default_protocol_version`](src/config.rs#L485) | fn |  | private |  |
+| [`default_priority`](src/config.rs#L489) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>connector</code> (<code>src/connector.rs</code>): 23 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`connect`](src/connector.rs#L45) | async method | `OutboundConnector` | pub | Connect to a remote federation peer over mTLS. |
+| [`fmt`](src/connector.rs#L67) | trait impl method | `Debug for PeerConnector` | trait |  |
+| [`new`](src/connector.rs#L83) | method | `PeerConnector` | pub | Create a new peer connector from PEM-encoded certificate files. |
+| [`from_pem`](src/connector.rs#L115) | method | `PeerConnector` | pub | Create a new peer connector from PEM strings. |
+| [`connect`](src/connector.rs#L147) | async method | `PeerConnector` | pub | Connect to a remote federation peer over mTLS. |
+| [`fmt`](src/connector.rs#L226) | trait impl method | `Debug for DynamicPeerConnector` | trait |  |
+| [`new`](src/connector.rs#L241) | method | `DynamicPeerConnector` | pub | Create a new dynamic peer connector. |
+| [`current_config`](src/connector.rs#L270) | method | `DynamicPeerConnector` | private | Get the current client config, rebuilding if generation changed. |
+| [`connect`](src/connector.rs#L306) | async method | `DynamicPeerConnector` | pub | Connect to a remote federation peer over mTLS. |
+| [`extract_server_identity`](src/connector.rs#L366) | fn |  | private | Extract the server's identity from a client-side TLS connection. |
+| [`build_config_with_hostname_verify`](src/connector.rs#L383) | fn |  | private | Build a standard ClientConfig with hostname verification enabled. |
+| [`build_config_no_hostname_verify`](src/connector.rs#L400) | fn |  | private | Build a ClientConfig that skips hostname verification but still |
+| [`new`](src/connector.rs#L429) | method | `NoHostnameVerifier` | private |  |
+| [`verify_server_cert`](src/connector.rs#L437) | trait impl method | `ServerCertVerifier for NoHostnameVerifier` | trait |  |
+| [`verify_tls12_signature`](src/connector.rs#L478) | trait impl method | `ServerCertVerifier for NoHostnameVerifier` | trait |  |
+| [`verify_tls13_signature`](src/connector.rs#L494) | trait impl method | `ServerCertVerifier for NoHostnameVerifier` | trait |  |
+| [`supported_verify_schemes`](src/connector.rs#L510) | trait impl method | `ServerCertVerifier for NoHostnameVerifier` | trait |  |
+| [`new`](src/connector.rs#L547) | method | `PinnedServerCertVerifier` | private | (`cfg(feature = "v2")`) |
+| [`verify_server_cert`](src/connector.rs#L558) | trait impl method | `ServerCertVerifier for PinnedServerCertVerifier` | trait | (`cfg(feature = "v2")`) |
+| [`verify_tls12_signature`](src/connector.rs#L597) | trait impl method | `ServerCertVerifier for PinnedServerCertVerifier` | trait | (`cfg(feature = "v2")`) |
+| [`verify_tls13_signature`](src/connector.rs#L606) | trait impl method | `ServerCertVerifier for PinnedServerCertVerifier` | trait | (`cfg(feature = "v2")`) |
+| [`supported_verify_schemes`](src/connector.rs#L615) | trait impl method | `ServerCertVerifier for PinnedServerCertVerifier` | trait | (`cfg(feature = "v2")`) |
+| [`build_pinned_server_cert_verifier`](src/connector.rs#L625) | fn |  | pub(crate) | Build a CN-pinning server-certificate verifier for V2 (gRPC) federation (`cfg(feature = "v2")`) |
+
+</details>
+
+<details>
+<summary><code>dedup</code> (<code>src/dedup.rs</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/dedup.rs#L33) | method | `MessageDedup` | pub | Create a new dedup cache with the default capacity (10,000). |
+| [`with_capacity`](src/dedup.rs#L38) | method | `MessageDedup` | pub | Create a new dedup cache with the given capacity. |
+| [`is_duplicate`](src/dedup.rs#L53) | method | `MessageDedup` | pub | Check whether a payload has been seen before. |
+| [`len`](src/dedup.rs#L77) | method | `MessageDedup` | pub | Number of entries currently in the cache. |
+| [`is_empty`](src/dedup.rs#L82) | method | `MessageDedup` | pub | Whether the cache is empty. |
+| [`default`](src/dedup.rs#L88) | trait impl method | `Default for MessageDedup` | trait |  |
+| [`fmt`](src/dedup.rs#L94) | trait impl method | `Debug for MessageDedup` | trait |  |
+| [`message_key`](src/dedup.rs#L111) | fn |  | private | Extract a hash key from a CoT XML payload. |
+| [`extract_xml_attr`](src/dedup.rs#L129) | fn |  | private | Extract the value of an XML attribute from raw bytes. |
+
+</details>
+
+<details>
+<summary><code>discovery</code> (<code>src/discovery.rs</code>, <code>cfg(any(feature = "peer-discovery-dns-sd", feature = "peer-discovery-consul", feature = "peer-discovery-etcd"))</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`read_capped_response_body`](src/discovery.rs#L71) | async fn |  | pub(crate) | Read a peer-discovery HTTP response body, rejecting it once it exceeds (`cfg(feature = "peer-discovery-consul")`) |
+| [`discover`](src/discovery.rs#L116) | async trait method | `trait PeerDiscovery` | pub | Resolve the current peer set from the backend. |
+| [`backend_name`](src/discovery.rs#L123) | trait method (default) | `trait PeerDiscovery` | pub | Human-readable name of this backend, used for logging. |
+| [`reconciler`](src/discovery.rs#L143) | fn |  | pub | Spawn the background discovery reconciler task. |
+| [`reconciler_loop`](src/discovery.rs#L153) | async fn |  | private | Inner loop extracted so tests can drive it without a `JoinHandle`. |
+| [`run_once`](src/discovery.rs#L190) | async fn |  | private | Execute one reconcile cycle. |
+
+</details>
+
+<details>
+<summary><code>discovery::consul</code> (<code>src/discovery/consul.rs</code>, <code>cfg(feature = "peer-discovery-consul")</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/discovery/consul.rs#L81) | trait impl method | `Debug for ConsulDiscovery` | trait |  |
+| [`new`](src/discovery/consul.rs#L96) | method | `ConsulDiscovery` | pub | Construct a new Consul discovery backend. |
+| [`catalog_url`](src/discovery/consul.rs#L115) | method | `ConsulDiscovery` | private | Build the catalog URL for the configured service. Split out so tests |
+| [`entry_to_peer`](src/discovery/consul.rs#L123) | method | `ConsulDiscovery` | private | Convert one catalog entry into a peer configuration. The peer id is |
+| [`discover`](src/discovery/consul.rs#L170) | async trait impl method | `PeerDiscovery for ConsulDiscovery` | trait |  |
+| [`backend_name`](src/discovery/consul.rs#L202) | trait impl method | `PeerDiscovery for ConsulDiscovery` | trait |  |
+
+</details>
+
+<details>
+<summary><code>discovery::dns_sd</code> (<code>src/discovery/dns_sd.rs</code>, <code>cfg(feature = "peer-discovery-dns-sd")</code>): 7 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/discovery/dns_sd.rs#L70) | trait impl method | `Debug for DnsSdDiscovery` | trait |  |
+| [`new`](src/discovery/dns_sd.rs#L83) | method | `DnsSdDiscovery` | pub | Construct a new DNS-SD discovery backend. |
+| [`resolved_to_peer`](src/discovery/dns_sd.rs#L111) | method | `DnsSdDiscovery` | private | Convert a resolved mDNS service into a [`PeerConfig`]. |
+| [`drain_events`](src/discovery/dns_sd.rs#L164) | method | `DnsSdDiscovery` | private | Drain any pending events from the daemon channel and update the |
+| [`drop`](src/discovery/dns_sd.rs#L194) | trait impl method | `Drop for DnsSdDiscovery` | trait |  |
+| [`discover`](src/discovery/dns_sd.rs#L205) | async trait impl method | `PeerDiscovery for DnsSdDiscovery` | trait |  |
+| [`backend_name`](src/discovery/dns_sd.rs#L213) | trait impl method | `PeerDiscovery for DnsSdDiscovery` | trait |  |
+
+</details>
+
+<details>
+<summary><code>discovery::etcd</code> (<code>src/discovery/etcd.rs</code>, <code>cfg(feature = "peer-discovery-etcd")</code>): 7 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/discovery/etcd.rs#L46) | trait impl method | `Debug for EtcdDiscovery` | trait |  |
+| [`new`](src/discovery/etcd.rs#L62) | method | `EtcdDiscovery` | pub | Construct a new etcd discovery backend. |
+| [`get_or_connect`](src/discovery/etcd.rs#L73) | async method | `EtcdDiscovery` | private | Ensure a connected `Client` exists and return a locked mutable ref. |
+| [`decode_entry`](src/discovery/etcd.rs#L95) | method | `EtcdDiscovery` | private | Convert an etcd key-value pair into a [`PeerConfig`]. Supports both |
+| [`parse_kvs`](src/discovery/etcd.rs#L162) | method | `EtcdDiscovery` | private | Parse a shared slice of `(key, value)` pairs into peer configs. |
+| [`discover`](src/discovery/etcd.rs#L171) | async trait impl method | `PeerDiscovery for EtcdDiscovery` | trait |  |
+| [`backend_name`](src/discovery/etcd.rs#L220) | trait impl method | `PeerDiscovery for EtcdDiscovery` | trait |  |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from`](src/error.rs#L181) | trait impl method | `From<RustgateError> for FederationError` | trait |  |
+| [`from`](src/error.rs#L194) | trait impl method | `From<Error> for FederationError` | trait |  |
+| [`io`](src/error.rs#L205) | method | `FederationError` | pub | Build an [`Io`](Self::Io) variant from a context string and an |
+| [`timeout`](src/error.rs#L213) | method | `FederationError` | pub | Build a [`Timeout`](Self::Timeout) variant. |
+| [`tls`](src/error.rs#L221) | method | `FederationError` | pub | Build a [`Tls`](Self::Tls) variant. |
+| [`pem`](src/error.rs#L231) | method | `FederationError` | pub | Build a [`Pem`](Self::Pem) variant from a [`RustgateError`]. |
+| [`lock`](src/error.rs#L240) | method | `FederationError` | pub | Build a [`Lock`](Self::Lock) variant from a context string and a |
+| [`discovery`](src/error.rs#L248) | method | `FederationError` | pub | Build a [`Discovery`](Self::Discovery) variant. |
+| [`storage`](src/error.rs#L253) | method | `FederationError` | pub | Build a [`Storage`](Self::Storage) variant. |
+| [`serde`](src/error.rs#L258) | method | `FederationError` | pub | Build a [`Serde`](Self::Serde) variant. |
+| [`other`](src/error.rs#L266) | method | `FederationError` | pub | Build an [`Other`](Self::Other) variant from any `Display` value. |
+
+</details>
+
+<details>
+<summary><code>ha</code> (<code>src/ha/mod.rs</code>, <code>cfg(feature = "ha")</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 15 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/ha/claims.rs#L79) | trait impl method | `Debug for ClaimManager` | trait |  |
+| [`new`](src/ha/claims.rs#L90) | async method | `ClaimManager` | pub | Create a new claim manager. |
+| [`set_callbacks`](src/ha/claims.rs#L119) | method | `ClaimManager` | pub | Set callbacks for peer availability and claim loss events. |
+| [`start`](src/ha/claims.rs#L129) | async method | `ClaimManager` | pub | Start background refresh and watch loops. |
+| [`try_claim`](src/ha/claims.rs#L201) | async method | `ClaimManager` | pub | Attempt to claim a peer. |
+| [`fencing_token`](src/ha/claims.rs#L233) | async method | `ClaimManager` | pub | Return the fencing token (NATS KV revision) for a claimed peer. |
+| [`is_token_valid`](src/ha/claims.rs#L242) | async method | `ClaimManager` | pub | Check whether the given fencing token is still the current claim revision. |
+| [`release`](src/ha/claims.rs#L251) | async method | `ClaimManager` | pub | Release a claim, allowing other pods to adopt the peer. |
+| [`is_owner`](src/ha/claims.rs#L266) | async method | `ClaimManager` | pub | Check if this pod owns the claim for a peer. |
+| [`claimed_peers`](src/ha/claims.rs#L272) | async method | `ClaimManager` | pub | List all peers claimed by this pod. |
+| [`stop`](src/ha/claims.rs#L278) | async method | `ClaimManager` | pub | Gracefully stop the claim manager, releasing all claims. |
+| [`adopt_delay`](src/ha/claims.rs#L314) | method | `ClaimManager` | pub | Return the adoption delay duration. |
+| [`adoption_jitter`](src/ha/claims.rs#L319) | method | `ClaimManager` | pub | Compute a jitter delay for adoption (prevents thundering herd). |
+| [`refresh_claims`](src/ha/claims.rs#L331) | async fn |  | private | Refresh all active claims by re-putting them to reset TTL. |
+| [`watch_expired_claims`](src/ha/claims.rs#L408) | async fn |  | private | Watch for expired/deleted claims and fire adoption callbacks. |
+
+</details>
+
+<details>
+<summary><code>ha::registry</code> (<code>src/ha/registry.rs</code>, <code>cfg(feature = "ha")</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/ha/registry.rs#L36) | trait impl method | `Display for Direction` | trait |  |
+| [`fmt`](src/ha/registry.rs#L96) | trait impl method | `Debug for ConnectionRegistry` | trait |  |
+| [`new`](src/ha/registry.rs#L107) | async method | `ConnectionRegistry` | pub | Create a new connection registry. |
+| [`start`](src/ha/registry.rs#L134) | async method | `ConnectionRegistry` | pub | Start the background refresh loop. |
+| [`register`](src/ha/registry.rs#L175) | async method | `ConnectionRegistry` | pub | Register a federation connection. |
+| [`unregister`](src/ha/registry.rs#L219) | async method | `ConnectionRegistry` | pub | Unregister a federation connection. |
+| [`list_connections`](src/ha/registry.rs#L240) | async method | `ConnectionRegistry` | pub | List all active connections across all pods. |
+| [`list_pods`](src/ha/registry.rs#L268) | async method | `ConnectionRegistry` | pub | Aggregate connections by pod. |
+| [`stop`](src/ha/registry.rs#L295) | async method | `ConnectionRegistry` | pub | Gracefully stop the connection registry. |
+| [`refresh_registrations`](src/ha/registry.rs#L318) | async fn |  | private | Refresh all registered connections by re-putting them to reset TTL. |
+
+</details>
+
+<details>
+<summary><code>heartbeat</code> (<code>src/heartbeat.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`create_heartbeat`](src/heartbeat.rs#L22) | fn |  | pub | Create a CoT heartbeat message for federation keepalive. |
+| [`is_heartbeat`](src/heartbeat.rs#L56) | fn |  | pub | Check whether a payload is a heartbeat message. |
+
+</details>
+
+<details>
+<summary><code>jwks</code> (<code>src/jwks.rs</code>): 18 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`allows_verification`](src/jwks.rs#L113) | method | `KeyState` | pub | True when verification is allowed. `Removed` is the only |
+| [`allows_signing`](src/jwks.rs#L119) | method | `KeyState` | pub | True when signing is allowed. Only `Active` keys may sign; |
+| [`find`](src/jwks.rs#L163) | method | `JwkSet` | pub | Locate a JWK by its `kid`. |
+| [`jwk_from_view`](src/jwks.rs#L171) | fn |  | private | Construct a JWK from a verifier-side view of a public key. Returns |
+| [`build_jwk_set`](src/jwks.rs#L223) | fn |  | pub | Build a JWKS from an iterator of `(kid, view, state)` triples. |
+| [`new`](src/jwks.rs#L260) | method | `KeyStateRegistry` | pub | Construct an empty registry. Any kid not present in the registry |
+| [`state_of`](src/jwks.rs#L270) | method | `KeyStateRegistry` | pub | Look up the lifecycle state of a `kid`. Returns |
+| [`replace`](src/jwks.rs#L279) | method | `KeyStateRegistry` | pub | Replace the current state map atomically. |
+| [`snapshot`](src/jwks.rs#L285) | method | `KeyStateRegistry` | pub | Snapshot the current lifecycle map for serialization or |
+| [`demote_to_verify_only`](src/jwks.rs#L293) | method | `KeyStateRegistry` | pub | Demote a key from `Active` to `VerifyOnly`. No-op for a kid |
+| [`remove`](src/jwks.rs#L306) | method | `KeyStateRegistry` | pub | Mark a key as `Removed` (no longer advertised in JWKS, no longer |
+| [`parse_pem_block`](src/jwks.rs#L336) | fn |  | private | Strip a single `-----BEGIN xxx----- / -----END xxx-----` envelope |
+| [`load_es256_pkcs8_pem`](src/jwks.rs#L359) | fn |  | pub | Load an ES256 (ECDSA P-256) PKCS#8 private key from a PEM file. |
+| [`load_ed25519_pkcs8_pem`](src/jwks.rs#L368) | fn |  | pub | Load an Ed25519 PKCS#8 private key from a PEM file. Same contract as |
+| [`load_es256_public_pem`](src/jwks.rs#L383) | fn |  | pub | Load an ES256 SPKI public-key PEM and unwrap to the raw 65-byte |
+| [`load_ed25519_public_pem`](src/jwks.rs#L393) | fn |  | pub | Load an Ed25519 SPKI public-key PEM and unwrap to the raw 32-byte |
+| [`extract_sec1_from_es256_spki`](src/jwks.rs#L404) | fn |  | private | Strip the SPKI/AlgorithmIdentifier framing and return the trailing |
+| [`extract_raw_from_ed25519_spki`](src/jwks.rs#L427) | fn |  | private | Strip the SPKI/AlgorithmIdentifier framing and return the trailing |
+
+</details>
+
+<details>
+<summary><code>jwks_client</code> (<code>src/jwks_client.rs</code>, <code>cfg(feature = "jwks")</code>): 18 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`default_refresh_min`](src/jwks_client.rs#L159) | fn |  | private |  |
+| [`default_refresh_max`](src/jwks_client.rs#L163) | fn |  | private |  |
+| [`default_pending_window`](src/jwks_client.rs#L167) | fn |  | private |  |
+| [`default_retiring_window`](src/jwks_client.rs#L171) | fn |  | private |  |
+| [`start`](src/jwks_client.rs#L314) | method | `JwksClient` | pub | Spawn a background JWKS refresh task and return a handle for |
+| [`run`](src/jwks_client.rs#L356) | async method | `JwksClient` | private | Refresh loop body. Public-but-doc-hidden to allow targeted |
+| [`validate_config`](src/jwks_client.rs#L416) | fn |  | private | Validate the operator-supplied configuration. Enforces: |
+| [`build_http_client`](src/jwks_client.rs#L453) | fn |  | private | Build a `reqwest::Client` that uses the supplied |
+| [`refresh_once`](src/jwks_client.rs#L482) | async fn |  | pub | Run one refresh cycle. Returns the duration to wait before the |
+| [`refresh_once_with_rotation`](src/jwks_client.rs#L543) | async fn |  | pub | Run one refresh cycle and drive the [`RotationStateMachine`] (refs |
+| [`advance_grace_on_refresh_failure`](src/jwks_client.rs#L627) | fn |  | private | Advance the Retiring → Retired grace clock when the JWKS refresh is failing |
+| [`build_external_verifiers`](src/jwks_client.rs#L660) | fn |  | private | Convert a parsed JWKS into a map of kid → ExternalVerifier, |
+| [`decode_es256`](src/jwks_client.rs#L722) | fn |  | private | Decode an ES256 entry: kty=EC, crv=P-256, alg=ES256, x+y base64url- |
+| [`decode_ed25519`](src/jwks_client.rs#L752) | fn |  | private | Decode an Ed25519 entry: kty=OKP, crv=Ed25519, alg=EdDSA, x is the |
+| [`decode_hs256`](src/jwks_client.rs#L773) | fn |  | private | Decode an HS256 entry: kty=oct, alg=HS256, k is the base64url- |
+| [`parse_cache_control_max_age`](src/jwks_client.rs#L795) | fn |  | private | Inspect `Cache-Control: max-age=<N>` and return the parsed seconds. |
+| [`clamp_refresh_delay`](src/jwks_client.rs#L811) | fn |  | private | Clamp the upstream-suggested refresh delay into |
+| [`diff_and_audit`](src/jwks_client.rs#L824) | fn |  | private | Compute the diff between `current` (last installed kid → alg) and |
+
+</details>
+
+<details>
+<summary><code>jwks_client::humantime_serde_compat</code> (<code>src/jwks_client.rs</code>, <code>cfg(feature = "jwks")</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`serialize`](src/jwks_client.rs#L183) | fn |  | pub |  |
+| [`deserialize`](src/jwks_client.rs#L187) | fn |  | pub |  |
+
+</details>
+
+<details>
+<summary><code>jwks_rotation</code> (<code>src/jwks_rotation.rs</code>, <code>cfg(feature = "jwks")</code>): 15 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/jwks_rotation.rs#L167) | trait impl method | `Debug for RotationStateMachine` | trait |  |
+| [`new`](src/jwks_rotation.rs#L181) | method | `RotationStateMachine` | pub | Build a fresh, empty state machine. `pending_window` is the |
+| [`observe_refresh`](src/jwks_rotation.rs#L204) | method | `RotationStateMachine` | pub | Drive the state machine forward with the set of `kid`s |
+| [`filter_for_install`](src/jwks_rotation.rs#L399) | method | `RotationStateMachine` | pub | Compute the verifier subset that should be installed into |
+| [`advance_grace`](src/jwks_rotation.rs#L453) | method | `RotationStateMachine` | pub | Advance only the time-based Retiring → Retired transitions, without a |
+| [`state_of`](src/jwks_rotation.rs#L481) | method | `RotationStateMachine` | pub | Look up the lifecycle state of a `kid`. Returns `None` for an |
+| [`snapshot`](src/jwks_rotation.rs#L487) | method | `RotationStateMachine` | pub | Snapshot the tracked kids (debugging / introspection). |
+| [`notify_kid_used`](src/jwks_rotation.rs#L500) | method | `RotationStateMachine` | pub | Notify the state machine that a JWT has just verified against |
+| [`into_kid_used_callback`](src/jwks_rotation.rs#L521) | method | `RotationStateMachine` | pub | Build an [`OnKidUsed`] callback that wires this state machine |
+| [`is_empty`](src/jwks_rotation.rs#L551) | method | `RefreshTransitions` | pub | Convenience: true when nothing changed this tick. |
+| [`install_on_authority`](src/jwks_rotation.rs#L564) | fn |  | pub | Install a [`RotationStateMachine`] as the kid-used hook on a |
+| [`new`](src/jwks_rotation.rs#L581) | method | `RetainedVerifiers` | pub | Construct an empty retained-verifier cache. |
+| [`upsert`](src/jwks_rotation.rs#L588) | method | `RetainedVerifiers` | pub | Update the cache with the freshly-fetched verifier set, |
+| [`forget`](src/jwks_rotation.rs#L601) | method | `RetainedVerifiers` | pub | Drop a kid from the cache. Called when the state machine |
+| [`snapshot`](src/jwks_rotation.rs#L611) | method | `RetainedVerifiers` | pub | Snapshot of the retained verifier map, used by |
+
+</details>
+
+<details>
+<summary><code>jwt</code> (<code>src/jwt.rs</code>): 39 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`map_hmac_error`](src/jwt.rs#L55) | fn |  | private | Map an [`HmacError`] from the shared crypto helper into the |
+| [`as_str`](src/jwt.rs#L144) | method | `Algorithm` | private |  |
+| [`parse`](src/jwt.rs#L152) | method | `Algorithm` | private |  |
+| [`fmt`](src/jwt.rs#L163) | trait impl method | `Display for Algorithm` | trait |  |
+| [`algorithm`](src/jwt.rs#L191) | method | `SigningKey` | private |  |
+| [`kid`](src/jwt.rs#L199) | method | `SigningKey` | private |  |
+| [`sign`](src/jwt.rs#L207) | method | `SigningKey` | private |  |
+| [`borrow`](src/jwt.rs#L269) | method | `VerificationKeyView` | pub | Re-borrow this view at its original lifetime — useful when an |
+| [`algorithm`](src/jwt.rs#L279) | method | `VerificationKey` | private |  |
+| [`verify`](src/jwt.rs#L287) | method | `VerificationKey` | private |  |
+| [`into_verification_key`](src/jwt.rs#L341) | method | `ExternalVerifier` | private | Materialise the public-facing variant into the crate-private |
+| [`algorithm`](src/jwt.rs#L352) | method | `ExternalVerifier` | pub | Algorithm advertised by this verifier — used by the JWKS client |
+| [`empty_external_verifiers`](src/jwt.rs#L365) | fn |  | private | Initial value for the [`JwtAuthority::external_verifiers`] field. |
+| [`fmt`](src/jwt.rs#L443) | trait impl method | `Debug for JwtAuthority` | trait |  |
+| [`new`](src/jwt.rs#L460) | method | `JwtAuthority` | pub | Create a new HS256 JWT authority. |
+| [`new_es256`](src/jwt.rs#L497) | method | `JwtAuthority` | pub | Create a new ES256 JWT authority. |
+| [`new_ed25519`](src/jwt.rs#L548) | method | `JwtAuthority` | pub | Create a new EdDSA (Ed25519) JWT authority. |
+| [`signing_algorithm`](src/jwt.rs#L582) | method | `JwtAuthority` | pub | The algorithm this authority uses to sign issued tokens. |
+| [`signing_kid`](src/jwt.rs#L589) | method | `JwtAuthority` | pub | The `kid` this authority stamps on issued tokens, if any. |
+| [`with_hs256_verifier`](src/jwt.rs#L599) | method | `JwtAuthority` | pub | Register an HS256 verifier key for a peer identified by `kid`. |
+| [`with_es256_verifier`](src/jwt.rs#L623) | method | `JwtAuthority` | pub | Register an ES256 verifier key for a peer identified by `kid`. |
+| [`with_ed25519_verifier`](src/jwt.rs#L648) | method | `JwtAuthority` | pub | Register an EdDSA (Ed25519) verifier key for a peer identified |
+| [`with_expiry`](src/jwt.rs#L666) | method | `JwtAuthority` | pub | Set the default token lifetime. |
+| [`with_revocation_capacity`](src/jwt.rs#L676) | method | `JwtAuthority` | pub | Set the maximum number of entries in the revocation cache. |
+| [`issue`](src/jwt.rs#L698) | method | `JwtAuthority` | pub | Issue a signed JWT for a federation peer. |
+| [`issue_with_expiry`](src/jwt.rs#L721) | method | `JwtAuthority` | pub | Issue a token with a custom expiration duration. |
+| [`validate`](src/jwt.rs#L757) | method | `JwtAuthority` | pub | Validate a JWT token and return the claims if valid. |
+| [`set_on_kid_used`](src/jwt.rs#L810) | method | `JwtAuthority` | pub | Install or replace the post-verification kid-used callback |
+| [`revoke`](src/jwt.rs#L821) | method | `JwtAuthority` | pub | Revoke a token by its JTI (unique identifier). |
+| [`revoked_count`](src/jwt.rs#L862) | method | `JwtAuthority` | pub | Number of revoked tokens tracked. |
+| [`verifier_views`](src/jwt.rs#L879) | method | `JwtAuthority` | pub | Walk the per-`kid` verifier registry as read-only views suitable |
+| [`verifier_algorithm`](src/jwt.rs#L897) | method | `JwtAuthority` | pub | Look up the verifier-side algorithm for a given `kid`. Returns |
+| [`install_external_verifiers`](src/jwt.rs#L915) | method | `JwtAuthority` | pub | Atomically replace the external verifier registry with a fresh |
+| [`external_verifier_kids`](src/jwt.rs#L927) | method | `JwtAuthority` | pub | Return the set of `kid`s currently published by the external |
+| [`fmt`](src/jwt.rs#L1024) | trait impl method | `Display for JwtError` | trait |  |
+| [`encode`](src/jwt.rs#L1090) | fn |  | private | Encode claims into a signed JWT string. |
+| [`decode`](src/jwt.rs#L1124) | fn |  | private | Decode and verify a JWT token, returning the claims. |
+| [`validate_kid`](src/jwt.rs#L1189) | fn |  | private | Validate a `kid` string. Rejects empty values, anything longer than |
+| [`generate_jti`](src/jwt.rs#L1200) | fn |  | private | Generate a unique token identifier from peer ID and timestamp. |
+
+</details>
+
+<details>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 47 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/manager.rs#L93) | trait impl method | `Debug for FederationClient` | trait |  |
+| [`fmt`](src/manager.rs#L191) | trait impl method | `Debug for FederationManager` | trait |  |
+| [`sort_peers_by_preference`](src/manager.rs#L221) | fn |  | private | Sort peers for routing preference: same-region first, then by |
+| [`allowed_peer_groups_from_peers`](src/manager.rs#L236) | fn |  | private | Build the per-peer inbound group allowlist the V2 service enforces. (`cfg(feature = "v2")`) |
+| [`peers_equal`](src/manager.rs#L251) | fn |  | private | Structural equality of two peer configurations for hot-reload diffing. |
+| [`resolve_pinned_peer_cn`](src/manager.rs#L290) | fn |  | private | Resolve the pinned certificate CN for an outbound peer (SEC-1). |
+| [`new`](src/manager.rs#L319) | method | `FederationManager` | pub | Create a new federation manager from configuration. |
+| [`with_require_peer_cn_match`](src/manager.rs#L367) | method | `FederationManager` | pub | Require every outbound peer's presented certificate CN to match a |
+| [`install_mesh_router`](src/manager.rs#L379) | method | `FederationManager` | pub | Install a mesh router. Must be called before [`Self::start`] so (`cfg(feature = "mesh-routing")`) |
+| [`mesh_router`](src/manager.rs#L385) | method | `FederationManager` | pub | Borrow the installed mesh router, if any. (`cfg(feature = "mesh-routing")`) |
+| [`mesh_notify_neighbor_up`](src/manager.rs#L392) | method | `FederationManager` | private | Internal helper: notify the mesh router that a peer became a (`cfg(feature = "mesh-routing")`) |
+| [`mesh_notify_neighbor_down`](src/manager.rs#L401) | method | `FederationManager` | private | Internal helper: notify the mesh router that a peer is no longer (`cfg(feature = "mesh-routing")`) |
+| [`start`](src/manager.rs#L414) | async method | `FederationManager` | pub | Start the federation manager. |
+| [`forward`](src/manager.rs#L991) | async method | `FederationManager` | pub | Forward a message payload to all relevant connected federation peers. |
+| [`forward_with_metadata`](src/manager.rs#L1013) | async method | `FederationManager` | pub | Forward a message and re-check its TTL at the federation boundary. |
+| [`forward_inner`](src/manager.rs#L1039) | async method | `FederationManager` | private | Inner forwarding logic, separated so the caller's |
+| [`buffer_for_replay`](src/manager.rs#L1234) | method | `FederationManager` | private | Store a message in the replay buffer for all configured peers. |
+| [`make_replay_buffer_for`](src/manager.rs#L1271) | method | `FederationManager` | private | Construct a fresh [`ReplayBuffer`] for `peer_id`, attaching the |
+| [`rehydrate_replay_buffers_from_store`](src/manager.rs#L1289) | method | `FederationManager` | private | Restore per-peer replay buffers from the persistent store on startup. |
+| [`replay_messages`](src/manager.rs#L1377) | method | `FederationManager` | pub | Get buffered messages for a peer since a given sequence number. |
+| [`replay_messages_deduped`](src/manager.rs#L1396) | method | `FederationManager` | pub | Get all buffered messages for a peer, deduplicated by payload. |
+| [`remove_replay_buffer`](src/manager.rs#L1414) | method | `FederationManager` | pub | Remove the replay buffer for a specific peer. |
+| [`clear_replay_buffer`](src/manager.rs#L1426) | method | `FederationManager` | pub | Clear the replay buffer for a specific peer after successful replay. |
+| [`shared_replay_buffers`](src/manager.rs#L1437) | method | `FederationManager` | pub | Get a shared handle to the replay buffers map. |
+| [`shutdown`](src/manager.rs#L1442) | async method | `FederationManager` | pub | Gracefully shut down the federation manager and all connections. |
+| [`peer_status`](src/manager.rs#L1514) | method | `FederationManager` | pub | Get the status snapshot for a specific peer. |
+| [`all_peer_statuses`](src/manager.rs#L1519) | method | `FederationManager` | pub | Get status snapshots for all peers. |
+| [`peer_lag_snapshot`](src/manager.rs#L1527) | method | `FederationManager` | pub | Snapshot per-peer outbound queue lag for metrics export. |
+| [`peer_latency_snapshot`](src/manager.rs#L1543) | method | `FederationManager` | pub | Snapshot per-peer EWMA latency for metrics export. |
+| [`trust_store`](src/manager.rs#L1555) | method | `FederationManager` | pub | Get the live trust store, if one is configured. |
+| [`status`](src/manager.rs#L1560) | method | `FederationManager` | pub | Get the aggregated federation status. |
+| [`connected_peer_count`](src/manager.rs#L1584) | method | `FederationManager` | pub | Get the number of currently connected peers. |
+| [`peer_count`](src/manager.rs#L1589) | method | `FederationManager` | pub | Get the total number of tracked peers. |
+| [`is_running`](src/manager.rs#L1594) | method | `FederationManager` | pub | Check whether the manager is running. |
+| [`config`](src/manager.rs#L1599) | method | `FederationManager` | pub | Get a reference to the federation configuration. |
+| [`create_v1_replay_drain`](src/manager.rs#L1609) | method | `FederationManager` | private | Create a replay drain closure for a V1 client. |
+| [`create_v2_replay_drain`](src/manager.rs#L1629) | method | `FederationManager` | private | Create a replay drain closure for a V2 client. (`cfg(feature = "v2")`) |
+| [`build_v2_pin_verifier`](src/manager.rs#L1651) | method | `FederationManager` | private | SEC-1: build the CN-pinning server-certificate verifier for a V2 (`cfg(feature = "v2")`) |
+| [`create_v1_dedup_callback`](src/manager.rs#L1677) | method | `FederationManager` | private | Create a V1 dedup-wrapping message callback. |
+| [`create_v2_event_handler`](src/manager.rs#L1731) | method | `FederationManager` | private | Create a V2 event handler callback. (`cfg(feature = "v2")`) |
+| [`connect_outbound_peer`](src/manager.rs#L1795) | method | `FederationManager` | pub | Connect a single outbound peer, creating its client and PeerHandle. |
+| [`adopt_peer`](src/manager.rs#L1946) | async method | `FederationManager` | pub | Adopt an orphaned peer whose claim expired (another pod died). (`cfg(feature = "ha")`) |
+| [`disconnect_peer`](src/manager.rs#L2027) | async method | `FederationManager` | pub | Disconnect a peer cleanly. |
+| [`add_peer`](src/manager.rs#L2081) | async method | `FederationManager` | pub | Add (or replace) a single outbound peer at runtime. |
+| [`remove_peer`](src/manager.rs#L2116) | async method | `FederationManager` | pub | Remove a peer from the configuration and disconnect it cleanly. |
+| [`swap_peers`](src/manager.rs#L2130) | async method | `FederationManager` | pub | Atomically reconcile the configured peer set against `new_peers`. |
+| [`take_ha_receivers`](src/manager.rs#L2191) | method | `FederationManager` | pub | Take the HA event receivers (adoption and claim-lost channels). (`cfg(feature = "ha")`) |
+
+</details>
+
+<details>
+<summary><code>mesh</code> (<code>src/mesh.rs</code>, <code>cfg(feature = "mesh-routing")</code>): 19 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/mesh.rs#L155) | method | `MeshConfig` | pub | Build a config for a node identified by `local_peer_id`, using |
+| [`new`](src/mesh.rs#L179) | method | `MeshRoutingTable` | pub | Construct an empty routing table. |
+| [`next_hop`](src/mesh.rs#L192) | method | `MeshRoutingTable` | pub | Look up the next hop for `destination`. |
+| [`snapshot`](src/mesh.rs#L209) | method | `MeshRoutingTable` | pub | Snapshot every known route. Useful for tests and route-API |
+| [`len`](src/mesh.rs#L214) | method | `MeshRoutingTable` | pub | Number of currently-installed route entries. |
+| [`is_empty`](src/mesh.rs#L219) | method | `MeshRoutingTable` | pub | Whether the table has zero installed routes. |
+| [`apply_advertisement`](src/mesh.rs#L231) | method | `MeshRoutingTable` | pub | Apply a [`RouteAdvertisement`] received from a directly-connected |
+| [`sweep_stale`](src/mesh.rs#L322) | method | `MeshRoutingTable` | pub | Remove any route whose `last_updated` is older than `staleness`. |
+| [`withdraw_neighbor`](src/mesh.rs#L347) | method | `MeshRoutingTable` | pub | Drop every route whose next hop is `next_hop`. Used when a |
+| [`build_advertisement`](src/mesh.rs#L369) | method | `MeshRoutingTable` | pub | Build a [`RouteAdvertisement`] describing every destination |
+| [`new`](src/mesh.rs#L419) | method | `MeshRouter` | pub | Build a new router for the given configuration with an empty |
+| [`table`](src/mesh.rs#L428) | method | `MeshRouter` | pub | Borrow the underlying routing table (e.g. for direct insertion |
+| [`config`](src/mesh.rs#L433) | method | `MeshRouter` | pub | The mesh configuration. |
+| [`should_forward`](src/mesh.rs#L443) | method | `MeshRouter` | pub | Decide what to do with a federated message destined for `destination`. |
+| [`apply_advertisement`](src/mesh.rs#L490) | method | `MeshRouter` | pub | Apply an advertisement received from a directly-connected |
+| [`add_direct_neighbor`](src/mesh.rs#L502) | method | `MeshRouter` | pub | Convenience: install a direct (one-hop) route to `neighbor`. |
+| [`withdraw_neighbor`](src/mesh.rs#L519) | method | `MeshRouter` | pub | Withdraw every route that uses `neighbor` as the next hop. |
+| [`build_advertisement`](src/mesh.rs#L525) | method | `MeshRouter` | pub | Build the advertisement vector this node will broadcast. The |
+| [`sweep_stale`](src/mesh.rs#L530) | method | `MeshRouter` | pub | Sweep stale entries. Returns the destinations pruned. |
+
+</details>
+
+<details>
+<summary><code>peer</code> (<code>src/peer.rs</code>): 38 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`try_from`](src/peer.rs#L48) | trait impl method | `TryFrom<u8> for CircuitState` | trait |  |
+| [`fmt`](src/peer.rs#L59) | trait impl method | `Display for CircuitState` | trait |  |
+| [`serialize`](src/peer.rs#L69) | trait impl method | `Serialize for CircuitState` | trait |  |
+| [`try_from`](src/peer.rs#L90) | trait impl method | `TryFrom<u8> for PeerState` | trait |  |
+| [`fmt`](src/peer.rs#L102) | trait impl method | `Display for PeerState` | trait |  |
+| [`fmt`](src/peer.rs#L177) | trait impl method | `Debug for PeerHandle` | trait |  |
+| [`new`](src/peer.rs#L216) | method | `PeerHandle` | pub | Create a new peer handle from configuration. |
+| [`record_enqueue`](src/peer.rs#L227) | method | `PeerHandle` | pub | Record that `bytes` worth of payload has been enqueued for delivery |
+| [`record_dequeue`](src/peer.rs#L239) | method | `PeerHandle` | pub | Record that a previously enqueued message has been delivered or |
+| [`reset_queue`](src/peer.rs#L256) | method | `PeerHandle` | pub | Reset the queue accounting to empty. Used when a send loop terminates |
+| [`refresh_queue_bytes_metric`](src/peer.rs#L275) | method | `PeerHandle` | private | Publish the current `queue_bytes` value to the Prometheus gauge. (`cfg(feature = "api")`) |
+| [`queue_bytes`](src/peer.rs#L293) | method | `PeerHandle` | pub | Current queued bytes for this peer. |
+| [`oldest_queued_age_secs`](src/peer.rs#L299) | method | `PeerHandle` | pub | Age (in seconds) of the oldest queued message for this peer, or |
+| [`record_rtt`](src/peer.rs#L310) | method | `PeerHandle` | pub | Record an observed round-trip time and update the EWMA. |
+| [`latency_nanos`](src/peer.rs#L329) | method | `PeerHandle` | pub | Returns the current EWMA latency in nanoseconds, or 0 if no samples. |
+| [`with_circuit_breaker`](src/peer.rs#L342) | method | `PeerHandle` | pub | Create a new peer handle with explicit circuit breaker parameters. |
+| [`state`](src/peer.rs#L379) | method | `PeerHandle` | pub | Get the current connection state. |
+| [`set_state`](src/peer.rs#L384) | method | `PeerHandle` | pub | Set the connection state. |
+| [`is_connected`](src/peer.rs#L389) | method | `PeerHandle` | pub | Check if the peer is currently connected. |
+| [`record_heartbeat`](src/peer.rs#L394) | method | `PeerHandle` | pub | Record a received heartbeat at the current instant. |
+| [`since_last_heartbeat`](src/peer.rs#L403) | method | `PeerHandle` | pub | Get the elapsed time since the last heartbeat. |
+| [`mark_connected`](src/peer.rs#L411) | method | `PeerHandle` | pub | Record a successful connection. |
+| [`mark_disconnected`](src/peer.rs#L422) | method | `PeerHandle` | pub | Record a disconnection. |
+| [`set_error`](src/peer.rs#L430) | method | `PeerHandle` | pub | Record an error. |
+| [`last_error`](src/peer.rs#L437) | method | `PeerHandle` | pub | Get the last error message. |
+| [`connected_duration`](src/peer.rs#L445) | method | `PeerHandle` | pub | Get the duration this peer has been connected. |
+| [`increment_reconnect_count`](src/peer.rs#L453) | method | `PeerHandle` | pub | Increment and return the reconnection attempt counter. |
+| [`reconnect_count`](src/peer.rs#L458) | method | `PeerHandle` | pub | Get the current reconnection attempt count. |
+| [`record_sent`](src/peer.rs#L463) | method | `PeerHandle` | pub | Increment the sent message counter. |
+| [`record_recv`](src/peer.rs#L468) | method | `PeerHandle` | pub | Increment the received message counter. |
+| [`circuit_state`](src/peer.rs#L484) | method | `PeerHandle` | pub | Get the current circuit breaker state. |
+| [`is_available`](src/peer.rs#L505) | method | `PeerHandle` | pub | Check if the peer is available for sending. |
+| [`record_success`](src/peer.rs#L515) | method | `PeerHandle` | pub | Record a successful send, resetting the circuit breaker. |
+| [`record_failure`](src/peer.rs#L527) | method | `PeerHandle` | pub | Record a send failure, potentially tripping the circuit breaker. |
+| [`circuit_trip_count`](src/peer.rs#L532) | method | `PeerHandle` | pub | Get the total number of times the circuit breaker has tripped. |
+| [`status`](src/peer.rs#L537) | method | `PeerHandle` | pub | Get a snapshot of this peer's status for reporting. |
+| [`compare_routing_preference`](src/peer.rs#L563) | fn |  | pub | Compare two peers for routing preference ordering. |
+| [`serialize`](src/peer.rs#L612) | trait impl method | `Serialize for PeerState` | trait |  |
+
+</details>
+
+<details>
+<summary><code>provenance</code> (<code>src/provenance.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/provenance.rs#L36) | method | `FederationMetadata` | pub | Create new metadata with the given max hop limit. |
+| [`should_drop`](src/provenance.rs#L54) | method | `FederationMetadata` | pub | Check whether this message should be dropped. |
+| [`add_hop`](src/provenance.rs#L63) | method | `FederationMetadata` | pub | Record a new hop through the given server. |
+| [`default`](src/provenance.rs#L73) | trait impl method | `Default for FederationMetadata` | trait |  |
+| [`deterministic_uuid`](src/provenance.rs#L82) | fn |  | pub | Generate a deterministic UUID v4-formatted string from an input string. |
+
+</details>
+
+<details>
+<summary><code>replay_buffer</code> (<code>src/replay_buffer.rs</code>): 17 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from`](src/replay_buffer.rs#L21) | trait impl method | `From<RestoredEntry> for BufferedMessage` | trait |  |
+| [`is_expired_at`](src/replay_buffer.rs#L81) | method | `BufferedMessage` | pub | SEC-2: returns `true` if this message carried a TTL that has lapsed |
+| [`new`](src/replay_buffer.rs#L107) | method | `ReplayBuffer` | pub | Create a new in-memory replay buffer with the given capacity. |
+| [`with_store`](src/replay_buffer.rs#L121) | method | `ReplayBuffer` | pub | Create a new persistent replay buffer for `peer_id` backed by `store`. |
+| [`hydrate_from_records`](src/replay_buffer.rs#L141) | method | `ReplayBuffer` | pub | Hydrate this buffer from already-restored persistent records. |
+| [`push`](src/replay_buffer.rs#L206) | method | `ReplayBuffer` | pub | Store a message in the buffer, evicting the oldest if at capacity. |
+| [`push_with_metadata`](src/replay_buffer.rs#L217) | method | `ReplayBuffer` | pub | Store a message in the buffer with explicit TTL metadata so the |
+| [`push_with_hops`](src/replay_buffer.rs#L237) | method | `ReplayBuffer` | pub | Store a message in the buffer carrying the **post-increment** |
+| [`now_unix_ms`](src/replay_buffer.rs#L288) | fn |  | pub(crate) | Current wall-clock time in Unix milliseconds, saturating at 0 if the |
+| [`messages_since`](src/replay_buffer.rs#L301) | method | `ReplayBuffer` | pub | Return all messages with sequence numbers greater than `since_seq`. |
+| [`all_messages`](src/replay_buffer.rs#L315) | method | `ReplayBuffer` | pub | Return all buffered messages (for full replay on first connect). |
+| [`len`](src/replay_buffer.rs#L325) | method | `ReplayBuffer` | pub | Current number of buffered messages. |
+| [`is_empty`](src/replay_buffer.rs#L330) | method | `ReplayBuffer` | pub | Returns `true` if the buffer is empty. |
+| [`next_seq`](src/replay_buffer.rs#L335) | method | `ReplayBuffer` | pub | The next sequence number that will be assigned. |
+| [`oldest_seq`](src/replay_buffer.rs#L340) | method | `ReplayBuffer` | pub | The oldest sequence number still in the buffer, or `None` if empty. |
+| [`clear`](src/replay_buffer.rs#L348) | method | `ReplayBuffer` | pub | Remove all buffered messages and reset the buffer. |
+| [`all_messages_deduped`](src/replay_buffer.rs#L362) | method | `ReplayBuffer` | pub | Return all buffered messages, deduplicating by payload content. |
+
+</details>
+
+<details>
+<summary><code>replay_persist</code> (<code>src/replay_persist.rs</code>): 19 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/replay_persist.rs#L149) | method | `Inner` | private |  |
+| [`open`](src/replay_persist.rs#L178) | method | `ReplayStore` | pub | Open or create the replay store rooted at `dir`. The database |
+| [`put`](src/replay_persist.rs#L279) | method | `ReplayStore` | pub | Persist a single replay entry. Returns `Ok(())` on success even |
+| [`delete`](src/replay_persist.rs#L355) | method | `ReplayStore` | pub | Delete a single (peer, seq) entry. Used when the in-memory ring |
+| [`clear_peer`](src/replay_persist.rs#L391) | method | `ReplayStore` | pub | Delete every persisted entry belonging to `peer_id`. Used by |
+| [`load_all`](src/replay_persist.rs#L436) | method | `ReplayStore` | pub | Load every persisted entry from the database. Returned in |
+| [`len`](src/replay_persist.rs#L480) | method | `ReplayStore` | pub | Number of entries currently tracked in memory. |
+| [`is_empty`](src/replay_persist.rs#L485) | method | `ReplayStore` | pub | Returns true if the store has no tracked entries. |
+| [`total_bytes`](src/replay_persist.rs#L490) | method | `ReplayStore` | pub | Total bytes currently persisted across all peers. |
+| [`encode_key`](src/replay_persist.rs#L495) | fn |  | private |  |
+| [`decode_key`](src/replay_persist.rs#L503) | fn |  | private |  |
+| [`encode_value`](src/replay_persist.rs#L540) | fn |  | private |  |
+| [`decode_value`](src/replay_persist.rs#L567) | fn |  | private |  |
+| [`decode_value_v1`](src/replay_persist.rs#L578) | fn |  | private |  |
+| [`decode_value_v2`](src/replay_persist.rs#L600) | fn |  | private |  |
+| [`decode_groups_and_payload`](src/replay_persist.rs#L627) | fn |  | private |  |
+| [`accounted_size`](src/replay_persist.rs#L655) | fn |  | private | Estimated on-disk footprint for a (key, value) pair, used by the |
+| [`publish_total_bytes`](src/replay_persist.rs#L672) | fn |  | private | Publish the current accounted total bytes to the (`cfg(feature = "api")`) |
+| [`publish_total_bytes`](src/replay_persist.rs#L678) | fn |  | private | (`cfg(not(feature = "api"))`) |
+
+</details>
+
+<details>
+<summary><code>store</code> (<code>src/store/mod.rs</code>): 15 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`now`](src/store/mod.rs#L58) | fn |  | private |  |
+| [`load`](src/store/mod.rs#L76) | trait method | `trait FederateStore` | pub | Load all federates from persistent storage. |
+| [`save`](src/store/mod.rs#L79) | trait method | `trait FederateStore` | pub | Persist all federates to storage. |
+| [`add`](src/store/mod.rs#L82) | trait method | `trait FederateStore` | pub | Add or replace a federate. |
+| [`get`](src/store/mod.rs#L85) | trait method | `trait FederateStore` | pub | Get a federate by ID (returns a clone). |
+| [`list`](src/store/mod.rs#L88) | trait method | `trait FederateStore` | pub | List all federates (returns clones). |
+| [`list_enabled`](src/store/mod.rs#L91) | trait method | `trait FederateStore` | pub | List only enabled federates (returns clones). |
+| [`list_outbound`](src/store/mod.rs#L94) | trait method | `trait FederateStore` | pub | List enabled outbound federates (returns clones). |
+| [`remove`](src/store/mod.rs#L97) | trait method | `trait FederateStore` | pub | Remove a federate by ID. Returns `true` if it existed. |
+| [`update`](src/store/mod.rs#L100) | trait method | `trait FederateStore` | pub | Update fields on an existing federate. Returns the old address if changed. |
+| [`set_enabled`](src/store/mod.rs#L103) | trait method | `trait FederateStore` | pub | Toggle the enabled flag. |
+| [`set_routing_mode`](src/store/mod.rs#L106) | trait method | `trait FederateStore` | pub | Set the routing mode. |
+| [`update_last_seen`](src/store/mod.rs#L109) | trait method | `trait FederateStore` | pub | Update the last_seen timestamp. |
+| [`update_stats`](src/store/mod.rs#L112) | trait method | `trait FederateStore` | pub | Accumulate message counters. |
+| [`count`](src/store/mod.rs#L115) | trait method | `trait FederateStore` | pub | Number of configured federates. |
+
+</details>
+
+<details>
+<summary><code>store::file</code> (<code>src/store/file.rs</code>): 15 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/store/file.rs#L29) | method | `FileStore` | pub | Create a new file store at the given path. |
+| [`load`](src/store/file.rs#L38) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`save`](src/store/file.rs#L69) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`add`](src/store/file.rs#L96) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`get`](src/store/file.rs#L100) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`list`](src/store/file.rs#L104) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`list_enabled`](src/store/file.rs#L108) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`list_outbound`](src/store/file.rs#L116) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`remove`](src/store/file.rs#L124) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`update`](src/store/file.rs#L128) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`set_enabled`](src/store/file.rs#L161) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`set_routing_mode`](src/store/file.rs#L170) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`update_last_seen`](src/store/file.rs#L179) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`update_stats`](src/store/file.rs#L185) | trait impl method | `FederateStore for FileStore` | trait |  |
+| [`count`](src/store/file.rs#L192) | trait impl method | `FederateStore for FileStore` | trait |  |
+
+</details>
+
+<details>
+<summary><code>store::kv</code> (<code>src/store/kv.rs</code>, <code>cfg(feature = "ha")</code>): 25 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/store/kv.rs#L57) | trait impl method | `Debug for KvStore` | trait |  |
+| [`new`](src/store/kv.rs#L71) | async method | `KvStore` | pub | Create a new KV store and initialize the NATS KV bucket. |
+| [`init`](src/store/kv.rs#L99) | async method | `KvStore` | pub | Perform the initial load from KV and start background tasks. |
+| [`load_from_kv`](src/store/kv.rs#L130) | async method | `KvStore` | private | Load all entries from the KV bucket into the local cache. |
+| [`put_kv`](src/store/kv.rs#L177) | method | `KvStore` | private | Write a federate to the KV bucket (SEC-4: retried, failure-surfaced). |
+| [`delete_kv`](src/store/kv.rs#L206) | method | `KvStore` | private | Delete a federate from the KV bucket (SEC-4: retried, failure-surfaced). |
+| [`stop`](src/store/kv.rs#L230) | method | `KvStore` | pub | Stop background tasks. |
+| [`load`](src/store/kv.rs#L245) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`save`](src/store/kv.rs#L251) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`add`](src/store/kv.rs#L256) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`get`](src/store/kv.rs#L267) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`list`](src/store/kv.rs#L275) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`list_enabled`](src/store/kv.rs#L283) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`list_outbound`](src/store/kv.rs#L291) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`remove`](src/store/kv.rs#L303) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`update`](src/store/kv.rs#L316) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`set_enabled`](src/store/kv.rs#L353) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`set_routing_mode`](src/store/kv.rs#L373) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`update_last_seen`](src/store/kv.rs#L393) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`update_stats`](src/store/kv.rs#L404) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`count`](src/store/kv.rs#L426) | trait impl method | `FederateStore for KvStore` | trait |  |
+| [`write_with_retry`](src/store/kv.rs#L440) | async fn |  | private | Retry an async KV write up to `max_attempts` times with exponential |
+| [`watch_loop`](src/store/kv.rs#L467) | async fn |  | private | Watch loop: receives KV mutations and updates the local cache. |
+| [`stats_flush_loop`](src/store/kv.rs#L526) | async fn |  | private | Periodically flush batched statistics to the KV store. |
+| [`flush_stats`](src/store/kv.rs#L550) | fn |  | private | Flush pending statistics to KV. |
+
+</details>
+
+<details>
+<summary><code>topology</code> (<code>src/topology.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`as_str`](src/topology.rs#L97) | method | `SelectionKind` | pub | Stable lowercase tag (`"active"`, `"standby_promoted"`, |
+| [`select_peers_for_tenant`](src/topology.rs#L112) | fn |  | pub | Apply the tenant + topology-role filter pipeline to a peer snapshot. |
+
+</details>
+
+<details>
+<summary><code>trust_store</code> (<code>src/trust_store.rs</code>): 16 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/trust_store.rs#L65) | trait impl method | `Debug for TrustStore` | trait |  |
+| [`new`](src/trust_store.rs#L102) | method | `TrustStore` | pub | Create a new empty trust store with optional disk persistence. |
+| [`load_from_directory`](src/trust_store.rs#L141) | method | `TrustStore` | pub | Load certificates from a directory. |
+| [`add_certificate_from_pem`](src/trust_store.rs#L212) | method | `TrustStore` | pub | Add a certificate from PEM-encoded data. |
+| [`remove_certificate`](src/trust_store.rs#L254) | method | `TrustStore` | pub | Remove a certificate by common name. |
+| [`get_certificate_pem`](src/trust_store.rs#L290) | method | `TrustStore` | pub | Get a certificate's PEM data by common name. |
+| [`get_certificate_info`](src/trust_store.rs#L299) | method | `TrustStore` | pub | Get certificate metadata by common name. |
+| [`list_certificates`](src/trust_store.rs#L308) | method | `TrustStore` | pub | List metadata for all stored certificates. |
+| [`count`](src/trust_store.rs#L317) | method | `TrustStore` | pub | Return the number of stored certificates. |
+| [`generation`](src/trust_store.rs#L331) | method | `TrustStore` | pub | Return the current generation counter. |
+| [`is_trusted`](src/trust_store.rs#L336) | method | `TrustStore` | pub | Check if a certificate with the given common name is trusted. |
+| [`build_root_cert_store`](src/trust_store.rs#L351) | method | `TrustStore` | pub | Build a [`RootCertStore`] containing all certificates in the trust store. |
+| [`build_root_cert_store_with_base`](src/trust_store.rs#L372) | method | `TrustStore` | pub | Build a [`RootCertStore`] starting from a base CA PEM, then adding |
+| [`extract_cert_info`](src/trust_store.rs#L394) | fn |  | private | Extract certificate metadata from DER-encoded certificate data. |
+| [`persist_cert_to_disk`](src/trust_store.rs#L437) | fn |  | private | Persist a certificate PEM to disk. |
+| [`sanitize_filename`](src/trust_store.rs#L476) | fn |  | private | Sanitize a certificate common name for use as a filename. |
+
+</details>
+
+<details>
+<summary><code>v1</code> (<code>src/v1/mod.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>v1::client</code> (<code>src/v1/client.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/v1/client.rs#L86) | trait impl method | `Debug for V1ClientConfig` | trait |  |
+| [`start`](src/v1/client.rs#L144) | method | `V1Client` | pub | Create and start a V1 outbound client. |
+| [`with_backpressure`](src/v1/client.rs#L174) | method | `V1Client` | pub | Attach a shared [`BackpressureGate`] so federated outbound traffic |
+| [`send`](src/v1/client.rs#L187) | async method | `V1Client` | pub | Send a message to the remote peer. |
+| [`peer`](src/v1/client.rs#L206) | method | `V1Client` | pub | Get the current peer state. |
+| [`shutdown`](src/v1/client.rs#L211) | async method | `V1Client` | pub | Gracefully shut down the client. |
+| [`connection_loop`](src/v1/client.rs#L227) | async fn |  | private | Main connection loop with reconnection logic. |
+| [`run_session`](src/v1/client.rs#L449) | async fn |  | private | Run a connected V1 session — read/write loops + heartbeat. |
+
+</details>
+
+<details>
+<summary><code>v1::server</code> (<code>src/v1/server.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`start`](src/v1/server.rs#L58) | async method | `V1Server` | pub | Start the V1 federation server on the given address. |
+| [`start_with_listener`](src/v1/server.rs#L89) | method | `V1Server` | pub | Start the V1 federation server with a pre-built `TlsListener`. |
+| [`shutdown`](src/v1/server.rs#L119) | async method | `V1Server` | pub | Gracefully shut down the server and all active connections. |
+| [`accept_loop`](src/v1/server.rs#L131) | async fn |  | private | Main accept loop — runs until shutdown signal. |
+| [`handle_inbound_peer`](src/v1/server.rs#L184) | async fn |  | private | Handle a single inbound V1 federation peer connection. |
+
+</details>
+
+<details>
+<summary><code>v2</code> (<code>src/v2/mod.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>v2::client</code> (<code>src/v2/client.rs</code>, <code>cfg(feature = "v2")</code>): 19 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`compression_encoding`](src/v2/client.rs#L94) | fn |  | private | Translate a [`CompressionKind`] into tonic's wire-level codec enum. |
+| [`fmt`](src/v2/client.rs#L102) | trait impl method | `Debug for V2ClientConfig` | trait |  |
+| [`start`](src/v2/client.rs#L204) | method | `V2Client` | pub | Start a new V2 gRPC client that connects to the given address. |
+| [`with_backpressure`](src/v2/client.rs#L248) | method | `V2Client` | pub | Attach a shared [`BackpressureGate`] so federated outbound traffic |
+| [`send`](src/v2/client.rs#L261) | async method | `V2Client` | pub | Send a FederatedEvent to the remote peer. |
+| [`send_with_trace`](src/v2/client.rs#L284) | async method | `V2Client` | pub | Send a `FederatedEvent` to the remote peer with an explicit |
+| [`send_blob`](src/v2/client.rs#L321) | async method | `V2Client` | pub | Send a `BinaryBlob` to the remote peer via the unary `SendOneBlob` |
+| [`send_rol`](src/v2/client.rs#L342) | async method | `V2Client` | pub | Send a `Rol` event to the remote peer via the long-lived |
+| [`send_groups`](src/v2/client.rs#L364) | async method | `V2Client` | pub | Send a `FederateGroups` update to the remote peer via the |
+| [`peer`](src/v2/client.rs#L372) | method | `V2Client` | pub | Get a reference to the peer handle. |
+| [`shutdown`](src/v2/client.rs#L387) | async method | `V2Client` | pub | Shut down the client and wait for the background task to finish. |
+| [`our_subscription`](src/v2/client.rs#L400) | fn |  | private | Build a Subscription message identifying ourselves. |
+| [`post_disconnect_cooldown`](src/v2/client.rs#L427) | fn |  | pub(crate) | Calculate post-disconnect cooldown before reconnecting. |
+| [`drain_decision_for`](src/v2/client.rs#L458) | fn |  | pub(crate) | Decide whether a buffered message should be re-emitted or dropped |
+| [`connection_loop`](src/v2/client.rs#L472) | async fn |  | private | Main connection loop with automatic reconnection. |
+| [`build_channel`](src/v2/client.rs#L658) | async fn |  | private | Build a tonic gRPC channel with TLS. |
+| [`outbound_request`](src/v2/client.rs#L706) | fn |  | private | Build a `tonic::Request` with the active OpenTelemetry trace |
+| [`outbound_request_with_trace`](src/v2/client.rs#L730) | fn |  | private | Build a `tonic::Request` whose `traceparent` header is derived from |
+| [`run_streams`](src/v2/client.rs#L766) | async fn |  | private | Run the handshake and maintain all concurrent streams. |
+
+</details>
+
+<details>
+<summary><code>v2::convert</code> (<code>src/v2/convert/mod.rs</code>, <code>cfg(feature = "v2")</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from`](src/v2/convert/mod.rs#L44) | trait impl method | `From<ProtoError> for ConvertError` | trait |  |
+| [`write_attr`](src/v2/convert/mod.rs#L58) | fn |  | private | Write an XML attribute (`name="value"`) with proper escaping. |
+| [`xml_escape_into`](src/v2/convert/mod.rs#L67) | fn |  | private | Escape special XML characters in attribute values. |
+| [`xml_escape`](src/v2/convert/mod.rs#L85) | fn |  | private | Return a string with XML-escaped attribute characters. |
+
+</details>
+
+<details>
+<summary><code>v2::convert::cot_to_event</code> (<code>src/v2/convert/cot_to_event.rs</code>, <code>cfg(feature = "v2")</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`xml_to_federated_event`](src/v2/convert/cot_to_event.rs#L27) | fn |  | pub | Convert raw CoT XML bytes into a `FederatedEvent`. |
+| [`full_cot_to_geo_event`](src/v2/convert/cot_to_event.rs#L61) | fn |  | private | Build a `GeoEvent` from a fully parsed CoT XML event. |
+| [`federated_event_to_xml`](src/v2/convert/cot_to_event.rs#L127) | fn |  | pub | Convert a `FederatedEvent` back into CoT XML bytes. |
+| [`add_flow_tag`](src/v2/convert/cot_to_event.rs#L246) | fn |  | pub | Inject a `<_flow-tags_>` element into a CoT XML payload for traceability. |
+| [`contact_list_entry_to_xml`](src/v2/convert/cot_to_event.rs#L295) | fn |  | pub | Convert a `ContactListEntry` into a synthetic CoT XML message. |
+
+</details>
+
+<details>
+<summary><code>v2::convert::routable_message</code> (<code>src/v2/convert/routable_message.rs</code>, <code>cfg(feature = "v2")</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`routable_to_federated_event`](src/v2/convert/routable_message.rs#L32) | fn |  | pub | Convert a `RoutableMessage` (with XML payload) into a `FederatedEvent`. |
+| [`federated_event_to_routable`](src/v2/convert/routable_message.rs#L92) | fn |  | pub | Convert a `FederatedEvent` into a `RoutableMessage` with an XML payload. |
+| [`extract_metadata`](src/v2/convert/routable_message.rs#L175) | fn |  | pub | Extract `FederationMetadata` from a `FederatedEvent`'s provenance fields. |
+| [`infer_message_type`](src/v2/convert/routable_message.rs#L203) | fn |  | private | Infer the message type from a CoT type string. |
+
+</details>
+
+<details>
+<summary><code>v2::convert::timestamps</code> (<code>src/v2/convert/timestamps.rs</code>, <code>cfg(feature = "v2")</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`parse_timestamp_millis`](src/v2/convert/timestamps.rs#L18) | fn |  | pub(crate) | Parse an ISO 8601 timestamp string into milliseconds since the Unix epoch. |
+| [`format_timestamp_millis`](src/v2/convert/timestamps.rs#L28) | fn |  | pub(crate) | Format milliseconds since the Unix epoch as an ISO 8601 string. |
+
+</details>
+
+<details>
+<summary><code>v2::proto</code> (<code>src/v2/proto.rs</code>, <code>cfg(feature = "v2")</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>v2::proto::figpb</code> (<code>src/v2/proto.rs</code>, <code>cfg(feature = "v2")</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>v2::proto::binarypayload</code> (<code>src/v2/proto.rs</code>, <code>cfg(feature = "v2")</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>v2::server</code> (<code>src/v2/server.rs</code>, <code>cfg(feature = "v2")</code>): 39 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`noop_on_blob`](src/v2/server.rs#L168) | fn |  | private | Factory for the default no-op `OnBlob` callback. Discards the |
+| [`noop_on_rol_event`](src/v2/server.rs#L196) | fn |  | private | Factory for the default no-op `OnRolEvent` callback. Mirrors |
+| [`noop_on_group_sync`](src/v2/server.rs#L230) | fn |  | private | Factory for the default no-op `OnGroupSync` callback. Mirrors |
+| [`fmt`](src/v2/server.rs#L297) | trait impl method | `Debug for FederationService` | trait |  |
+| [`new`](src/v2/server.rs#L315) | method | `FederationService` | pub | Create a new FederationService with default peer group limits. |
+| [`with_limits`](src/v2/server.rs#L329) | method | `FederationService` | pub | Create a new FederationService with custom peer group limits. |
+| [`with_on_blob`](src/v2/server.rs#L365) | method | `FederationService` | pub | Install a callback that fires when the V2 `SendOneBlob` RPC |
+| [`with_on_rol_event`](src/v2/server.rs#L381) | method | `FederationService` | pub | Install a callback that fires when the V2 `ServerROLStream` RPC |
+| [`with_on_group_sync`](src/v2/server.rs#L401) | method | `FederationService` | pub | Install a callback that fires when the V2 |
+| [`with_allowed_peer_groups`](src/v2/server.rs#L412) | method | `FederationService` | pub | Configure per-peer inbound group allowlists. |
+| [`with_max_hops`](src/v2/server.rs#L445) | method | `FederationService` | pub | Configure the inbound federation hop limit (closes #758). |
+| [`broadcast`](src/v2/server.rs#L456) | async method | `FederationService` | pub | Send a FederatedEvent to all connected peers. |
+| [`broadcast_to_groups`](src/v2/server.rs#L479) | async method | `FederationService` | pub | Send a FederatedEvent only to peers whose groups overlap with the given groups. |
+| [`connection_count`](src/v2/server.rs#L515) | async method | `FederationService` | pub | Number of connected outbound streams. |
+| [`our_subscription`](src/v2/server.rs#L520) | method | `FederationService` | private | Build the subscription response we send to peers. |
+| [`validate_hop_count`](src/v2/server.rs#L554) | method | `FederationService` | private | Validate that an inbound event's hop count is within limits. |
+| [`send_one_blob_handle`](src/v2/server.rs#L578) | method | `FederationService` | private | Inner body of `send_one_blob` (closes #1299). Split out so the |
+| [`validate_blob_hop_count`](src/v2/server.rs#L646) | method | `FederationService` | private | Hop-count validation for `BinaryBlob` (refs #864). The |
+| [`validate_rol_hop_count`](src/v2/server.rs#L669) | method | `FederationService` | private | Hop-count validation for `ROL` (refs #864). The `FederateHops` |
+| [`observe_inbound_rol_event`](src/v2/server.rs#L694) | method | `FederationService` | private | Apply the observable-stub hooks to a single inbound ROL event |
+| [`validate_group_sync_hop_count`](src/v2/server.rs#L740) | method | `FederationService` | private | Hop-count validation for `FederateGroups` (refs #864). The |
+| [`observe_inbound_group_sync`](src/v2/server.rs#L770) | method | `FederationService` | private | Apply the observable-stub hooks to a single inbound |
+| [`validate_event_groups`](src/v2/server.rs#L814) | method | `FederationService` | private | Check if a peer is authorized for the groups claimed in an event. |
+| [`peer_id_from_request`](src/v2/server.rs#L880) | method | `FederationService` | private | Extract peer ID from the mTLS client certificate CN. |
+| [`configured_server`](src/v2/server.rs#L958) | method | `FederationService` | pub | Create a pre-configured `tonic::transport::Server` with federation |
+| [`start`](src/v2/server.rs#L977) | method | `FederationService` | pub | Start the V2 gRPC inbound server on the given address with mTLS. |
+| [`send_one_event`](src/v2/server.rs#L1012) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`get_identity`](src/v2/server.rs#L1082) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`health_check`](src/v2/server.rs#L1096) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`send_one_blob`](src/v2/server.rs#L1110) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`get_auth_token_by_x509`](src/v2/server.rs#L1161) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`getx509_identity`](src/v2/server.rs#L1171) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`server_event_stream`](src/v2/server.rs#L1180) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`binary_message_stream`](src/v2/server.rs#L1342) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`server_rol_stream`](src/v2/server.rs#L1359) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`client_federate_groups_stream`](src/v2/server.rs#L1462) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`client_event_stream`](src/v2/server.rs#L1611) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`client_rol_stream`](src/v2/server.rs#L1686) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+| [`server_federate_groups_stream`](src/v2/server.rs#L1750) | async trait impl method | `FederatedChannel for FederationService` | trait |  |
+
+</details>
+
+<details>
+<summary><code>v2::traceparent</code> (<code>src/v2/traceparent.rs</code>, <code>cfg(feature = "v2")</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`inject_into_request`](src/v2/traceparent.rs#L51) | fn |  | pub(crate) | Inject the active `tracing::Span`'s OpenTelemetry trace context into (`cfg(feature = "otel")`) |
+| [`inject_into_request`](src/v2/traceparent.rs#L94) | fn |  | pub(crate) | Inject is a no-op when the `otel` feature is disabled. The function (`cfg(not(feature = "otel"))`) |
+| [`inject_explicit_context`](src/v2/traceparent.rs#L116) | fn |  | pub(crate) | Inject a caller-supplied [`TraceContext`] onto the outbound gRPC |
+| [`extract_from_metadata`](src/v2/traceparent.rs#L152) | fn |  | pub(crate) | Extract the W3C `traceparent` header from an inbound gRPC request, |
+| [`extract_into_current_span`](src/v2/traceparent.rs#L214) | fn |  | pub(crate) | Inbound extraction + span-parent linkage. Reads the W3C trace |
+| [`link_into_current_span`](src/v2/traceparent.rs#L242) | fn |  | private | Attach the parsed parent context to the active `tracing::Span` via (`cfg(feature = "otel")`) |
+
+</details>
+
+<details>
+<summary><code>api</code> (<code>src/api/mod.rs</code>, <code>cfg(feature = "api")</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/api/mod.rs#L103) | trait impl method | `Debug for ApiState<S>` | trait |  |
+| [`handle_request`](src/api/mod.rs#L117) | fn |  | pub | Handle a federation API request. |
+| [`route`](src/api/mod.rs#L140) | fn |  | private | Internal routing logic. |
+
+</details>
+
+<details>
+<summary><code>api::handlers</code> (<code>src/api/handlers.rs</code>, <code>cfg(feature = "api")</code>): 16 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`handle_list_connections`](src/api/handlers.rs#L20) | fn |  | pub(crate) |  |
+| [`handle_get_connection`](src/api/handlers.rs#L27) | fn |  | pub(crate) |  |
+| [`handle_list_federates`](src/api/handlers.rs#L39) | fn |  | pub(crate) |  |
+| [`handle_create_federate`](src/api/handlers.rs#L51) | fn |  | pub(crate) |  |
+| [`handle_get_federate`](src/api/handlers.rs#L98) | fn |  | pub(crate) |  |
+| [`handle_update_federate`](src/api/handlers.rs#L114) | fn |  | pub(crate) |  |
+| [`handle_delete_federate`](src/api/handlers.rs#L153) | fn |  | pub(crate) |  |
+| [`handle_enable_federate`](src/api/handlers.rs#L175) | fn |  | pub(crate) |  |
+| [`handle_set_routing_mode`](src/api/handlers.rs#L200) | fn |  | pub(crate) |  |
+| [`handle_list_certificates`](src/api/handlers.rs#L232) | fn |  | pub(crate) |  |
+| [`handle_add_certificate`](src/api/handlers.rs#L244) | fn |  | pub(crate) |  |
+| [`handle_get_certificate`](src/api/handlers.rs#L257) | fn |  | pub(crate) |  |
+| [`handle_delete_certificate`](src/api/handlers.rs#L271) | fn |  | pub(crate) |  |
+| [`handle_stats`](src/api/handlers.rs#L287) | fn |  | pub(crate) |  |
+| [`handle_status`](src/api/handlers.rs#L305) | fn |  | pub(crate) |  |
+| [`handle_jwks`](src/api/handlers.rs#L325) | fn |  | pub(crate) | Serve the federation JWT verifier's currently-trusted JWKS at |
+
+</details>
+
+<details>
+<summary><code>api::helpers</code> (<code>src/api/helpers.rs</code>, <code>cfg(feature = "api")</code>): 7 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`internal_error_response`](src/api/helpers.rs#L14) | fn |  | pub(crate) | Build a 500 Internal Server Error response with a plain-text body. |
+| [`json_ok`](src/api/helpers.rs#L21) | fn |  | pub(crate) | Build a 200 OK JSON response wrapping `data` in a `{"data": ...}` envelope. |
+| [`json_created`](src/api/helpers.rs#L31) | fn |  | pub(crate) | Build a 201 Created JSON response wrapping `data` in a `{"data": ...}` envelope. |
+| [`json_error`](src/api/helpers.rs#L41) | fn |  | pub(crate) | Build a JSON error response with the given status code and message. |
+| [`percent_decode`](src/api/helpers.rs#L54) | fn |  | pub(crate) | Simple percent-decoding for URL path segments. |
+| [`hex_byte`](src/api/helpers.rs#L72) | fn |  | pub(crate) |  |
+| [`hex_nibble`](src/api/helpers.rs#L76) | fn |  | pub(crate) |  |
+
+</details>
+
+<details>
+<summary><code>api::types</code> (<code>src/api/types.rs</code>, <code>cfg(feature = "api")</code>): 1 function</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`default_true`](src/api/types.rs#L33) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>metrics</code> (<code>src/metrics.rs</code>, <code>cfg(feature = "api")</code>): 30 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`init`](src/metrics.rs#L69) | fn |  | pub | Register all federation metrics with the default Prometheus registry. |
+| [`connections`](src/metrics.rs#L298) | fn |  | pub | Active federation connection count (gauge). |
+| [`connections_inbound`](src/metrics.rs#L303) | fn |  | pub | Active inbound federation connections (gauge). |
+| [`connections_outbound`](src/metrics.rs#L309) | fn |  | pub | Active outbound federation connections (gauge). |
+| [`messages_in`](src/metrics.rs#L315) | fn |  | pub | Total messages received from federation peers (counter). |
+| [`messages_in_by_rpc`](src/metrics.rs#L328) | fn |  | pub | Total messages received from federation peers, broken out by V2 RPC |
+| [`messages_out`](src/metrics.rs#L339) | fn |  | pub | Total messages sent to federation peers (counter). |
+| [`errors`](src/metrics.rs#L345) | fn |  | pub | Total federation errors (counter). |
+| [`heartbeats`](src/metrics.rs#L350) | fn |  | pub | Federation heartbeats by direction (counter vec, labels: direction=in\|out). |
+| [`messages_dropped`](src/metrics.rs#L361) | fn |  | pub | Messages dropped due to loop detection or hop limit (counter). |
+| [`reconnects`](src/metrics.rs#L367) | fn |  | pub | Total outbound reconnection attempts (counter). |
+| [`circuit_breaker_trips`](src/metrics.rs#L372) | fn |  | pub | Total circuit breaker trips (counter). |
+| [`circuit_breaker_recoveries`](src/metrics.rs#L382) | fn |  | pub | Total circuit breaker recoveries (counter). |
+| [`forward_ttl_expired`](src/metrics.rs#L392) | fn |  | pub | Messages dropped at the federation forward boundary due to TTL expiry (counter). |
+| [`replay_persisted`](src/metrics.rs#L399) | fn |  | pub | Replay buffer entries persisted to disk (counter). |
+| [`kv_write_failures`](src/metrics.rs#L408) | fn |  | pub | HA federate-store KV writes that permanently failed after retries (SEC-4). |
+| [`replay_restored`](src/metrics.rs#L414) | fn |  | pub | Replay buffer entries restored from disk on startup (counter). |
+| [`replay_restored_skipped_ttl`](src/metrics.rs#L421) | fn |  | pub | Persisted replay entries skipped on rehydrate because their TTL had |
+| [`replay_buffer_bytes`](src/metrics.rs#L439) | fn |  | pub | Accounted on-disk size of the redb-backed federation replay buffer, |
+| [`peer_latency_nanos`](src/metrics.rs#L445) | fn |  | pub | EWMA latency per federation peer in nanoseconds (gauge vec, label: peer). |
+| [`peer_queue_bytes`](src/metrics.rs#L462) | fn |  | pub | Outbound queue bytes per federation peer (gauge vec, label: peer). |
+| [`cross_region_forwards`](src/metrics.rs#L473) | fn |  | pub | Messages forwarded to federation peers in a different region (counter). |
+| [`rpc_duration`](src/metrics.rs#L505) | fn |  | pub | Per-RPC duration histogram (vec, labels: `rpc`, `peer`, `result`). |
+| [`rpc_in_flight`](src/metrics.rs#L522) | fn |  | pub | Per-RPC in-flight gauge (vec, labels: `rpc`, `peer`). |
+| [`rpc_total`](src/metrics.rs#L537) | fn |  | pub | Per-RPC invocation counter classified by outcome (vec, labels: |
+| [`sanitize_peer_label`](src/metrics.rs#L558) | fn |  | pub | Hash a peer-id into a stable, non-disclosing label value for the |
+| [`classify_status`](src/metrics.rs#L574) | fn |  | pub | Classify a `tonic::Status` into the canonical `result` label value (`cfg(feature = "v2")`) |
+| [`enter`](src/metrics.rs#L598) | method | `InFlightGuard` | pub | Increment the in-flight gauge for `(rpc, peer)` and return a |
+| [`drop`](src/metrics.rs#L608) | trait impl method | `Drop for InFlightGuard` | trait |  |
+| [`snapshot`](src/metrics.rs#L638) | fn |  | pub | Capture a snapshot of all current federation metric values. |
+
+</details>
 <!-- END GENERATED -->

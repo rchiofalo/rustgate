@@ -208,9 +208,11 @@ generated graph. The main crates:
    ```
 
    Give it a `README.md`, then run `cargo xtask sync`: it adds the crate to
-   the workspace graph in the root README and appends the crate's own
-   graph to its README. CI runs `cargo xtask check` and fails when a graph
-   is out of date.
+   the workspace graph in the root README and appends to the crate's README
+   its dependency graph, its module graph and a table of every function.
+   Run it again whenever you add, remove, rename or move a function or
+   module: CI runs `cargo xtask check` and fails when any of it is out of
+   date.
 
 ## Adding a new protocol schema-parity test
 

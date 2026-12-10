@@ -7609,8 +7609,10 @@ name = "xtask"
 version = "0.9.0"
 dependencies = [
  "anyhow",
+ "proc-macro2",
  "serde",
  "serde_json",
+ "syn 2.0.117",
 ]
 
 [[package]]

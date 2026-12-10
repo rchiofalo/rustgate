@@ -91,4 +91,362 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-codec-schema`](../rustgate-codec-schema/README.md), [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-stanag4586"]
+  c_m_20_lib_20_bit__report["bit_report"]
+  c_m_20_lib_20_emergency__status__request["emergency_status_request"]
+  c_m_20_lib_20_entity["entity"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_gcs__handover__command["gcs_handover_command"]
+  c_m_20_lib_20_mission__abort__command["mission_abort_command"]
+  c_m_20_lib_20_payload__calibration__command["payload_calibration_command"]
+  c_m_20_lib_20_payload__control__command["payload_control_command"]
+  c_m_20_lib_20_payload__status["payload_status"]
+  c_m_20_lib_20_route__upload__command["route_upload_command"]
+  c_m_20_lib_20_sensor__pointing__command["sensor_pointing_command"]
+  c_m_20_lib_20_sensor__status["sensor_status"]
+  c_m_20_lib_20_stream["stream<br/>cfg(feature = #quot;stream#quot;)"]
+  c_m_20_lib_20_system__state["system_state"]
+  c_m_20_lib_20_vehicle__position["vehicle_position"]
+  c_m_20_lib_20_waypoint__command["waypoint_command"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_bit__report
+  c_m_20_lib_20_ --> c_m_20_lib_20_emergency__status__request
+  c_m_20_lib_20_ --> c_m_20_lib_20_entity
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_gcs__handover__command
+  c_m_20_lib_20_ --> c_m_20_lib_20_mission__abort__command
+  c_m_20_lib_20_ --> c_m_20_lib_20_payload__calibration__command
+  c_m_20_lib_20_ --> c_m_20_lib_20_payload__control__command
+  c_m_20_lib_20_ --> c_m_20_lib_20_payload__status
+  c_m_20_lib_20_ --> c_m_20_lib_20_route__upload__command
+  c_m_20_lib_20_ --> c_m_20_lib_20_sensor__pointing__command
+  c_m_20_lib_20_ --> c_m_20_lib_20_sensor__status
+  c_m_20_lib_20_ --> c_m_20_lib_20_stream
+  c_m_20_lib_20_ --> c_m_20_lib_20_system__state
+  c_m_20_lib_20_ --> c_m_20_lib_20_vehicle__position
+  c_m_20_lib_20_ --> c_m_20_lib_20_waypoint__command
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_bit__report
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_emergency__status__request
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_entity
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_gcs__handover__command
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_mission__abort__command
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_payload__calibration__command
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_payload__control__command
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_payload__status
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_route__upload__command
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_sensor__pointing__command
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_sensor__status
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_stream
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_system__state
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_vehicle__position
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_waypoint__command
+  c_m_20_lib_20_bit__report -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_emergency__status__request -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_entity -.-> c_m_20_lib_20_vehicle__position
+  c_m_20_lib_20_gcs__handover__command -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_mission__abort__command -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_payload__calibration__command -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_payload__control__command -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_payload__status -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_route__upload__command -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_sensor__pointing__command -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_sensor__status -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_stream -.-> c_m_20_lib_20_entity
+  c_m_20_lib_20_system__state -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_vehicle__position -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_waypoint__command -.-> c_m_20_lib_20_error
+  class c_m_20_lib_20_,c_m_20_lib_20_bit__report,c_m_20_lib_20_emergency__status__request,c_m_20_lib_20_entity,c_m_20_lib_20_error,c_m_20_lib_20_gcs__handover__command,c_m_20_lib_20_mission__abort__command,c_m_20_lib_20_payload__calibration__command,c_m_20_lib_20_payload__control__command,c_m_20_lib_20_payload__status,c_m_20_lib_20_route__upload__command,c_m_20_lib_20_sensor__pointing__command,c_m_20_lib_20_sensor__status,c_m_20_lib_20_system__state,c_m_20_lib_20_vehicle__position,c_m_20_lib_20_waypoint__command,c_m_20_lib_20_stream codecs
+  class c_m_20_lib_20_stream gated
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+137 functions in 17 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>bit_report</code> (<code>src/bit_report.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/bit_report.rs#L148) | method | `SubsystemId` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/bit_report.rs#L163) | method | `SubsystemId` | pub | Map the typed enum back into its wire byte. |
+| [`from_byte`](src/bit_report.rs#L215) | method | `FaultSeverity` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/bit_report.rs#L227) | method | `FaultSeverity` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/bit_report.rs#L261) | method | `BitReport` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/bit_report.rs#L267) | fn |  | pub | Encode a BIT report frame into a freshly allocated `Vec<u8>`. |
+| [`encode_into`](src/bit_report.rs#L274) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/bit_report.rs#L297) | fn |  | pub | Decode a BIT report frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>emergency_status_request</code> (<code>src/emergency_status_request.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/emergency_status_request.rs#L277) | method | `RequestKind` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/emergency_status_request.rs#L290) | method | `RequestKind` | pub | Map the typed enum back into its wire byte. |
+| [`from_byte`](src/emergency_status_request.rs#L378) | method | `UrgencyLevel` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/emergency_status_request.rs#L390) | method | `UrgencyLevel` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/emergency_status_request.rs#L430) | method | `EmergencyStatusRequest` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/emergency_status_request.rs#L438) | fn |  | pub | Encode an emergency status request frame into a freshly allocated |
+| [`encode_into`](src/emergency_status_request.rs#L450) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/emergency_status_request.rs#L484) | fn |  | pub | Decode an emergency status request frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 18 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`to_entity`](src/entity.rs#L176) | trait impl method | `EntityCodec for Stanag4586EntityCodec` | trait |  |
+| [`from_entity`](src/entity.rs#L180) | trait impl method | `EntityCodec for Stanag4586EntityCodec` | trait |  |
+| [`decode_message`](src/entity.rs#L194) | fn |  | private | Decode a STANAG-4586 wire-format message into the canonical |
+| [`length_to_message_id`](src/entity.rs#L225) | fn |  | private | Map a wire-length to a hypothetical conventional STANAG-4586 |
+| [`vehicle_position_to_entity`](src/entity.rs#L249) | fn |  | private | Build the canonical [`Entity`] from a decoded |
+| [`build_velocity`](src/entity.rs#L294) | fn |  | private | Resolve `(ground_speed_mps, heading_deg)` to the canonical |
+| [`classify_kind`](src/entity.rs#L328) | fn |  | private | Dispatch the [`EntityKind`] from a decoded |
+| [`unix_ms_to_systemtime`](src/entity.rs#L346) | fn |  | private | Resolve a Unix-millis timestamp to a [`SystemTime`]. |
+| [`systemtime_to_unix_ms`](src/entity.rs#L358) | fn |  | private | Inverse of [`unix_ms_to_systemtime`]. Saturates to zero on the |
+| [`populate_attributes`](src/entity.rs#L373) | fn |  | private | Populate the `Entity::attributes` bag with every decoded scalar |
+| [`flight_state_label`](src/entity.rs#L420) | fn |  | private | Stringify a [`FlightState`] into the operator-readable label |
+| [`format_uid`](src/entity.rs#L432) | fn |  | private | Format the canonical Entity UID for a STANAG-4586 originator. |
+| [`parse_uid`](src/entity.rs#L441) | fn |  | private | Parse the `vehicle_id` out of an Entity UID previously formatted |
+| [`encode_vehicle_position`](src/entity.rs#L460) | fn |  | private | Encode a position-bearing [`Entity`] as a STANAG-4586 |
+| [`recover_flight_state`](src/entity.rs#L549) | fn |  | private | Recover the [`FlightState`] from the attribute-bag carry. |
+| [`attr_int`](src/entity.rs#L558) | fn |  | private | Look up an integer attribute under the `stanag4586.<key>` |
+| [`attr_float`](src/entity.rs#L566) | fn |  | private | Look up a float attribute under the `stanag4586.<key>` namespace. |
+| [`stanag4586_message_supported`](src/entity.rs#L584) | fn |  | pub | Returns `true` for STANAG-4586 message-ID values this codec maps |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 1 function</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from`](src/error.rs#L67) | trait impl method | `From<Stanag4586Error> for Error` | trait |  |
+
+</details>
+
+<details>
+<summary><code>gcs_handover_command</code> (<code>src/gcs_handover_command.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/gcs_handover_command.rs#L214) | method | `HandoverKind` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/gcs_handover_command.rs#L226) | method | `HandoverKind` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/gcs_handover_command.rs#L263) | method | `GcsHandoverCommand` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/gcs_handover_command.rs#L271) | fn |  | pub | Encode a GCS handover command frame into a freshly allocated |
+| [`encode_into`](src/gcs_handover_command.rs#L283) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/gcs_handover_command.rs#L316) | fn |  | pub | Decode a GCS handover command frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>mission_abort_command</code> (<code>src/mission_abort_command.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/mission_abort_command.rs#L201) | method | `AbortBehaviour` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/mission_abort_command.rs#L214) | method | `AbortBehaviour` | pub | Map the typed enum back into its wire byte. |
+| [`from_byte`](src/mission_abort_command.rs#L268) | method | `Priority` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/mission_abort_command.rs#L279) | method | `Priority` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/mission_abort_command.rs#L320) | method | `MissionAbortCommand` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/mission_abort_command.rs#L328) | fn |  | pub | Encode a mission abort command frame into a freshly allocated |
+| [`encode_into`](src/mission_abort_command.rs#L340) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/mission_abort_command.rs#L371) | fn |  | pub | Decode a mission abort command frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>payload_calibration_command</code> (<code>src/payload_calibration_command.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/payload_calibration_command.rs#L304) | method | `CalibrationKind` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/payload_calibration_command.rs#L317) | method | `CalibrationKind` | pub | Map the typed enum back into its wire byte. |
+| [`from_byte`](src/payload_calibration_command.rs#L383) | method | `Mode` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/payload_calibration_command.rs#L394) | method | `Mode` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/payload_calibration_command.rs#L439) | method | `PayloadCalibrationCommand` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/payload_calibration_command.rs#L447) | fn |  | pub | Encode a payload calibration command frame into a freshly |
+| [`encode_into`](src/payload_calibration_command.rs#L459) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/payload_calibration_command.rs#L494) | fn |  | pub | Decode a payload calibration command frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>payload_control_command</code> (<code>src/payload_control_command.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/payload_control_command.rs#L249) | method | `ControlAction` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/payload_control_command.rs#L262) | method | `ControlAction` | pub | Map the typed enum back into its wire byte. |
+| [`from_byte`](src/payload_control_command.rs#L331) | method | `QualityPreset` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/payload_control_command.rs#L343) | method | `QualityPreset` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/payload_control_command.rs#L387) | method | `PayloadControlCommand` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/payload_control_command.rs#L395) | fn |  | pub | Encode a payload control command frame into a freshly allocated |
+| [`encode_into`](src/payload_control_command.rs#L407) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/payload_control_command.rs#L442) | fn |  | pub | Decode a payload control command frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>payload_status</code> (<code>src/payload_status.rs</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/payload_status.rs#L125) | method | `PayloadKind` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/payload_status.rs#L136) | method | `PayloadKind` | pub | Map the typed enum back into its wire byte. |
+| [`from_byte`](src/payload_status.rs#L177) | method | `RecordingState` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/payload_status.rs#L189) | method | `RecordingState` | pub | Map the typed enum back into its wire byte. |
+| [`from_byte`](src/payload_status.rs#L234) | method | `StreamingState` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/payload_status.rs#L246) | method | `StreamingState` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/payload_status.rs#L281) | method | `PayloadStatus` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/payload_status.rs#L287) | fn |  | pub | Encode a payload-status frame into a freshly allocated `Vec<u8>`. |
+| [`encode_into`](src/payload_status.rs#L294) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/payload_status.rs#L315) | fn |  | pub | Decode a payload-status frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>route_upload_command</code> (<code>src/route_upload_command.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/route_upload_command.rs#L228) | method | `RouteKind` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/route_upload_command.rs#L239) | method | `RouteKind` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/route_upload_command.rs#L280) | method | `RouteUploadCommand` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/route_upload_command.rs#L288) | fn |  | pub | Encode a route upload command frame into a freshly allocated |
+| [`encode_into`](src/route_upload_command.rs#L313) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/route_upload_command.rs#L360) | fn |  | pub | Decode a route upload command frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>sensor_pointing_command</code> (<code>src/sensor_pointing_command.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/sensor_pointing_command.rs#L193) | method | `PointingMode` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/sensor_pointing_command.rs#L205) | method | `PointingMode` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/sensor_pointing_command.rs#L243) | method | `SensorPointingCommand` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/sensor_pointing_command.rs#L251) | fn |  | pub | Encode a sensor pointing command frame into a freshly allocated |
+| [`encode_into`](src/sensor_pointing_command.rs#L263) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/sensor_pointing_command.rs#L297) | fn |  | pub | Decode a sensor pointing command frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>sensor_status</code> (<code>src/sensor_status.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/sensor_status.rs#L126) | method | `SensorType` | pub | Map a wire byte into the typed enum. Forward-compatible — any |
+| [`to_byte`](src/sensor_status.rs#L141) | method | `SensorType` | pub | Map the typed enum back into its wire byte. The round-trip |
+| [`from_byte`](src/sensor_status.rs#L189) | method | `OperationalState` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/sensor_status.rs#L201) | method | `OperationalState` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/sensor_status.rs#L247) | method | `SensorStatus` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/sensor_status.rs#L253) | fn |  | pub | Encode a sensor-status frame into a freshly allocated `Vec<u8>`. |
+| [`encode_into`](src/sensor_status.rs#L263) | fn |  | pub | Encode a sensor-status frame, appending to a caller-supplied |
+| [`decode`](src/sensor_status.rs#L291) | fn |  | pub | Decode a sensor-status frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>stream</code> (<code>src/stream.rs</code>, <code>cfg(feature = "stream")</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`byte_count`](src/stream.rs#L72) | const method | `LengthFieldSize` | pub | Number of bytes the length field occupies within the header. |
+| [`new`](src/stream.rs#L119) | const method | `StreamProfile` | pub | Build a profile from the ICD-supplied delimitation parameters. |
+| [`with_max_frame_size`](src/stream.rs#L138) | const method | `StreamProfile` | pub | Tighten the per-frame body cap below [`MAX_FRAME_SIZE`]. A value |
+| [`max_frame_size`](src/stream.rs#L151) | const method | `StreamProfile` | pub | The effective per-frame body cap (post-clamp). |
+| [`validate`](src/stream.rs#L160) | method | `StreamProfile` | private | Validate that the length field lies fully inside the header. Returns |
+| [`new`](src/stream.rs#L265) | method | `Stanag4586StreamDecoder` | pub | A decoder with **no** profile. Every [`decode`](Self::decode) call |
+| [`with_profile`](src/stream.rs#L271) | method | `Stanag4586StreamDecoder` | pub | Attach an operator-supplied [`StreamProfile`], enabling delimitation. |
+| [`has_profile`](src/stream.rs#L279) | method | `Stanag4586StreamDecoder` | pub | Whether a profile is configured. `false` means every decode fails |
+| [`decode`](src/stream.rs#L291) | method | `Stanag4586StreamDecoder` | pub | Attempt to delimit and decode exactly one frame from `src`. |
+| [`read_body_length`](src/stream.rs#L335) | fn |  | private | Read the big- or little-endian body length from the framing header. |
+
+</details>
+
+<details>
+<summary><code>system_state</code> (<code>src/system_state.rs</code>): 12 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/system_state.rs#L137) | method | `OperatingMode` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/system_state.rs#L149) | method | `OperatingMode` | pub | Map the typed enum back into its wire byte. |
+| [`from_byte`](src/system_state.rs#L195) | method | `MissionPhase` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/system_state.rs#L208) | method | `MissionPhase` | pub | Map the typed enum back into its wire byte. |
+| [`from_bits`](src/system_state.rs#L272) | method | `BitStatusFlags` | pub | Construct from a raw 16-bit wire value. |
+| [`ok`](src/system_state.rs#L277) | method | `BitStatusFlags` | pub | All-OK shorthand (no faults reported). |
+| [`any_fault`](src/system_state.rs#L282) | method | `BitStatusFlags` | pub | True if any of the named-subsystem bits is set. |
+| [`contains`](src/system_state.rs#L287) | method | `BitStatusFlags` | pub | True if the given mask is fully set in `self.bits`. |
+| [`encode_to_vec`](src/system_state.rs#L316) | method | `SystemState` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/system_state.rs#L322) | fn |  | pub | Encode a system-state frame into a freshly allocated `Vec<u8>`. |
+| [`encode_into`](src/system_state.rs#L329) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/system_state.rs#L349) | fn |  | pub | Decode a system-state frame from a wire byte slice. |
+
+</details>
+
+<details>
+<summary><code>vehicle_position</code> (<code>src/vehicle_position.rs</code>): 14 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`schema_codec`](src/vehicle_position.rs#L130) | fn |  | private | Cached [`SchemaCodec`] built from the embedded YAML schema. |
+| [`to_byte`](src/vehicle_position.rs#L193) | method | `FlightState` | pub | Wire-byte representation. Inverse of [`FlightState::from_byte`]. |
+| [`from_byte`](src/vehicle_position.rs#L208) | method | `FlightState` | pub | Decode a wire byte. Unknown bytes produce [`FlightState::Other`] |
+| [`encode_to_vec`](src/vehicle_position.rs#L252) | method | `VehiclePosition` | pub | Encode `self` into a fresh [`Vec<u8>`] of exactly |
+| [`encode`](src/vehicle_position.rs#L290) | fn |  | pub | Encode `msg` into a fresh [`Vec<u8>`] of exactly |
+| [`decode`](src/vehicle_position.rs#L325) | fn |  | pub | Decode a vehicle position frame from `bytes`. |
+| [`encode_into`](src/vehicle_position.rs#L372) | fn |  | pub | Encode `msg` directly into a [`BytesMut`] caller-supplied buffer. |
+| [`entity_to_vehicle_position`](src/vehicle_position.rs#L388) | fn |  | private | Project a `SchemaCodec`-decoded [`Entity`] back onto a typed |
+| [`map_schema_error`](src/vehicle_position.rs#L421) | fn |  | private | Map a [`SchemaCodecError`] from the schema runtime onto the |
+| [`read_u32_attr`](src/vehicle_position.rs#L451) | fn |  | private | Read a `u32`-typed attribute. The schema encodes every integer |
+| [`read_u8_attr`](src/vehicle_position.rs#L468) | fn |  | private | Read a `u8`-typed attribute carrying a wire byte (e.g. the |
+| [`read_u64_attr`](src/vehicle_position.rs#L486) | fn |  | private | Read a `u64`-typed attribute. The schema runtime bit-casts |
+| [`read_f64_attr`](src/vehicle_position.rs#L502) | fn |  | private | Read an `f64`-typed attribute. The wrapper-layer NaN / range |
+| [`missing_attr`](src/vehicle_position.rs#L517) | fn |  | private | Construct the "expected attribute is absent" error for the |
+
+</details>
+
+<details>
+<summary><code>waypoint_command</code> (<code>src/waypoint_command.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_byte`](src/waypoint_command.rs#L159) | method | `CommandKind` | pub | Map a wire byte into the typed enum. |
+| [`to_byte`](src/waypoint_command.rs#L171) | method | `CommandKind` | pub | Map the typed enum back into its wire byte. |
+| [`encode_to_vec`](src/waypoint_command.rs#L203) | method | `WaypointCommand` | pub | Encode `self` into a freshly allocated `Vec<u8>`. |
+| [`encode`](src/waypoint_command.rs#L210) | fn |  | pub | Encode a waypoint command frame into a freshly allocated `Vec<u8>`. |
+| [`encode_into`](src/waypoint_command.rs#L222) | fn |  | pub | Encode appending to a caller-supplied [`BytesMut`]. |
+| [`decode`](src/waypoint_command.rs#L253) | fn |  | pub | Decode a waypoint command frame from a wire byte slice. |
+
+</details>
 <!-- END GENERATED -->

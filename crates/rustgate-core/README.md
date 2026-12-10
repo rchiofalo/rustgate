@@ -80,4 +80,571 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** none
 
 **Used by:** [`rustgate-admin`](../rustgate-admin/README.md), [`rustgate-archive`](../rustgate-archive/README.md), [`rustgate-asterix`](../rustgate-asterix/README.md), [`rustgate-authz`](../rustgate-authz/README.md), [`rustgate-client`](../rustgate-client/README.md), [`rustgate-codec-schema`](../rustgate-codec-schema/README.md), [`rustgate-correlation`](../rustgate-correlation/README.md), [`rustgate-cot`](../rustgate-cot/README.md), [`rustgate-dds`](../rustgate-dds/README.md), [`rustgate-dis`](../rustgate-dis/README.md), [`rustgate-enrollment`](../rustgate-enrollment/README.md), [`rustgate-federation`](../rustgate-federation/README.md), [`rustgate-foundry`](../rustgate-foundry/README.md), [`rustgate-guard`](../rustgate-guard/README.md), [`rustgate-http`](../rustgate-http/README.md), [`rustgate-inference`](../rustgate-inference/README.md), [`rustgate-lattice`](../rustgate-lattice/README.md), [`rustgate-link16`](../rustgate-link16/README.md), [`rustgate-mavlink`](../rustgate-mavlink/README.md), [`rustgate-meshtastic`](../rustgate-meshtastic/README.md), [`rustgate-missions`](../rustgate-missions/README.md), [`rustgate-mqtt`](../rustgate-mqtt/README.md), [`rustgate-nats`](../rustgate-nats/README.md), [`rustgate-nffi`](../rustgate-nffi/README.md), [`rustgate-ogc-sensorthings`](../rustgate-ogc-sensorthings/README.md), [`rustgate-proto`](../rustgate-proto/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-sapient`](../rustgate-sapient/README.md), [`rustgate-server`](../rustgate-server/README.md), [`rustgate-stanag4586`](../rustgate-stanag4586/README.md), [`rustgate-tls`](../rustgate-tls/README.md), [`rustgate-transport`](../rustgate-transport/README.md), [`rustgate-vmf`](../rustgate-vmf/README.md), [`rustgate-websocket`](../rustgate-websocket/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-core"]
+  c_m_20_lib_20_air__gap["air_gap"]
+  c_m_20_lib_20_audit["audit"]
+  c_m_20_lib_20_b64["b64"]
+  c_m_20_lib_20_callbacks["callbacks"]
+  c_m_20_lib_20_classification["classification"]
+  c_m_20_lib_20_codec["codec"]
+  c_m_20_lib_20_config["config"]
+  c_m_20_lib_20_config_3a__3a_validate["validate"]
+  c_m_20_lib_20_constants["constants"]
+  c_m_20_lib_20_crypto["crypto"]
+  c_m_20_lib_20_egress["egress"]
+  c_m_20_lib_20_entity["entity"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_identity["identity"]
+  c_m_20_lib_20_masking["masking"]
+  c_m_20_lib_20_message["message"]
+  c_m_20_lib_20_net["net"]
+  c_m_20_lib_20_peer__id["peer_id"]
+  c_m_20_lib_20_pem["pem<br/>cfg(feature = #quot;pem#quot;)"]
+  c_m_20_lib_20_protocol["protocol"]
+  c_m_20_lib_20_revocation["revocation"]
+  c_m_20_lib_20_sanitize["sanitize"]
+  c_m_20_lib_20_secrets["secrets"]
+  c_m_20_lib_20_tasks["tasks"]
+  c_m_20_lib_20_tls__provider["tls_provider<br/>cfg(feature = #quot;tls-provider#quot;)"]
+  c_m_20_lib_20_traceparent["traceparent"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_air__gap
+  c_m_20_lib_20_ --> c_m_20_lib_20_audit
+  c_m_20_lib_20_ --> c_m_20_lib_20_b64
+  c_m_20_lib_20_ --> c_m_20_lib_20_callbacks
+  c_m_20_lib_20_ --> c_m_20_lib_20_classification
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec
+  c_m_20_lib_20_ --> c_m_20_lib_20_config
+  c_m_20_lib_20_config --> c_m_20_lib_20_config_3a__3a_validate
+  c_m_20_lib_20_ --> c_m_20_lib_20_constants
+  c_m_20_lib_20_ --> c_m_20_lib_20_crypto
+  c_m_20_lib_20_ --> c_m_20_lib_20_egress
+  c_m_20_lib_20_ --> c_m_20_lib_20_entity
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_identity
+  c_m_20_lib_20_ --> c_m_20_lib_20_masking
+  c_m_20_lib_20_ --> c_m_20_lib_20_message
+  c_m_20_lib_20_ --> c_m_20_lib_20_net
+  c_m_20_lib_20_ --> c_m_20_lib_20_peer__id
+  c_m_20_lib_20_ --> c_m_20_lib_20_pem
+  c_m_20_lib_20_ --> c_m_20_lib_20_protocol
+  c_m_20_lib_20_ --> c_m_20_lib_20_revocation
+  c_m_20_lib_20_ --> c_m_20_lib_20_sanitize
+  c_m_20_lib_20_ --> c_m_20_lib_20_secrets
+  c_m_20_lib_20_ --> c_m_20_lib_20_tasks
+  c_m_20_lib_20_ --> c_m_20_lib_20_tls__provider
+  c_m_20_lib_20_ --> c_m_20_lib_20_traceparent
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_crypto
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_identity
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_masking
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_peer__id
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_sanitize
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_secrets
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_traceparent
+  c_m_20_lib_20_audit -.-> c_m_20_lib_20_sanitize
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_message
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_protocol
+  c_m_20_lib_20_egress -.-> c_m_20_lib_20_message
+  c_m_20_lib_20_message -.-> c_m_20_lib_20_classification
+  c_m_20_lib_20_message -.-> c_m_20_lib_20_entity
+  c_m_20_lib_20_message -.-> c_m_20_lib_20_identity
+  c_m_20_lib_20_message -.-> c_m_20_lib_20_traceparent
+  c_m_20_lib_20_pem -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_revocation -.-> c_m_20_lib_20_identity
+  c_m_20_lib_20_revocation -.-> c_m_20_lib_20_sanitize
+  class c_m_20_lib_20_,c_m_20_lib_20_air__gap,c_m_20_lib_20_audit,c_m_20_lib_20_b64,c_m_20_lib_20_callbacks,c_m_20_lib_20_classification,c_m_20_lib_20_codec,c_m_20_lib_20_config,c_m_20_lib_20_config_3a__3a_validate,c_m_20_lib_20_constants,c_m_20_lib_20_crypto,c_m_20_lib_20_egress,c_m_20_lib_20_entity,c_m_20_lib_20_error,c_m_20_lib_20_identity,c_m_20_lib_20_masking,c_m_20_lib_20_message,c_m_20_lib_20_net,c_m_20_lib_20_peer__id,c_m_20_lib_20_protocol,c_m_20_lib_20_revocation,c_m_20_lib_20_sanitize,c_m_20_lib_20_secrets,c_m_20_lib_20_tasks,c_m_20_lib_20_traceparent,c_m_20_lib_20_pem,c_m_20_lib_20_tls__provider foundation
+  class c_m_20_lib_20_pem,c_m_20_lib_20_tls__provider gated
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+263 functions in 27 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>air_gap</code> (<code>src/air_gap.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`enabled`](src/air_gap.rs#L73) | method | `AirGapConfig` | pub | Returns a config with air-gap mode enabled. |
+| [`permits_host`](src/air_gap.rs#L81) | method | `AirGapConfig` | pub | Returns `true` when the supplied host is acceptable under the |
+| [`is_private_host`](src/air_gap.rs#L133) | fn |  | pub | Classify a hostname or IP literal as private (true) or external (false). |
+| [`extract_host`](src/air_gap.rs#L186) | fn |  | pub | Extract the host component of a URL-like string for classification. |
+| [`is_private_ip`](src/air_gap.rs#L229) | fn |  | pub | Classify an [`IpAddr`] as private (true) or external (false). |
+
+</details>
+
+<details>
+<summary><code>audit</code> (<code>src/audit.rs</code>): 111 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`s`](src/audit.rs#L61) | fn |  | private | Internal helper: sanitize a user-controlled string for safe inclusion |
+| [`s_slice`](src/audit.rs#L70) | fn |  | private | Sanitize each entry of a borrowed string slice for inclusion in a |
+| [`client_connected`](src/audit.rs#L78) | fn |  | pub | Record a client connection event. |
+| [`client_disconnected`](src/audit.rs#L95) | fn |  | pub | Record a client disconnection event. |
+| [`connection_rejected`](src/audit.rs#L109) | fn |  | pub | Record a connection rejection (limit reached). |
+| [`tls_accept_error`](src/audit.rs#L125) | fn |  | pub | Record a TLS accept error. |
+| [`mavlink_signature_rejected`](src/audit.rs#L143) | fn |  | pub | Record a rejected MAVLink v2 frame whose signature failed verification |
+| [`mavlink_replay_rejected`](src/audit.rs#L157) | fn |  | pub | Record a rejected MAVLink v2 frame whose signing timestamp did not |
+| [`mavlink_v1_admitted`](src/audit.rs#L178) | fn |  | pub | Record a MAVLink v1 frame admitted under the shared fallback CN. |
+| [`mavlink_credential_dropped`](src/audit.rs#L200) | fn |  | pub | Record a MAVLink frame dropped because its message type carries a |
+| [`guard_activated`](src/audit.rs#L226) | fn |  | pub | Record activation of a cross-domain guard on an egress boundary. |
+| [`guard_chain_reset`](src/audit.rs#L261) | fn |  | pub | Record a sanctioned restart of the cross-domain guard's tamper-evident |
+| [`guard_rejected`](src/audit.rs#L288) | fn |  | pub | Record a message dropped at a cross-domain guard boundary. |
+| [`negotiation_result`](src/audit.rs#L307) | fn |  | pub | Record a protocol negotiation outcome. |
+| [`federation_peer_connected`](src/audit.rs#L323) | fn |  | pub | Record a federation peer connection event. |
+| [`federation_peer_disconnected`](src/audit.rs#L339) | fn |  | pub | Record a federation peer disconnection event. |
+| [`federation_circuit_tripped`](src/audit.rs#L353) | fn |  | pub | Record a federation circuit breaker trip. |
+| [`federation_circuit_recovered`](src/audit.rs#L364) | fn |  | pub | Record a federation circuit breaker recovery. |
+| [`federation_connect_failed`](src/audit.rs#L378) | fn |  | pub | Record a federation connection failure. |
+| [`federation_peer_rejected`](src/audit.rs#L402) | fn |  | pub | Record a federation peer rejection at the mTLS boundary when the |
+| [`federation_discovered_peer_unpinned`](src/audit.rs#L430) | fn |  | pub | Record that a discovery-sourced peer was left certificate-CN-unpinned |
+| [`federation_group_claim_rejected`](src/audit.rs#L463) | fn |  | pub | Record a rejection of wire-claimed federation group memberships. |
+| [`federation_event_received`](src/audit.rs#L494) | fn |  | pub | Record receipt of a federated event delivered via a unary RPC. |
+| [`federation_event_rejected`](src/audit.rs#L522) | fn |  | pub | Record rejection of a federated event during unary RPC handling. |
+| [`enrollment_signed`](src/audit.rs#L540) | fn |  | pub | Record an enrollment CSR signing event. |
+| [`enrollment_sign_failed`](src/audit.rs#L556) | fn |  | pub | Record an enrollment CSR signing failure. |
+| [`package_download_refused`](src/audit.rs#L590) | fn |  | pub | Record a data package the enrollment server refused to serve. |
+| [`enrollment_auth_failed`](src/audit.rs#L606) | fn |  | pub | Record an enrollment authentication failure. |
+| [`federation_config_changed`](src/audit.rs#L625) | fn |  | pub | Record a federation API configuration change. |
+| [`crl_reload_success`](src/audit.rs#L640) | fn |  | pub | Record a CRL reload success. |
+| [`crl_reload_failed`](src/audit.rs#L655) | fn |  | pub | Record a CRL reload failure. |
+| [`session_evicted`](src/audit.rs#L670) | fn |  | pub | Record that an established session was evicted by the revocation sweep |
+| [`revocation_sweep_clock_skew`](src/audit.rs#L686) | fn |  | pub | Record that the revocation sweep skipped its expiry check because the |
+| [`enrollment_certificate_issued`](src/audit.rs#L699) | fn |  | pub | Record an enrollment certificate issued event. |
+| [`enrollment_certificate_revoked`](src/audit.rs#L717) | fn |  | pub | Record a certificate revocation event. |
+| [`rate_limit_triggered`](src/audit.rs#L735) | fn |  | pub | Record a rate limit triggered event. |
+| [`tls_handshake_failed`](src/audit.rs#L752) | fn |  | pub | Record a TLS handshake failure with detailed reason. |
+| [`crypto_policy_applied`](src/audit.rs#L769) | fn |  | pub | Record the crypto policy in force (#1834), once at startup. |
+| [`tls_classical_fallback`](src/audit.rs#L798) | fn |  | pub | Record a TLS handshake that fell back to classical cryptography under the |
+| [`cert_rotation_success`](src/audit.rs#L821) | fn |  | pub | Record a successful server certificate rotation. |
+| [`cert_rotation_failed`](src/audit.rs#L837) | fn |  | pub | Record a failed server certificate rotation attempt. |
+| [`spiffe_svid_refresh_success`](src/audit.rs#L853) | fn |  | pub | Record a successful SPIFFE X.509-SVID refresh from the Workload API. |
+| [`spiffe_svid_refresh_failure`](src/audit.rs#L869) | fn |  | pub | Record a failed SPIFFE X.509-SVID refresh attempt. |
+| [`authz_denied`](src/audit.rs#L894) | fn |  | pub | Record an authz deny decision. |
+| [`authz_classified_delivery`](src/audit.rs#L982) | fn |  | pub | Record delivery of a message carrying a `TagClassified` obligation. |
+| [`obligation_reason_for_mask_error_kind`](src/audit.rs#L1126) | fn |  | pub | Map a [`rustgate_cot::mask::MaskError::kind`] discriminant to the |
+| [`classify_mask_recovery_for`](src/audit.rs#L1216) | fn |  | pub | Bucket the `source_protocol` field of an inbound `RoutableMessage` |
+| [`authz_obligation_failed`](src/audit.rs#L1325) | fn |  | pub | Record a failure to actuate an authz obligation. |
+| [`authz_obligation_unknown`](src/audit.rs#L1392) | fn |  | pub | Record encountering an unknown [`Obligation`] variant at the PEP. |
+| [`authz_reload_success`](src/audit.rs#L1427) | fn |  | pub | Record a successful authz policy reload. |
+| [`authz_reload_failed`](src/audit.rs#L1445) | fn |  | pub | Record a failed authz policy reload. `stage` identifies which phase |
+| [`authz_reload_rollback`](src/audit.rs#L1486) | fn |  | pub | Record that a failed config hot-reload rolled back to the previously |
+| [`chain_discontinuity`](src/audit.rs#L1516) | fn |  | pub | Record a hash-chained audit-log discontinuity detected at startup. |
+| [`chain_anchor_persisted`](src/audit.rs#L1548) | fn |  | pub | Record that the audit-chain anchor was persisted at graceful shutdown. |
+| [`chain_anchor_persist_failed`](src/audit.rs#L1574) | fn |  | pub | Record that persisting the audit-chain anchor at shutdown failed. |
+| [`server_started`](src/audit.rs#L1590) | fn |  | pub | Record server startup. |
+| [`egress_obligation_applied`](src/audit.rs#L1635) | fn |  | pub | Record one data-plane obligation actuation that was applied while |
+| [`http_publish_failed`](src/audit.rs#L1655) | fn |  | pub | Record an HTTP publish failure for a target. |
+| [`http_circuit_tripped`](src/audit.rs#L1671) | fn |  | pub | Record a circuit breaker tripping for an HTTP target. |
+| [`http_circuit_recovered`](src/audit.rs#L1684) | fn |  | pub | Record a circuit breaker recovering for an HTTP target. |
+| [`http_circuit_probing`](src/audit.rs#L1703) | fn |  | pub | Record a circuit breaker entering the Half-Open probe window. |
+| [`verifier_rebuild_failed`](src/audit.rs#L1716) | fn |  | pub | Record a failed TLS verifier rebuild after trust store change. |
+| [`crl_fail_closed_engaged`](src/audit.rs#L1733) | fn |  | pub | Record the (opt-in) CRL fail-closed gate engaging. |
+| [`crl_fail_closed_cleared`](src/audit.rs#L1746) | fn |  | pub | Record the (opt-in) CRL fail-closed gate clearing. |
+| [`store_forward_dropped`](src/audit.rs#L1757) | fn |  | pub | Record a store-forward message drop due to writer channel overflow. |
+| [`store_forward_key_rotated`](src/audit.rs#L1780) | fn |  | pub | Record an explicit operator-initiated wipe of the store-forward queue |
+| [`store_forward_drain_panic`](src/audit.rs#L1806) | fn |  | pub | Record a panic or cancellation of the `spawn_blocking` task that drains |
+| [`store_forward_drained`](src/audit.rs#L1839) | fn |  | pub | Record a successful store-forward drain of one or more messages on |
+| [`position_replay_rate_limited`](src/audit.rs#L1876) | fn |  | pub | Record a position-replay request that was shed by the per-CN replay |
+| [`http_rate_limited`](src/audit.rs#L1891) | fn |  | pub | Record a message being shed by per-target rate limiting. |
+| [`tenant_throughput_exceeded`](src/audit.rs#L1918) | fn |  | pub | Record a message being dropped because the per-tenant aggregate |
+| [`tenant_queued_bytes_exceeded`](src/audit.rs#L1950) | fn |  | pub | Record a message being dropped because the per-tenant instantaneous |
+| [`http_dlq_failed`](src/audit.rs#L1973) | fn |  | pub | Record a dead-letter queue write failure. |
+| [`http_dlq_drain_started`](src/audit.rs#L1994) | fn |  | pub | Record the start of an auto-drain pass after a target's circuit |
+| [`http_dlq_drain_completed`](src/audit.rs#L2016) | fn |  | pub | Record completion of an auto-drain pass. `replayed` is the number |
+| [`mavlink_unsigned_rejected`](src/audit.rs#L2048) | fn |  | pub | Record a MAVLink v2 frame rejected because its `INCOMPAT & SIGNED` |
+| [`mavlink_v1_rejected`](src/audit.rs#L2071) | fn |  | pub | Record a MAVLink v1 frame rejected because the codec was configured |
+| [`mavlink_heartbeat_received`](src/audit.rs#L2105) | fn |  | pub | Record a MAVLink HEARTBEAT (`MSG_ID = 0`) frame received and decoded |
+| [`mqtt_will_published`](src/audit.rs#L2147) | fn |  | pub | Record an MQTT will message published on behalf of a disconnecting |
+| [`nats_poison_message_dlq`](src/audit.rs#L2199) | fn |  | pub | Record that a NATS-bridged message was dispatched to the poison-message |
+| [`archive_key_rotation_due`](src/audit.rs#L2241) | fn |  | pub | Record that an encrypted-archive `rustgate_archive::encrypted::KeyRing` was loaded |
+| [`archive_rotation_completed`](src/audit.rs#L2265) | fn |  | pub | Record a completed archive-rotation pass that purged at least one |
+| [`admin_drain_triggered`](src/audit.rs#L2295) | fn |  | pub | Record an operator-initiated graceful drain. |
+| [`mgmt_api_accessed`](src/audit.rs#L2324) | fn |  | pub | Record a successful management REST API access. |
+| [`client_force_disconnected`](src/audit.rs#L2358) | fn |  | pub | Record an operator-driven force-disconnect of an active client. |
+| [`hw_identity_loaded`](src/audit.rs#L2391) | fn |  | pub | Record a successful initialization of a hardware-rooted identity |
+| [`hw_identity_unavailable`](src/audit.rs#L2417) | fn |  | pub | Record a hardware-identity backend reporting unavailable at the |
+| [`hw_identity_sign_failed`](src/audit.rs#L2442) | fn |  | pub | Record a hardware-identity signing failure. Fires when the backend |
+| [`jwks_refresh_success`](src/audit.rs#L2471) | fn |  | pub | Record a successful JWKS refresh from a remote endpoint. |
+| [`jwks_refresh_failed`](src/audit.rs#L2494) | fn |  | pub | Record a failed JWKS refresh from a remote endpoint. |
+| [`jwks_key_added`](src/audit.rs#L2519) | fn |  | pub | Record a key being added to the active JWKS verifier registry. |
+| [`jwks_key_removed`](src/audit.rs#L2546) | fn |  | pub | Record a key being removed from the active JWKS verifier registry. |
+| [`jwt_using_retiring_kid`](src/audit.rs#L2583) | fn |  | pub | Record a JWT that successfully verified against a `kid` whose |
+| [`message_delivered`](src/audit.rs#L2632) | fn |  | pub | Record a per-recipient delivery confirmation for chain-of-custody |
+| [`message_dropped`](src/audit.rs#L2684) | fn |  | pub | Record a per-recipient delivery drop for chain-of-custody audit |
+| [`udp_multicast_joined`](src/audit.rs#L2716) | fn |  | pub | Record that the UDP-multicast input listener joined a group. |
+| [`udp_multicast_publish`](src/audit.rs#L2745) | fn |  | pub | Record that a routed CoT message was re-published to the configured |
+| [`federation_traceparent_invalid`](src/audit.rs#L2773) | fn |  | pub | Record that a federation peer sent a malformed W3C `traceparent` |
+| [`classification_denied`](src/audit.rs#L2795) | fn |  | pub | Record an egress denial caused by a recipient's clearance failing |
+| [`missing_classification_marking`](src/audit.rs#L2827) | fn |  | pub | Record an inbound rejection because the message lacked a CAPCO |
+| [`mesh_route_added`](src/audit.rs#L2846) | fn |  | pub | Record a mesh routing entry being added. |
+| [`mesh_route_removed`](src/audit.rs#L2863) | fn |  | pub | Record a mesh routing entry being removed. |
+| [`mesh_route_updated`](src/audit.rs#L2875) | fn |  | pub | Record a mesh routing entry being updated to a better next hop or metric. |
+| [`mesh_forwarded`](src/audit.rs#L2893) | fn |  | pub | Record a successful mesh forward to the next hop. |
+| [`mesh_loop_detected`](src/audit.rs#L2906) | fn |  | pub | Record a mesh loop detection event — message dropped because our peer |
+| [`mesh_ttl_expired`](src/audit.rs#L2918) | fn |  | pub | Record a mesh TTL exhaustion event — message dropped because hop |
+| [`mesh_no_route_to_destination`](src/audit.rs#L2930) | fn |  | pub | Record a mesh forwarding drop because no route exists to the destination. |
+| [`tenant_isolation_label_overflow`](src/audit.rs#L2955) | fn |  | pub | Record that the per-tenant Prometheus metric label cardinality cap |
+| [`air_gap_violation`](src/audit.rs#L2984) | fn |  | pub | Record a configuration rejection caused by air-gap mode. |
+| [`siem_connected`](src/audit.rs#L3001) | fn |  | pub | Record the SIEM forwarder connecting to its collector. |
+| [`siem_disconnected`](src/audit.rs#L3017) | fn |  | pub | Record the SIEM forwarder losing its collector connection. Audit |
+
+</details>
+
+<details>
+<summary><code>b64</code> (<code>src/b64.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`encode`](src/b64.rs#L36) | fn |  | pub | Encode `data` with standard base64 (RFC 4648 §4), producing a padded |
+| [`decode`](src/b64.rs#L43) | fn |  | pub | Decode standard base64 (RFC 4648 §4). Accepts both padded and |
+| [`encode_url_safe`](src/b64.rs#L52) | fn |  | pub | Encode `data` with URL-safe base64 without padding (RFC 4648 §5). |
+| [`decode_url_safe`](src/b64.rs#L57) | fn |  | pub | Decode URL-safe base64 without padding (RFC 4648 §5). |
+
+</details>
+
+<details>
+<summary><code>callbacks</code> (<code>src/callbacks.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>classification</code> (<code>src/classification.rs</code>): 27 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`as_banner`](src/classification.rs#L89) | method | `Classification` | private | Render the level as the CAPCO banner token (no surrounding `//`). |
+| [`parse`](src/classification.rs#L100) | method | `Classification` | private | Parse a CAPCO classification token. Strict: no case-insensitive |
+| [`parse_bare`](src/classification.rs#L126) | method | `Classification` | private | Parse a *bare* classification token — a level name (or the small |
+| [`fmt`](src/classification.rs#L138) | trait impl method | `Display for Classification` | trait |  |
+| [`as_banner`](src/classification.rs#L170) | method | `SciControl` | private |  |
+| [`parse`](src/classification.rs#L182) | method | `SciControl` | private |  |
+| [`fmt`](src/classification.rs#L197) | trait impl method | `Display for SciControl` | trait |  |
+| [`parse`](src/classification.rs#L226) | method | `DisseminationControl` | private |  |
+| [`fmt`](src/classification.rs#L260) | trait impl method | `Display for DisseminationControl` | trait |  |
+| [`as_banner`](src/classification.rs#L294) | method | `NonIntelControl` | private |  |
+| [`parse`](src/classification.rs#L302) | method | `NonIntelControl` | private |  |
+| [`fmt`](src/classification.rs#L313) | trait impl method | `Display for NonIntelControl` | trait |  |
+| [`new`](src/classification.rs#L345) | method | `ClassificationMarking` | pub | Construct a marking with no caveats — the bare classification. |
+| [`with_caveats`](src/classification.rs#L357) | method | `ClassificationMarking` | pub | Construct a fully-specified marking, normalizing each caveat |
+| [`dominates`](src/classification.rs#L396) | method | `ClassificationMarking` | pub | Returns `true` when `self` dominates `other` in the |
+| [`lub`](src/classification.rs#L421) | method | `ClassificationMarking` | pub | Compute the least upper bound of two markings — the marking |
+| [`fmt`](src/classification.rs#L452) | trait impl method | `Display for ClassificationMarking` | trait |  |
+| [`from_str`](src/classification.rs#L489) | trait impl method | `FromStr for ClassificationMarking` | trait |  |
+| [`serialize`](src/classification.rs#L597) | trait impl method | `Serialize for ClassificationMarking` | trait |  |
+| [`deserialize`](src/classification.rs#L606) | trait impl method | `Deserialize for ClassificationMarking` | trait |  |
+| [`split_caveat_tokens`](src/classification.rs#L685) | fn |  | private | Split a caveat block into its constituent tokens. |
+| [`classify_block`](src/classification.rs#L722) | fn |  | private | Categorize a block by inspecting its tokens. Each block must be |
+| [`token_kind`](src/classification.rs#L739) | fn |  | private | Best-effort kind classification for a single token. The parser |
+| [`is_superset`](src/classification.rs#L751) | fn |  | private | Set-superset test using the slice as a sorted sequence (safe because |
+| [`dominates_dissemination`](src/classification.rs#L767) | fn |  | private | Per-dimension domination check for dissemination controls. |
+| [`collect_release_countries`](src/classification.rs#L811) | fn |  | private | Collect the union of countries implied by every release-style |
+| [`merge_dissemination_lub`](src/classification.rs#L843) | fn |  | private | Compute the dissemination-control component of the lattice's |
+
+</details>
+
+<details>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`protocol_id`](src/codec.rs#L51) | trait method | `trait Codec` | pub | Human-readable protocol identifier (e.g., `"tak-xml"`, `"tak-protobuf"`). |
+| [`framing`](src/codec.rs#L57) | trait method | `trait Codec` | pub | The framing strategy this codec uses for message boundary detection. |
+| [`decode_payload`](src/codec.rs#L70) | trait method | `trait Codec` | pub | Transform raw framed bytes into canonical payload format (XML). |
+| [`encode_payload`](src/codec.rs#L81) | trait method | `trait Codec` | pub | Encode a [`RoutableMessage`]'s payload into wire-format bytes. |
+| [`detect`](src/codec.rs#L89) | trait method | `trait Codec` | pub | Confidence score (0.0..=1.0) that the given prefix bytes belong to |
+
+</details>
+
+<details>
+<summary><code>config</code> (<code>src/config/mod.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>config::validate</code> (<code>src/config/validate.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`validate_port`](src/config/validate.rs#L117) | fn |  | pub | Validate that a port value is non-zero. |
+| [`validate_duration_secs_in_range`](src/config/validate.rs#L156) | fn |  | pub | Validate that a duration (in seconds) is within the inclusive range |
+| [`validate_path_exists`](src/config/validate.rs#L202) | fn |  | pub | Validate that a path refers to an existing filesystem entry. |
+| [`validate_non_empty`](src/config/validate.rs#L244) | fn |  | pub | Validate that a string is non-empty after whitespace trimming. |
+
+</details>
+
+<details>
+<summary><code>constants</code> (<code>src/constants.rs</code>): 1 function</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`is_reserved_group_id`](src/constants.rs#L109) | fn |  | pub | Returns `true` when `name` matches the reserved-sentinel identifier |
+
+</details>
+
+<details>
+<summary><code>crypto</code> (<code>src/crypto.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`hmac_sha256_tag`](src/crypto.rs#L86) | fn |  | pub | Compute an HMAC-SHA256 tag over `data` using `key`. |
+| [`hmac_sha256_verify`](src/crypto.rs#L118) | fn |  | pub | Verify an HMAC-SHA256 tag using constant-time comparison. |
+
+</details>
+
+<details>
+<summary><code>egress</code> (<code>src/egress.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 18 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`as_str`](src/entity.rs#L185) | method | `EntityKind` | pub | Stable lowercase ASCII tag for use as a Prometheus label value. |
+| [`validate`](src/entity.rs#L336) | method | `Tasking` | pub | Validate that string fields fit within the documented byte |
+| [`as_str`](src/entity.rs#L373) | method | `TaskingState` | pub | Stable lowercase tag for Prometheus labels and `tracing` fields. |
+| [`as_str`](src/entity.rs#L403) | method | `TaskingRole` | pub | Stable lowercase tag for Prometheus labels and `tracing` fields. |
+| [`validate`](src/entity.rs#L455) | method | `FileRef` | pub | Validate that string fields fit within the documented byte |
+| [`validate`](src/entity.rs#L495) | method | `FileHash` | pub | Validate that string fields fit within the documented byte |
+| [`to_entity`](src/entity.rs#L537) | trait method | `trait EntityCodec` | pub | Decode a wire-format payload into the canonical [`Entity`]. |
+| [`from_entity`](src/entity.rs#L554) | trait method | `trait EntityCodec` | pub | Encode an [`Entity`] into the codec's native wire format. |
+| [`to_entity_dyn`](src/entity.rs#L585) | trait method | `trait DynEntityCodec` | pub | Object-safe equivalent of [`EntityCodec::to_entity`]. The |
+| [`from_entity_dyn`](src/entity.rs#L594) | trait method | `trait DynEntityCodec` | pub | Object-safe equivalent of [`EntityCodec::from_entity`]. The |
+| [`to_entity_dyn`](src/entity.rs#L602) | trait impl method | `DynEntityCodec for T` | trait |  |
+| [`from_entity_dyn`](src/entity.rs#L606) | trait impl method | `DynEntityCodec for T` | trait |  |
+| [`fmt`](src/entity.rs#L636) | trait impl method | `Debug for EntityCodecRegistry` | trait |  |
+| [`new`](src/entity.rs#L650) | method | `EntityCodecRegistry` | pub | Create an empty registry. Use [`Self::register`] to populate. |
+| [`register`](src/entity.rs#L663) | method | `EntityCodecRegistry` | pub | Register a codec under the given `source_protocol` string. |
+| [`get`](src/entity.rs#L670) | method | `EntityCodecRegistry` | pub | Look up the codec for the given `source_protocol`. Returns |
+| [`is_empty`](src/entity.rs#L677) | method | `EntityCodecRegistry` | pub | Return `true` when the registry has no codecs registered. The |
+| [`len`](src/entity.rs#L683) | method | `EntityCodecRegistry` | pub | Number of codecs currently registered. Surfaced for diagnostics |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>identity</code> (<code>src/identity.rs</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/identity.rs#L122) | method | `Identity` | pub | Create a validated identity for a TLS-authenticated session. |
+| [`plaintext`](src/identity.rs#L148) | method | `Identity` | pub | Create a validated identity for a plaintext (non-TLS) session. |
+| [`is_member_of`](src/identity.rs#L162) | method | `Identity` | pub | Return whether this identity is a member of the given group. |
+| [`with_attributes`](src/identity.rs#L172) | method | `Identity` | pub | Builder: attach an attribute bag to this identity. |
+| [`with_tenant`](src/identity.rs#L182) | method | `Identity` | pub | Builder: attach a tenant identifier to this identity. |
+| [`with_spiffe_id`](src/identity.rs#L192) | method | `Identity` | pub | Builder: attach a SPIFFE ID to this identity. |
+| [`validate_cn`](src/identity.rs#L199) | fn |  | private | Validate a Common Name string. |
+| [`arbitrary`](src/identity.rs#L217) | trait impl method | `Arbitrary for Identity` | trait | (`cfg(feature = "fuzz")`) |
+| [`fmt`](src/identity.rs#L258) | trait impl method | `Display for Identity` | trait |  |
+
+</details>
+
+<details>
+<summary><code>masking</code> (<code>src/masking.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`mask_cert_serial`](src/masking.rs#L24) | fn |  | pub | Mask a certificate serial number, showing only the first 4 and last 4 characters. |
+| [`mask_ip`](src/masking.rs#L54) | fn |  | pub | Mask the last octet (or group) of an IP address. |
+| [`hash_cn`](src/masking.rs#L120) | fn |  | pub | Hash a client CN to a stable opaque token for PII-safe logging. |
+| [`mask_credential`](src/masking.rs#L145) | fn |  | pub | Mask a credential string, showing only the first 2 characters. |
+
+</details>
+
+<details>
+<summary><code>message</code> (<code>src/message.rs</code>): 15 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`with_entity`](src/message.rs#L101) | method | `RoutableMessage` | pub | Builder-style setter for [`RoutableMessage::entity`]. Returns |
+| [`new`](src/message.rs#L183) | method | `Metadata` | pub | Construct a [`Metadata`] with the three always-required fields. |
+| [`with_ttl`](src/message.rs#L201) | method | `Metadata` | pub | Builder-style setter for [`Metadata::ttl`]. Returns `self` for chaining. |
+| [`with_trace_context`](src/message.rs#L209) | method | `Metadata` | pub | Builder-style setter for [`Metadata::trace_context`]. Returns `self` |
+| [`with_classification`](src/message.rs#L217) | method | `Metadata` | pub | Builder-style setter for [`Metadata::classification`]. Returns |
+| [`with_tenant_id`](src/message.rs#L234) | method | `Metadata` | pub | Builder-style setter for [`Metadata::tenant_id`]. Returns `self` |
+| [`tenant_id`](src/message.rs#L247) | method | `Metadata` | pub | Borrow the tenant identifier on this metadata, if any. |
+| [`is_expired`](src/message.rs#L256) | method | `Metadata` | pub | Returns `true` when this message has a TTL and `received_at + ttl` |
+| [`kind_str`](src/message.rs#L299) | method | `Destination` | pub | Short ASCII tag naming the destination variant. |
+| [`arbitrary`](src/message.rs#L340) | trait impl method | `Arbitrary for MessageType` | trait | (`cfg(feature = "fuzz")`) |
+| [`arbitrary`](src/message.rs#L361) | trait impl method | `Arbitrary for Destination` | trait | (`cfg(feature = "fuzz")`) |
+| [`arbitrary`](src/message.rs#L391) | trait impl method | `Arbitrary for Metadata` | trait | (`cfg(feature = "fuzz")`) |
+| [`arbitrary`](src/message.rs#L421) | trait impl method | `Arbitrary for RoutableMessage` | trait | (`cfg(feature = "fuzz")`) |
+| [`fmt`](src/message.rs#L442) | trait impl method | `Display for MessageType` | trait |  |
+| [`fmt`](src/message.rs#L456) | trait impl method | `Display for Destination` | trait |  |
+
+</details>
+
+<details>
+<summary><code>net</code> (<code>src/net.rs</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`configure_tcp_keepalive`](src/net.rs#L19) | fn |  | pub | Configure TCP keepalive on a socket to detect dead connections. |
+| [`configure_tcp_nodelay`](src/net.rs#L43) | fn |  | pub | Disable Nagle's algorithm on a socket (`TCP_NODELAY = 1`). |
+| [`configure_tactical_socket`](src/net.rs#L57) | fn |  | pub | Apply the rustgate tactical-socket defaults: keepalive + `TCP_NODELAY`. |
+
+</details>
+
+<details>
+<summary><code>peer_id</code> (<code>src/peer_id.rs</code>): 20 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/peer_id.rs#L22) | method | `PeerId` | pub | Create a new `PeerId` from a string. |
+| [`as_str`](src/peer_id.rs#L27) | method | `PeerId` | pub | Get the inner string reference. |
+| [`into_inner`](src/peer_id.rs#L32) | method | `PeerId` | pub | Consume and return the inner string. |
+| [`fmt`](src/peer_id.rs#L38) | trait impl method | `Display for PeerId` | trait |  |
+| [`from`](src/peer_id.rs#L44) | trait impl method | `From<String> for PeerId` | trait |  |
+| [`from`](src/peer_id.rs#L50) | trait impl method | `From<&str> for PeerId` | trait |  |
+| [`as_ref`](src/peer_id.rs#L56) | trait impl method | `AsRef<str> for PeerId` | trait |  |
+| [`borrow`](src/peer_id.rs#L62) | trait impl method | `Borrow<str> for PeerId` | trait |  |
+| [`eq`](src/peer_id.rs#L68) | trait impl method | `PartialEq<str> for PeerId` | trait |  |
+| [`eq`](src/peer_id.rs#L74) | trait impl method | `PartialEq<&str> for PeerId` | trait |  |
+| [`new`](src/peer_id.rs#L89) | method | `ServerName` | pub | Create a new `ServerName` from a string. |
+| [`as_str`](src/peer_id.rs#L94) | method | `ServerName` | pub | Get the inner string reference. |
+| [`into_inner`](src/peer_id.rs#L99) | method | `ServerName` | pub | Consume and return the inner string. |
+| [`fmt`](src/peer_id.rs#L105) | trait impl method | `Display for ServerName` | trait |  |
+| [`from`](src/peer_id.rs#L111) | trait impl method | `From<String> for ServerName` | trait |  |
+| [`from`](src/peer_id.rs#L117) | trait impl method | `From<&str> for ServerName` | trait |  |
+| [`as_ref`](src/peer_id.rs#L123) | trait impl method | `AsRef<str> for ServerName` | trait |  |
+| [`borrow`](src/peer_id.rs#L129) | trait impl method | `Borrow<str> for ServerName` | trait |  |
+| [`eq`](src/peer_id.rs#L135) | trait impl method | `PartialEq<str> for ServerName` | trait |  |
+| [`eq`](src/peer_id.rs#L141) | trait impl method | `PartialEq<&str> for ServerName` | trait |  |
+
+</details>
+
+<details>
+<summary><code>pem</code> (<code>src/pem.rs</code>, <code>cfg(feature = "pem")</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`parse_certs`](src/pem.rs#L36) | fn |  | pub | Parse PEM-encoded certificates into DER form. |
+| [`parse_key`](src/pem.rs#L63) | fn |  | pub | Parse a PEM-encoded private key into DER form. |
+| [`parse_ca_store`](src/pem.rs#L83) | fn |  | pub | Parse PEM-encoded CA certificates and build a [`RootCertStore`]. |
+
+</details>
+
+<details>
+<summary><code>protocol</code> (<code>src/protocol.rs</code>): 1 function</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`byte_count`](src/protocol.rs#L40) | method | `HeaderSize` | pub |  |
+
+</details>
+
+<details>
+<summary><code>revocation</code> (<code>src/revocation.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`chain_key`](src/revocation.rs#L39) | fn |  | pub | Encode one `(issuer, serial)` pair for [`ATTR_CHAIN_REVOCATION_KEYS`]. |
+| [`serial_hex`](src/revocation.rs#L51) | fn |  | pub | Encode a certificate serial as lowercase hex, two characters per byte of |
+| [`canonical_issuer`](src/revocation.rs#L65) | fn |  | pub | Canonical form of an issuer CN for revocation matching. |
+| [`new`](src/revocation.rs#L81) | method | `RevokedSet` | pub | An empty set (nothing revoked). |
+| [`insert`](src/revocation.rs#L87) | method | `RevokedSet` | pub | Record a revoked certificate. `issuer_cn` and `serial_be` are encoded |
+| [`contains_canonical`](src/revocation.rs#L96) | method | `RevokedSet` | pub | Whether `(issuer CN, serial hex)` is revoked. Both arguments must |
+| [`is_revoked`](src/revocation.rs#L106) | method | `RevokedSet` | pub | Whether the certificate behind `identity`, or any intermediate CA |
+| [`len`](src/revocation.rs#L125) | method | `RevokedSet` | pub | Number of revoked entries. |
+| [`is_empty`](src/revocation.rs#L131) | method | `RevokedSet` | pub | Whether the set is empty. |
+| [`cert_not_after`](src/revocation.rs#L138) | fn |  | pub | The certificate `notAfter` recorded on `identity`, as Unix seconds. |
+| [`str_attr`](src/revocation.rs#L145) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>sanitize</code> (<code>src/sanitize.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`sanitize_for_log`](src/sanitize.rs#L89) | fn |  | pub | Sanitize a string for safe inclusion in structured log fields. |
+| [`consume_csi_body`](src/sanitize.rs#L120) | fn |  | private | Consume a CSI sequence body per ECMA-48 §5.4: zero or more parameter |
+
+</details>
+
+<details>
+<summary><code>secrets</code> (<code>src/secrets.rs</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`default`](src/secrets.rs#L134) | trait impl method | `Default for SecretFileOpts` | trait |  |
+| [`with_max_bytes`](src/secrets.rs#L149) | method | `SecretFileOpts` | pub | Convenience constructor for callers that want the strict defaults |
+| [`read_secret_file`](src/secrets.rs#L178) | fn |  | pub | Read a secret file, validate it against `opts`, and return the |
+
+</details>
+
+<details>
+<summary><code>tasks</code> (<code>src/tasks.rs</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`spawn_background`](src/tasks.rs#L26) | fn |  | pub | Spawn a tokio task whose `JoinHandle` is intentionally not tracked. |
+| [`new`](src/tasks.rs#L61) | method | `SubsystemHandle` | pub | Build a subsystem handle from a shared shutdown notifier and the |
+| [`stop_subsystem`](src/tasks.rs#L71) | async fn |  | pub | Signal a subsystem to stop and await its completion with a 5s timeout. |
+
+</details>
+
+<details>
+<summary><code>tls_provider</code> (<code>src/tls_provider.rs</code>, <code>cfg(feature = "tls-provider")</code>): 1 function</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`ensure_default`](src/tls_provider.rs#L18) | fn |  | pub | Install the aws-lc-rs provider as the process default if none is |
+
+</details>
+
+<details>
+<summary><code>traceparent</code> (<code>src/traceparent.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/traceparent.rs#L68) | method | `TraceContext` | pub | Construct a new [`TraceContext`] without a `tracestate` companion. |
+| [`with_tracestate`](src/traceparent.rs#L90) | method | `TraceContext` | pub | Attach a `tracestate` companion. Returns |
+| [`is_sampled`](src/traceparent.rs#L104) | method | `TraceContext` | pub | Returns `true` when the W3C `sampled` flag (bit 0 of |
+| [`trace_id_hex`](src/traceparent.rs#L115) | method | `TraceContext` | pub | Render the 16-byte `trace_id` as a 32-character lowercase hex |
+| [`fmt`](src/traceparent.rs#L183) | trait impl method | `Display for TraceContext` | trait |  |
+| [`decode_hex_byte`](src/traceparent.rs#L203) | fn |  | private | Decode a single hex byte from two ASCII hex characters. Returns |
+| [`hex_nibble`](src/traceparent.rs#L209) | fn |  | private |  |
+| [`decode_hex_field`](src/traceparent.rs#L218) | fn |  | private |  |
+| [`from_str`](src/traceparent.rs#L243) | trait impl method | `FromStr for TraceContext` | trait |  |
+| [`from`](src/traceparent.rs#L275) | trait impl method | `From<TraceContext> for String` | trait |  |
+| [`try_from`](src/traceparent.rs#L283) | trait impl method | `TryFrom<String> for TraceContext` | trait |  |
+
+</details>
 <!-- END GENERATED -->

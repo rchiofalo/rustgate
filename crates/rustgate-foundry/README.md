@@ -120,4 +120,166 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-router`](../rustgate-router/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-foundry"]
+  c_m_20_lib_20_bridge["bridge"]
+  c_m_20_lib_20_config["config"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_mapper["mapper"]
+  c_m_20_lib_20_wiring["wiring"]
+  c_m_20_lib_20_wiring_3a__3a_testing["testing"]
+  c_m_20_lib_20_mock["mock<br/>cfg(feature = #quot;foundry-mock#quot;)"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_bridge
+  c_m_20_lib_20_ --> c_m_20_lib_20_config
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_mapper
+  c_m_20_lib_20_ --> c_m_20_lib_20_wiring
+  c_m_20_lib_20_wiring --> c_m_20_lib_20_wiring_3a__3a_testing
+  c_m_20_lib_20_ --> c_m_20_lib_20_mock
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_bridge
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_mapper
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_mock
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_wiring
+  c_m_20_lib_20_bridge -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_mapper -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_mapper -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_wiring -.-> c_m_20_lib_20_bridge
+  c_m_20_lib_20_wiring -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_wiring -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_wiring -.-> c_m_20_lib_20_mapper
+  c_m_20_lib_20_mock -.-> c_m_20_lib_20_bridge
+  c_m_20_lib_20_mock -.-> c_m_20_lib_20_error
+  class c_m_20_lib_20_,c_m_20_lib_20_bridge,c_m_20_lib_20_config,c_m_20_lib_20_error,c_m_20_lib_20_mapper,c_m_20_lib_20_wiring,c_m_20_lib_20_wiring_3a__3a_testing,c_m_20_lib_20_mock partners
+  class c_m_20_lib_20_mock gated
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+48 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>bridge</code> (<code>src/bridge.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/bridge.rs#L41) | trait impl method | `Display for ObjectId` | trait |  |
+| [`from`](src/bridge.rs#L47) | trait impl method | `From<String> for ObjectId` | trait |  |
+| [`from`](src/bridge.rs#L53) | trait impl method | `From<&str> for ObjectId` | trait |  |
+| [`upsert_object`](src/bridge.rs#L160) | async trait method | `trait FoundryBridge` | pub | Upsert a single ontology object. |
+| [`subscribe_changes`](src/bridge.rs#L177) | async trait method | `trait FoundryBridge` | pub | Subscribe to the change stream for a single object type. |
+| [`invoke_action`](src/bridge.rs#L188) | async trait method | `trait FoundryBridge` | pub | Invoke a Foundry Action. |
+
+</details>
+
+<details>
+<summary><code>config</code> (<code>src/config.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 1 function</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`is_offline`](src/error.rs#L89) | method | `FoundryError` | pub | Returns `true` when the variant indicates that a retry on |
+
+</details>
+
+<details>
+<summary><code>mapper</code> (<code>src/mapper.rs</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/mapper.rs#L92) | method | `PropertyMapper` | pub | Construct a mapper from the configured rule list. |
+| [`len`](src/mapper.rs#L97) | method | `PropertyMapper` | pub | Number of configured rules. Surfaced for diagnostics. |
+| [`is_empty`](src/mapper.rs#L102) | method | `PropertyMapper` | pub | Returns `true` when the rule list is empty. |
+| [`entity_to_foundry`](src/mapper.rs#L116) | method | `PropertyMapper` | pub | Project an entity onto a Foundry property bag. |
+| [`foundry_to_entity_overlay`](src/mapper.rs#L134) | method | `PropertyMapper` | pub | Reverse projection: inbound Foundry → partial entity overlay. |
+| [`resolve_entity_path`](src/mapper.rs#L178) | fn |  | private | Resolve a dotted path against an entity into a JSON value. |
+| [`apply_overlay`](src/mapper.rs#L210) | fn |  | private | Apply a single inbound rule by writing the value into the |
+| [`json_number`](src/mapper.rs#L281) | fn |  | private |  |
+| [`attribute_to_json`](src/mapper.rs#L287) | fn |  | private |  |
+| [`json_to_attribute`](src/mapper.rs#L296) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>wiring</code> (<code>src/wiring.rs</code>): 12 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`spawn_outbound`](src/wiring.rs#L116) | fn |  | pub | Spawn the outbound wiring task. |
+| [`spawn_inbound`](src/wiring.rs#L138) | fn |  | pub | Spawn the inbound wiring task. |
+| [`run_outbound`](src/wiring.rs#L154) | async fn |  | private | Internal: outbound loop. Drains the receiver until shutdown, |
+| [`build_mapper_table`](src/wiring.rs#L185) | fn |  | private | Build the per-`entity-type` mapper table from the config. |
+| [`handle_outbound`](src/wiring.rs#L239) | async fn |  | private | Project a single message through the mapper table and either |
+| [`dispatch_entity`](src/wiring.rs#L273) | async fn |  | pub | Project an `Entity` and dispatch it through the bridge. This is |
+| [`enqueue_with_lww`](src/wiring.rs#L326) | fn |  | private | Push a pending upsert onto the queue, applying last-writer-wins |
+| [`drain_offline_queue`](src/wiring.rs#L337) | async fn |  | private | Drain queued upserts until the queue is empty or the bridge |
+| [`run_inbound`](src/wiring.rs#L375) | async fn |  | private | Internal: inbound loop. Opens one subscription per configured |
+| [`run_inbound_subscription`](src/wiring.rs#L405) | async fn |  | private |  |
+| [`change_to_message`](src/wiring.rs#L444) | fn |  | private | Project a single Foundry change into a `RoutableMessage` the |
+| [`build_entity_from_overlay`](src/wiring.rs#L509) | fn |  | private | Compose an `Entity` from the overlay produced by the property |
+
+</details>
+
+<details>
+<summary><code>wiring::testing</code> (<code>src/wiring.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`build_mapper_table_for_test`](src/wiring.rs#L547) | fn |  | pub | Construct a wiring-internal mapper table directly from the |
+| [`fresh_queue`](src/wiring.rs#L554) | fn |  | pub | Fresh empty offline queue for tests. |
+| [`dispatch_for_test`](src/wiring.rs#L559) | async fn |  | pub | Re-export of the dispatch helper. |
+| [`handle_outbound_for_test`](src/wiring.rs#L572) | async fn |  | pub | Re-export of the per-message outbound handler so integration |
+| [`queue_depth`](src/wiring.rs#L582) | fn |  | pub | Inspect the current queue depth. |
+| [`queue_keys`](src/wiring.rs#L587) | fn |  | pub | Inspect the queue contents (type_id, uid) pairs in order. |
+
+</details>
+
+<details>
+<summary><code>mock</code> (<code>src/mock.rs</code>, <code>cfg(feature = "foundry-mock")</code>): 13 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/mock.rs#L74) | trait impl method | `Debug for MockFoundryBridge` | trait |  |
+| [`default`](src/mock.rs#L84) | trait impl method | `Default for MockFoundryBridge` | trait |  |
+| [`new`](src/mock.rs#L91) | method | `MockFoundryBridge` | pub | Construct a fresh bridge in the online state. |
+| [`set_offline`](src/mock.rs#L105) | method | `MockFoundryBridge` | pub | Toggle the offline kill-switch. When `true`, every trait |
+| [`is_offline`](src/mock.rs#L111) | method | `MockFoundryBridge` | pub | Returns `true` when the bridge is currently in the offline |
+| [`stored_objects`](src/mock.rs#L117) | method | `MockFoundryBridge` | pub | Inspect the in-memory store snapshot. Used by tests to |
+| [`stored_count`](src/mock.rs#L127) | method | `MockFoundryBridge` | pub | Number of objects currently in the in-memory store. |
+| [`inject_change`](src/mock.rs#L136) | method | `MockFoundryBridge` | pub | Inject a synthetic change-stream event. Used by tests to |
+| [`synthesize_id`](src/mock.rs#L162) | method | `MockFoundryBridge` | private |  |
+| [`channel_for`](src/mock.rs#L175) | method | `MockFoundryBridge` | private |  |
+| [`upsert_object`](src/mock.rs#L187) | async trait impl method | `FoundryBridge for MockFoundryBridge` | trait |  |
+| [`subscribe_changes`](src/mock.rs#L221) | async trait impl method | `FoundryBridge for MockFoundryBridge` | trait |  |
+| [`invoke_action`](src/mock.rs#L236) | async trait impl method | `FoundryBridge for MockFoundryBridge` | trait |  |
+
+</details>
 <!-- END GENERATED -->

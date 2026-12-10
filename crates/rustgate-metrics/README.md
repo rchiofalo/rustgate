@@ -123,4 +123,58 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** none
 
 **Used by:** [`rustgate-authz`](../rustgate-authz/README.md), [`rustgate-cot`](../rustgate-cot/README.md), [`rustgate-federation`](../rustgate-federation/README.md), [`rustgate-guard`](../rustgate-guard/README.md), [`rustgate-http`](../rustgate-http/README.md), [`rustgate-mqtt`](../rustgate-mqtt/README.md), [`rustgate-proto`](../rustgate-proto/README.md), [`rustgate-server`](../rustgate-server/README.md), [`rustgate-websocket`](../rustgate-websocket/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-metrics"]
+  c_m_20_lib_20_registry["registry"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_registry
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_registry
+  class c_m_20_lib_20_,c_m_20_lib_20_registry foundation
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+13 functions in 2 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fallback_counter`](src/lib.rs#L63) | fn |  | pub | Build an unregistered [`IntCounter`] for use as an `OnceLock` |
+| [`fallback_gauge`](src/lib.rs#L70) | fn |  | pub | Build an unregistered [`IntGauge`] for use as an `OnceLock` |
+| [`fallback_counter_vec`](src/lib.rs#L77) | fn |  | pub | Build an unregistered [`IntCounterVec`] for use as an `OnceLock` |
+| [`fallback_gauge_vec`](src/lib.rs#L85) | fn |  | pub | Build an unregistered [`IntGaugeVec`] for use as an `OnceLock` |
+| [`fallback_histogram`](src/lib.rs#L92) | fn |  | pub | Build an unregistered [`Histogram`] (default buckets) for use as an |
+| [`fallback_histogram_vec`](src/lib.rs#L99) | fn |  | pub | Build an unregistered [`HistogramVec`] (default buckets) for use as |
+| [`standard_duration_buckets`](src/lib.rs#L112) | fn |  | pub | Standard duration buckets for HTTP-shaped latency: 1ms, 5ms, 10ms, |
+| [`standard_byte_size_buckets`](src/lib.rs#L125) | fn |  | pub | Standard byte-size buckets: 64B, 256B, 1KiB, 4KiB, 16KiB, 64KiB, |
+
+</details>
+
+<details>
+<summary><code>registry</code> (<code>src/registry.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`register`](src/registry.rs#L58) | method | `MetricsRegistry` | pub | Append a domain crate's `init()` to the registration sequence. |
+| [`init_all`](src/registry.rs#L73) | method | `MetricsRegistry` | pub | Run every registered initialiser in insertion order, stopping |
+| [`len`](src/registry.rs#L83) | method | `MetricsRegistry` | pub | Number of initialisers currently registered. Used by tests to |
+| [`is_empty`](src/registry.rs#L89) | method | `MetricsRegistry` | pub | Returns `true` when no initialisers have been registered. |
+| [`fmt`](src/registry.rs#L95) | trait impl method | `Debug for MetricsRegistry` | trait |  |
+
+</details>
 <!-- END GENERATED -->

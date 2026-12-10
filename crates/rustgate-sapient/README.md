@@ -153,4 +153,117 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-sapient"]
+  c_m_20_lib_20_codec["codec"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_proto["proto"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_proto
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_proto
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_proto
+  c_m_20_lib_20_proto -.-> c_m_20_lib_20_error
+  class c_m_20_lib_20_,c_m_20_lib_20_codec,c_m_20_lib_20_error,c_m_20_lib_20_proto codecs
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+49 functions in 4 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 18 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/codec.rs#L93) | const method | `SapientCodec` | pub | Construct a fresh codec instance. Equivalent to |
+| [`to_entity`](src/codec.rs#L101) | trait impl method | `EntityCodec for SapientCodec` | trait |  |
+| [`from_entity`](src/codec.rs#L106) | trait impl method | `EntityCodec for SapientCodec` | trait |  |
+| [`message_to_entity`](src/codec.rs#L124) | fn |  | private | Map a decoded [`SapientMessage`] into the canonical [`Entity`] |
+| [`detection_report_to_entity`](src/codec.rs#L209) | fn |  | private |  |
+| [`populate_classification_attributes`](src/codec.rs#L299) | fn |  | private |  |
+| [`populate_location_attributes`](src/codec.rs#L341) | fn |  | private |  |
+| [`populate_velocity_attributes`](src/codec.rs#L392) | fn |  | private |  |
+| [`detection_location_to_position`](src/codec.rs#L412) | fn |  | private |  |
+| [`classify_entity_kind`](src/codec.rs#L435) | fn |  | private |  |
+| [`derive_uid`](src/codec.rs#L457) | fn |  | private |  |
+| [`timestamp_to_system_time`](src/codec.rs#L470) | fn |  | private |  |
+| [`system_time_to_timestamp`](src/codec.rs#L486) | fn |  | private |  |
+| [`entity_to_message`](src/codec.rs#L504) | fn |  | private | Encode an [`Entity`] into a [`SapientMessage`] with a |
+| [`build_classification_list`](src/codec.rs#L591) | fn |  | private |  |
+| [`attr_str`](src/codec.rs#L658) | fn |  | private |  |
+| [`attr_int`](src/codec.rs#L665) | fn |  | private |  |
+| [`attr_float`](src/codec.rs#L672) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>proto</code> (<code>src/proto.rs</code>): 31 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`lat`](src/proto.rs#L360) | method | `Location` | pub | Decimal-degree latitude, when [`Location::coordinate_system`] |
+| [`lon`](src/proto.rs#L372) | method | `Location` | pub | Decimal-degree longitude, when [`Location::coordinate_system`] |
+| [`from_wire`](src/proto.rs#L406) | method | `LocationCoordinateSystem` | pub | Convert from the wire-format integer value. |
+| [`to_wire`](src/proto.rs#L418) | method | `LocationCoordinateSystem` | pub | Convert to the wire-format integer value. |
+| [`from_wire`](src/proto.rs#L448) | method | `LocationDatum` | pub | Convert from the wire-format integer value. |
+| [`to_wire`](src/proto.rs#L459) | method | `LocationDatum` | pub | Convert to the wire-format integer value. |
+| [`to_speed_course`](src/proto.rs#L490) | method | `EnuVelocity` | pub | Convert the ENU vector to a tactical |
+| [`from_speed_course`](src/proto.rs#L506) | method | `EnuVelocity` | pub | Reverse of [`Self::to_speed_course`]: build an ENU vector |
+| [`decode_sapient_message`](src/proto.rs#L544) | fn |  | pub | Decode a SAPIENT message from a transport-stripped byte slice. |
+| [`encode_sapient_message`](src/proto.rs#L606) | fn |  | pub | Encode a SAPIENT message into a fresh [`Vec<u8>`]. |
+| [`decode_timestamp`](src/proto.rs#L656) | fn |  | private |  |
+| [`encode_timestamp`](src/proto.rs#L676) | fn |  | private |  |
+| [`decode_detection_report`](src/proto.rs#L689) | fn |  | private |  |
+| [`encode_detection_report`](src/proto.rs#L765) | fn |  | private |  |
+| [`decode_location`](src/proto.rs#L820) | fn |  | private |  |
+| [`encode_location`](src/proto.rs#L850) | fn |  | private |  |
+| [`decode_enu_velocity`](src/proto.rs#L889) | fn |  | private |  |
+| [`encode_enu_velocity`](src/proto.rs#L904) | fn |  | private |  |
+| [`decode_classification`](src/proto.rs#L917) | fn |  | private |  |
+| [`encode_classification`](src/proto.rs#L936) | fn |  | private |  |
+| [`read_varint`](src/proto.rs#L954) | fn |  | private | Read a base-128 varint from `cursor`, advancing it. Caps at 10 |
+| [`write_varint`](src/proto.rs#L970) | fn |  | private | Write a varint to `out`, using as many 7-bit groups as needed. |
+| [`read_length_delimited`](src/proto.rs#L982) | fn |  | private | Read a length-delimited segment (varint length followed by bytes) |
+| [`write_length_delimited`](src/proto.rs#L1003) | fn |  | private | Write a length-delimited segment (varint length, then payload). |
+| [`read_double`](src/proto.rs#L1009) | fn |  | private | Read an IEEE-754 little-endian `double` (wire type 1, fixed64). |
+| [`write_double`](src/proto.rs#L1018) | fn |  | private | Write an IEEE-754 little-endian `double` (wire type 1, fixed64). |
+| [`read_float`](src/proto.rs#L1023) | fn |  | private | Read an IEEE-754 little-endian `float` (wire type 5, fixed32). |
+| [`write_float`](src/proto.rs#L1032) | fn |  | private | Write an IEEE-754 little-endian `float` (wire type 5, fixed32). |
+| [`skip_unknown_field`](src/proto.rs#L1040) | fn |  | private | Skip an unknown field, dispatching on the wire type encoded in |
+| [`bytes_to_utf8`](src/proto.rs#L1075) | fn |  | private | Validate a length-delimited byte slice as UTF-8. |
+| [`fmt`](src/proto.rs#L1084) | trait impl method | `Display for SapientPayload` | trait |  |
+
+</details>
 <!-- END GENERATED -->

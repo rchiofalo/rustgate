@@ -224,12 +224,17 @@ flowchart LR
 Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. An arrow a longer path already implies is left out. Each crate's own README draws its direct dependencies and dependents.
 <!-- END GENERATED -->
 
-The graph above, and the "Place in the workspace" graph at the end of each
-crate's README, are generated from `Cargo.toml`: dependencies from each
-crate's manifest, a crate's group from its `[package.metadata.rustgate]`, and
-the group titles from the root `[workspace.metadata.rustgate]`. Nobody edits
-them by hand: change a manifest, run `cargo xtask sync`, and commit. CI runs
-`cargo xtask check` and fails when a graph is out of date.
+Each crate's README ends with two generated sections. "Place in the
+workspace" graphs the crates it depends on and that depend on it. "Inside
+the crate" graphs its modules and lists every function it defines outside
+test code, one table per module, each linked to its source line.
+
+All of it is generated: the dependency graphs from `Cargo.toml` (each
+crate's manifest, its group from `[package.metadata.rustgate]`, the group
+titles from the root `[workspace.metadata.rustgate]`), and the module graphs
+and function tables from the source. Nobody edits them by hand: change the
+code or a manifest, run `cargo xtask sync`, and commit. CI runs
+`cargo xtask check` and fails when any of it is out of date.
 
 | Crate | Purpose |
 |-------|---------|

@@ -93,4 +93,314 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-archive`](../rustgate-archive/README.md), [`rustgate-core`](../rustgate-core/README.md), [`rustgate-cot`](../rustgate-cot/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md), [`rustgate-proto`](../rustgate-proto/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md)
 
 **Used by:** [`rustgate-admin`](../rustgate-admin/README.md), [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-http"]
+  c_m_20_lib_20_auth["auth"]
+  c_m_20_lib_20_batch["batch"]
+  c_m_20_lib_20_config["config"]
+  c_m_20_lib_20_dlq["dlq"]
+  c_m_20_lib_20_dlq__reader["dlq_reader"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_filter["filter"]
+  c_m_20_lib_20_geojson["geojson"]
+  c_m_20_lib_20_metrics["metrics<br/>cfg(feature = #quot;metrics#quot;)"]
+  c_m_20_lib_20_payload["payload"]
+  c_m_20_lib_20_pinning["pinning"]
+  c_m_20_lib_20_publisher["publisher"]
+  c_m_20_lib_20_resolver["resolver"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_auth
+  c_m_20_lib_20_ --> c_m_20_lib_20_batch
+  c_m_20_lib_20_ --> c_m_20_lib_20_config
+  c_m_20_lib_20_ --> c_m_20_lib_20_dlq
+  c_m_20_lib_20_ --> c_m_20_lib_20_dlq__reader
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_filter
+  c_m_20_lib_20_ --> c_m_20_lib_20_geojson
+  c_m_20_lib_20_ --> c_m_20_lib_20_metrics
+  c_m_20_lib_20_ --> c_m_20_lib_20_payload
+  c_m_20_lib_20_ --> c_m_20_lib_20_pinning
+  c_m_20_lib_20_ --> c_m_20_lib_20_publisher
+  c_m_20_lib_20_ --> c_m_20_lib_20_resolver
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_publisher
+  c_m_20_lib_20_auth -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_auth -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_config -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_dlq -.-> c_m_20_lib_20_dlq__reader
+  c_m_20_lib_20_dlq -.-> c_m_20_lib_20_metrics
+  c_m_20_lib_20_dlq -.-> c_m_20_lib_20_payload
+  c_m_20_lib_20_filter -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_geojson -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_geojson -.-> c_m_20_lib_20_payload
+  c_m_20_lib_20_payload -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_payload -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_payload -.-> c_m_20_lib_20_geojson
+  c_m_20_lib_20_pinning -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_auth
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_batch
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_dlq
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_dlq__reader
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_filter
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_metrics
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_payload
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_pinning
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_resolver
+  c_m_20_lib_20_resolver -.-> c_m_20_lib_20_config
+  class c_m_20_lib_20_,c_m_20_lib_20_auth,c_m_20_lib_20_batch,c_m_20_lib_20_config,c_m_20_lib_20_dlq,c_m_20_lib_20_dlq__reader,c_m_20_lib_20_error,c_m_20_lib_20_filter,c_m_20_lib_20_geojson,c_m_20_lib_20_payload,c_m_20_lib_20_pinning,c_m_20_lib_20_publisher,c_m_20_lib_20_resolver,c_m_20_lib_20_metrics transports
+  class c_m_20_lib_20_metrics gated
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+123 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>auth</code> (<code>src/auth.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/auth.rs#L42) | trait impl method | `Debug for AuthState` | trait |  |
+| [`from_config`](src/auth.rs#L64) | method | `AuthState` | pub(crate) | Load authentication state from config by reading secret files. |
+| [`apply`](src/auth.rs#L108) | method | `AuthState` | pub(crate) | Apply authentication to a request builder. |
+| [`read_secret_file`](src/auth.rs#L156) | fn |  | private | Read a secret file via the shared |
+| [`compute_hmac_signature`](src/auth.rs#L188) | fn |  | private | Compute HMAC-SHA256 over the canonical signed payload |
+| [`verify_hmac_signature`](src/auth.rs#L252) | fn |  | private | Verify an HMAC-SHA256 signature against the canonical signed payload |
+
+</details>
+
+<details>
+<summary><code>batch</code> (<code>src/batch.rs</code>): 7 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`as_str`](src/batch.rs#L81) | method | `FlushReason` | pub(crate) | Stable string label for metrics. Operators dashboard against |
+| [`bodies`](src/batch.rs#L105) | method | `FlushPayload` | pub(crate) | Serialized single-message bodies, in insertion order. Feed |
+| [`len`](src/batch.rs#L109) | method | `FlushPayload` | pub(crate) |  |
+| [`new`](src/batch.rs#L131) | method | `Batcher` | pub(crate) | Construct a batcher with the two flush thresholds. The caller |
+| [`push`](src/batch.rs#L168) | method | `Batcher` | pub(crate) | Buffer one serialized message and, if a threshold is now met, |
+| [`drain`](src/batch.rs#L191) | method | `Batcher` | pub(crate) | Flush every buffered entry regardless of thresholds. Used for |
+| [`take`](src/batch.rs#L198) | method | `Batcher` | private |  |
+
+</details>
+
+<details>
+<summary><code>config</code> (<code>src/config.rs</code>): 19 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`effective_method`](src/config.rs#L408) | method | `TargetConfig` | pub | Effective HTTP method (default: POST). |
+| [`effective_timeout_secs`](src/config.rs#L413) | method | `TargetConfig` | pub | Effective request timeout (default: 10 seconds). |
+| [`effective_max_payload_bytes`](src/config.rs#L418) | method | `TargetConfig` | pub | Effective max payload size in bytes (default: 1 MiB). |
+| [`effective_format`](src/config.rs#L423) | method | `TargetConfig` | pub | Effective payload format (default: JSON). |
+| [`is_enabled`](src/config.rs#L428) | method | `TargetConfig` | pub | Whether this target is enabled (default: true). |
+| [`effective_capture_response_body`](src/config.rs#L438) | method | `TargetConfig` | pub | Effective response-body capture flag (default: false). |
+| [`effective_max_response_body_bytes`](src/config.rs#L448) | method | `TargetConfig` | pub | Effective maximum captured response-body size (default: 4 KiB, |
+| [`effective_batch_enabled`](src/config.rs#L454) | method | `TargetConfig` | pub | Whether this target batches messages into combined HTTP requests |
+| [`effective_batch_max_messages`](src/config.rs#L460) | method | `TargetConfig` | pub | Effective batch flush threshold in messages (default: |
+| [`effective_batch_max_bytes`](src/config.rs#L467) | method | `TargetConfig` | pub | Effective batch flush threshold in serialized bytes (default: |
+| [`effective_batch_format`](src/config.rs#L472) | method | `TargetConfig` | pub | Effective batch framing format (default: [`BatchFormat::JsonArray`]). |
+| [`effective_max_attempts`](src/config.rs#L503) | method | `RetryConfig` | pub | Effective max retry attempts (default: 3). |
+| [`effective_backoff_base_secs`](src/config.rs#L508) | method | `RetryConfig` | pub | Effective base backoff delay in seconds (default: 1). |
+| [`effective_circuit_threshold`](src/config.rs#L513) | method | `RetryConfig` | pub | Effective circuit breaker failure threshold (default: 5). |
+| [`effective_circuit_cooldown_secs`](src/config.rs#L518) | method | `RetryConfig` | pub | Effective circuit breaker cooldown in seconds (default: 30). |
+| [`validate`](src/config.rs#L532) | method | `HttpConfig` | pub | Validate the configuration, returning all errors found. |
+| [`validate_target`](src/config.rs#L619) | method | `HttpConfig` | private |  |
+| [`is_private_ip`](src/config.rs#L896) | fn |  | pub(crate) | Returns `true` if the IP address is in a private, loopback, link-local, |
+| [`is_private_ipv4`](src/config.rs#L917) | fn |  | private | IPv4-specific private/reserved IP check, factored out so it can be |
+
+</details>
+
+<details>
+<summary><code>dlq</code> (<code>src/dlq.rs</code>): 13 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/dlq.rs#L92) | trait impl method | `Debug for DeadLetterQueue` | trait |  |
+| [`new`](src/dlq.rs#L142) | method | `DeadLetterQueue` | pub(crate) | Create a new DLQ backed by the given directory and key ring. |
+| [`dead_letter`](src/dlq.rs#L161) | method | `DeadLetterQueue` | pub(crate) | Persist a dead-lettered message for later recovery. |
+| [`dead_letter_with_id`](src/dlq.rs#L186) | method | `DeadLetterQueue` | pub(crate) | Persist a dead-lettered message while preserving an externally- |
+| [`read_segment`](src/dlq.rs#L234) | method | `DeadLetterQueue` | pub(crate) | Decrypt and deserialize a sealed DLQ segment. Thin wrapper around |
+| [`write_entry`](src/dlq.rs#L247) | method | `DeadLetterQueue` | private | Write a serialized entry to the target's DLQ file. |
+| [`enforce_target_cap`](src/dlq.rs#L377) | method | `DeadLetterQueue` | private | Drop-oldest FIFO eviction once a target's total on-disk footprint |
+| [`rotate_active_segment`](src/dlq.rs#L535) | method | `DeadLetterQueue` | pub(crate) | Seal the currently-active segment for `target_name`, if any, and |
+| [`list_sealed_segments`](src/dlq.rs#L584) | method | `DeadLetterQueue` | pub(crate) | List every sealed DLQ segment on disk that belongs to `target_name`. |
+| [`remove_segment`](src/dlq.rs#L666) | method | `DeadLetterQueue` | pub(crate) | Remove a sealed DLQ segment after a successful replay pass. |
+| [`finish`](src/dlq.rs#L690) | method | `DeadLetterQueue` | pub(crate) | Seal all open DLQ writers during shutdown. |
+| [`format_timestamp_now`](src/dlq.rs#L710) | fn |  | private |  |
+| [`generate_delivery_id`](src/dlq.rs#L727) | fn |  | private | Generate a 128-bit idempotency key for a DLQ entry. Matches the |
+
+</details>
+
+<details>
+<summary><code>dlq_reader</code> (<code>src/dlq_reader.rs</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`decode_payload`](src/dlq_reader.rs#L126) | method | `OwnedDlqEntry` | pub | Decode the base64 payload back to its original bytes. |
+| [`read_dlq_file`](src/dlq_reader.rs#L150) | fn |  | pub | Decrypt and parse every entry in a DLQ file. |
+| [`for_each_dlq_entry`](src/dlq_reader.rs#L172) | fn |  | pub | Decrypt a DLQ file and invoke `cb` once per record, in file order. |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>filter</code> (<code>src/filter.rs</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_config`](src/filter.rs#L36) | method | `CompiledFilter` | pub(crate) | Build a compiled filter from config. |
+| [`default_filter`](src/filter.rs#L72) | method | `CompiledFilter` | pub(crate) | Build a default filter that only excludes `"http"` protocol. |
+| [`matches`](src/filter.rs#L84) | method | `CompiledFilter` | pub(crate) | Returns `true` if the message should be forwarded to this target. |
+
+</details>
+
+<details>
+<summary><code>geojson</code> (<code>src/geojson.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`serialize_feature`](src/geojson.rs#L39) | fn |  | pub(crate) | Build a single-message GeoJSON `Feature` body. |
+| [`render_feature_collection`](src/geojson.rs#L61) | fn |  | pub(crate) | Frame already-serialized per-message Feature bodies into a |
+| [`build_feature`](src/geojson.rs#L87) | fn |  | private | Build the JSON `Value` representation of a single Feature. |
+| [`build_geometry`](src/geojson.rs#L101) | fn |  | private | Parse the CoT payload (if any) and extract a GeoJSON `Point` |
+| [`build_properties`](src/geojson.rs#L124) | fn |  | private | Build the `properties` object for a Feature. |
+| [`format_timestamp`](src/geojson.rs#L176) | fn |  | private | Format a SystemTime as ISO 8601 / RFC 3339 UTC. Mirrors the helper |
+
+</details>
+
+<details>
+<summary><code>metrics</code> (<code>src/metrics.rs</code>, <code>cfg(feature = "metrics")</code>): 13 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`init`](src/metrics.rs#L47) | fn |  | pub | Register all HTTP egress metrics with the default Prometheus registry. |
+| [`publishes`](src/metrics.rs#L198) | fn |  | pub | Successful HTTP deliveries counter, labelled by target name. |
+| [`errors`](src/metrics.rs#L205) | fn |  | pub | Failed HTTP deliveries counter, labelled by target and reason. |
+| [`request_duration`](src/metrics.rs#L216) | fn |  | pub | HTTP request latency histogram. |
+| [`circuit_state`](src/metrics.rs#L222) | fn |  | pub | Circuit breaker state gauge, labelled by target. |
+| [`retries`](src/metrics.rs#L228) | fn |  | pub | Retry attempts counter, labelled by target. |
+| [`filtered`](src/metrics.rs#L235) | fn |  | pub | Filtered messages counter, labelled by target. |
+| [`queue_depth`](src/metrics.rs#L242) | fn |  | pub | Current dispatch channel occupancy gauge. |
+| [`dropped`](src/metrics.rs#L252) | fn |  | pub | Pre-dispatch admission-queue drops counter, labelled by reason. |
+| [`dlq_evicted`](src/metrics.rs#L265) | fn |  | pub | DLQ file-eviction counter, labelled by target. |
+| [`dlq_replayed`](src/metrics.rs#L281) | fn |  | pub | DLQ entry-replay counter, labelled by target and outcome. |
+| [`response_bodies_captured`](src/metrics.rs#L298) | fn |  | pub | 2xx responses whose body was captured for acknowledgement tracking, |
+| [`batches_flushed`](src/metrics.rs#L318) | fn |  | pub | Batched HTTP flush events counter, labelled by target and reason. |
+
+</details>
+
+<details>
+<summary><code>payload</code> (<code>src/payload.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`serialize`](src/payload.rs#L45) | fn |  | pub(crate) | Serialize a routable message into the target's configured format. |
+| [`serialize_protobuf`](src/payload.rs#L72) | fn |  | private | Serialize a routable message as protobuf-encoded CoT event. |
+| [`serialize_json`](src/payload.rs#L89) | fn |  | private |  |
+| [`format_destination`](src/payload.rs#L114) | fn |  | pub(crate) |  |
+| [`render_batch`](src/payload.rs#L168) | fn |  | pub(crate) | Concatenate already-serialized single-message bodies into a combined |
+| [`render_json_array`](src/payload.rs#L182) | fn |  | private |  |
+| [`render_ndjson`](src/payload.rs#L201) | fn |  | private |  |
+| [`format_timestamp`](src/payload.rs#L215) | fn |  | private | Format a SystemTime as RFC 3339 / ISO 8601 UTC timestamp. |
+
+</details>
+
+<details>
+<summary><code>pinning</code> (<code>src/pinning.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/pinning.rs#L63) | trait impl method | `Debug for PinnedCertVerifier` | trait |  |
+| [`new`](src/pinning.rs#L72) | method | `PinnedCertVerifier` | pub(crate) | Create a new pinning verifier wrapping the given inner verifier. |
+| [`verify_server_cert`](src/pinning.rs#L78) | trait impl method | `ServerCertVerifier for PinnedCertVerifier` | trait |  |
+| [`verify_tls12_signature`](src/pinning.rs#L119) | trait impl method | `ServerCertVerifier for PinnedCertVerifier` | trait |  |
+| [`verify_tls13_signature`](src/pinning.rs#L128) | trait impl method | `ServerCertVerifier for PinnedCertVerifier` | trait |  |
+| [`supported_verify_schemes`](src/pinning.rs#L137) | trait impl method | `ServerCertVerifier for PinnedCertVerifier` | trait |  |
+| [`extract_spki_der`](src/pinning.rs#L149) | fn |  | private | Extract the raw DER bytes of a leaf certificate's `SubjectPublicKeyInfo` |
+| [`parse_pins`](src/pinning.rs#L165) | fn |  | pub(crate) | Parse base64-encoded SHA-256 pins into raw 32-byte arrays. |
+| [`build_root_store`](src/pinning.rs#L182) | fn |  | pub(crate) | Build a `rustls::RootCertStore` from PEM-encoded CA certificates. |
+| [`parse_pem_certs`](src/pinning.rs#L203) | fn |  | pub(crate) | Parse PEM-encoded certificates into DER `CertificateDer` values. |
+| [`parse_pem_private_key`](src/pinning.rs#L232) | fn |  | pub(crate) | Parse a PEM-encoded private key into a `PrivateKeyDer`. |
+
+</details>
+
+<details>
+<summary><code>publisher</code> (<code>src/publisher.rs</code>): 32 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/publisher.rs#L128) | trait impl method | `Debug for HttpPublisher` | trait |  |
+| [`fmt`](src/publisher.rs#L214) | trait impl method | `Debug for TargetState` | trait |  |
+| [`new`](src/publisher.rs#L252) | method | `HttpPublisher` | pub | Build publisher from config, constructing per-target reqwest clients. |
+| [`with_backpressure`](src/publisher.rs#L427) | method | `HttpPublisher` | pub | Attach a shared [`BackpressureGate`] so HTTP egress participates in |
+| [`publish`](src/publisher.rs#L440) | method | `HttpPublisher` | pub | Fire-and-forget publish. Non-blocking — drops on channel full. |
+| [`is_healthy`](src/publisher.rs#L518) | method | `HttpPublisher` | pub | True when all circuit breakers are closed (healthy). |
+| [`target_names`](src/publisher.rs#L531) | method | `HttpPublisher` | pub | Names of every configured (and enabled) HTTP target, in |
+| [`trigger_drain`](src/publisher.rs#L562) | method | `HttpPublisher` | pub | Manually trigger a DLQ drain for `target_name`. |
+| [`shutdown`](src/publisher.rs#L580) | async method | `HttpPublisher` | pub | Signal the background worker to shut down, await drain, and seal DLQ. |
+| [`build_target`](src/publisher.rs#L627) | fn |  | private | Build a single target's runtime state from config. |
+| [`build_circuit_observer`](src/publisher.rs#L762) | fn |  | private | Build the per-target `OnStateChange` observer attached to the circuit. |
+| [`build_client`](src/publisher.rs#L826) | fn |  | private | Build a reqwest::Client for a target with timeout and optional TLS. |
+| [`build_standard_client`](src/publisher.rs#L844) | fn |  | private | Build a reqwest client using reqwest's native TLS configuration (no pinning). |
+| [`build_pinned_client`](src/publisher.rs#L919) | fn |  | private | Build a reqwest client with certificate pinning via a custom rustls verifier. |
+| [`dispatch_worker`](src/publisher.rs#L1040) | async fn |  | private | Background worker that drains the channel and fans out to targets. |
+| [`fan_out`](src/publisher.rs#L1097) | async fn |  | private | Fan out a message to all matching targets concurrently. |
+| [`dispatch_to_target`](src/publisher.rs#L1137) | async fn |  | private | Dispatch a single message to a target with retry and circuit breaking. |
+| [`publish_with_retry`](src/publisher.rs#L1252) | async fn |  | private | Retry loop for a single outbound request — shared by the solo-message |
+| [`drain_worker`](src/publisher.rs#L1446) | async fn |  | private | Background task that replays sealed DLQ segments when a target's |
+| [`drain_target`](src/publisher.rs#L1487) | async fn |  | private | Replay every sealed DLQ segment for `target_name`. Invoked by |
+| [`replay_entry`](src/publisher.rs#L1606) | async fn |  | private | Decode and re-deliver a single DLQ entry to `target`. |
+| [`requeue_failed_entry`](src/publisher.rs#L1746) | fn |  | private | Re-persist a replay-failed entry into a fresh DLQ segment, |
+| [`parse_message_type`](src/publisher.rs#L1792) | fn |  | private | Round-trip parse `MessageType` from the stringified form stored in |
+| [`drain_batchers`](src/publisher.rs#L1824) | async fn |  | private | Drain every target's in-memory batcher on shutdown, issuing one last |
+| [`send_request`](src/publisher.rs#L1885) | async fn |  | private | Send a single HTTP request to the target. |
+| [`capture_response_body`](src/publisher.rs#L1996) | async fn |  | private | Drain (or capture + drain) a response body, returning the captured |
+| [`accumulate_capped`](src/publisher.rs#L2059) | fn |  | private | Accumulate `chunk` into the capture buffer (retaining at most `cap` bytes) |
+| [`format_body_snippet`](src/publisher.rs#L2083) | fn |  | private | Format a captured response body for inclusion in a structured log |
+| [`compute_content_digest`](src/publisher.rs#L2093) | fn |  | private | Compute the RFC 9530 Content-Digest header value for body integrity. |
+| [`generate_instance_id`](src/publisher.rs#L2103) | fn |  | private | Generate a unique instance ID based on process ID and timestamp. |
+| [`generate_delivery_id`](src/publisher.rs#L2114) | fn |  | private | Generate a unique per-request delivery ID for receiver-side idempotency. |
+| [`inject_trace_context`](src/publisher.rs#L2128) | fn |  | private | Inject W3C Trace Context (`traceparent`) header into an outbound request. (`cfg(feature = "otel")`) |
+
+</details>
+
+<details>
+<summary><code>resolver</code> (<code>src/resolver.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/resolver.rs#L31) | method | `SsrfSafeResolver` | pub(crate) |  |
+| [`resolve`](src/resolver.rs#L37) | trait impl method | `Resolve for SsrfSafeResolver` | trait |  |
+
+</details>
 <!-- END GENERATED -->

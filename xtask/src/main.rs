@@ -3,9 +3,10 @@
 
 //! Repository tasks for rustgate.
 //!
-//! - `cargo xtask sync`: write the crate dependency graphs into every
-//!   README: the workspace graph in the root README, and each crate's own
-//!   graph at the end of its README.
+//! - `cargo xtask sync`: write the generated blocks into every README: the
+//!   workspace graph in the root README, and at the end of each crate's
+//!   README its dependency graph, its module graph and every function it
+//!   defines.
 //! - `cargo xtask check`: fail if any generated block is out of date. CI
 //!   runs it; on failure, run `cargo xtask sync` and commit.
 //!
@@ -13,6 +14,7 @@
 //! crate's manifest, its group from `[package.metadata.rustgate]`, and the
 //! group titles from the root `[workspace.metadata.rustgate]`.
 
+mod modules;
 mod render;
 mod workspace;
 
@@ -53,7 +55,11 @@ fn run() -> Result<ExitCode> {
 
     for c in ws.crates.values() {
         let text = read(&c.readme)?;
-        let block = render::crate_block(&ws, c);
+        let mut targets = Vec::new();
+        for (label, root) in &c.targets {
+            targets.push((label.clone(), modules::read(&c.dir, root)?));
+        }
+        let block = render::crate_block(&ws, c, &targets);
         // A README without a block gets one appended, like every other.
         let new = render::splice(&text, &block)
             .unwrap_or_else(|| format!("{}\n\n{block}\n", text.trim_end()));

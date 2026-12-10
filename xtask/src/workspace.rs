@@ -34,6 +34,11 @@ pub struct Crate {
     pub group: String,
     /// Its README, `crates/<name>/README.md`.
     pub readme: PathBuf,
+    /// The crate's directory.
+    pub dir: PathBuf,
+    /// Library and binary targets: a label (`lib`, `bin <name>`) and the
+    /// target's root source file.
+    pub targets: Vec<(String, PathBuf)>,
     /// Workspace crates it depends on (normal and build dependencies),
     /// mapped to whether every declaration of that dependency is optional.
     pub deps: BTreeMap<String, bool>,
@@ -73,8 +78,16 @@ struct Package {
     name: String,
     manifest_path: PathBuf,
     dependencies: Vec<Dependency>,
+    targets: Vec<Target>,
     #[serde(default)]
     metadata: Option<PackageMetadata>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Target {
+    kind: Vec<String>,
+    name: String,
+    src_path: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -161,12 +174,26 @@ impl Workspace {
                 .manifest_path
                 .parent()
                 .context("manifest path has no parent")?;
+            let targets = pkg
+                .targets
+                .iter()
+                .filter_map(|t| {
+                    let kind = t.kind.first()?;
+                    match kind.as_str() {
+                        "lib" | "proc-macro" => Some(("lib".to_string(), t.src_path.clone())),
+                        "bin" => Some((format!("bin {}", t.name), t.src_path.clone())),
+                        _ => None,
+                    }
+                })
+                .collect();
             let _ = crates.insert(
                 pkg.name.clone(),
                 Crate {
                     name: pkg.name.clone(),
                     group,
                     readme: dir.join("README.md"),
+                    dir: dir.to_path_buf(),
+                    targets,
                     deps,
                 },
             );

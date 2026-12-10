@@ -140,4 +140,116 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-link16"]
+  c_m_20_lib_20_codec["codec"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_header["header"]
+  c_m_20_lib_20_jseries["jseries"]
+  c_m_20_lib_20_jseries_3a__3a_j2__2["j2_2"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_header
+  c_m_20_lib_20_ --> c_m_20_lib_20_jseries
+  c_m_20_lib_20_jseries --> c_m_20_lib_20_jseries_3a__3a_j2__2
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_header
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_jseries
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_header
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_jseries
+  c_m_20_lib_20_header -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_jseries -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_jseries -.-> c_m_20_lib_20_jseries_3a__3a_j2__2
+  c_m_20_lib_20_jseries_3a__3a_j2__2 -.-> c_m_20_lib_20_error
+  class c_m_20_lib_20_,c_m_20_lib_20_codec,c_m_20_lib_20_error,c_m_20_lib_20_header,c_m_20_lib_20_jseries,c_m_20_lib_20_jseries_3a__3a_j2__2 codecs
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+23 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 7 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`to_entity`](src/codec.rs#L114) | trait impl method | `EntityCodec for Link16Codec` | trait |  |
+| [`from_entity`](src/codec.rs#L118) | trait impl method | `EntityCodec for Link16Codec` | trait |  |
+| [`decode_jreap_c`](src/codec.rs#L125) | fn |  | private | Decode a JREAP-C frame carrying a J2.2 Air Track into the |
+| [`encode_jreap_c`](src/codec.rs#L200) | fn |  | private | Encode a position-bearing [`Entity`] as a JREAP-C frame carrying a |
+| [`lookup_int`](src/codec.rs#L353) | fn |  | private |  |
+| [`derive_track_number_from_uid`](src/codec.rs#L361) | fn |  | private |  |
+| [`populate_attributes`](src/codec.rs#L382) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>header</code> (<code>src/header.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_u8`](src/header.rs#L91) | method | `JreapMessageType` | pub | Decode a wire byte into a typed [`JreapMessageType`]. |
+| [`to_u8`](src/header.rs#L101) | method | `JreapMessageType` | pub | Convert back to the wire byte. Round-trips |
+| [`new`](src/header.rs#L150) | method | `JreapFrame` | pub | Build a new frame header with the given message type and body |
+| [`decode`](src/header.rs#L167) | method | `JreapFrame` | pub | Decode the 16-byte JREAP-C frame header from the start of `buf`. |
+| [`encode_into`](src/header.rs#L203) | method | `JreapFrame` | pub | Encode the header into the supplied byte sink. |
+
+</details>
+
+<details>
+<summary><code>jseries</code> (<code>src/jseries/mod.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`decode`](src/jseries/mod.rs#L63) | method | `JseriesMessage` | pub | Decode a J-series message from a frame-body slice. |
+| [`encode_into`](src/jseries/mod.rs#L86) | method | `JseriesMessage` | pub | Encode the J-series message into the supplied byte sink. |
+
+</details>
+
+<details>
+<summary><code>jseries::j2_2</code> (<code>src/jseries/j2_2.rs</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`decode`](src/jseries/j2_2.rs#L95) | method | `J2_2AirTrack` | pub | Decode a J2.2 message from a frame-body slice. |
+| [`encode_into`](src/jseries/j2_2.rs#L149) | method | `J2_2AirTrack` | pub | Encode the J2.2 message into the supplied byte sink. |
+| [`latitude_deg`](src/jseries/j2_2.rs#L170) | method | `J2_2AirTrack` | pub | Convenience: latitude in WGS-84 decimal degrees. |
+| [`longitude_deg`](src/jseries/j2_2.rs#L176) | method | `J2_2AirTrack` | pub | Convenience: longitude in WGS-84 decimal degrees. |
+| [`from_u8`](src/jseries/j2_2.rs#L253) | method | `PlatformType` | pub | Decode a wire byte into a typed [`PlatformType`]. |
+| [`to_u8`](src/jseries/j2_2.rs#L265) | method | `PlatformType` | pub | Convert back to the wire byte. |
+| [`validate_latitude`](src/jseries/j2_2.rs#L276) | fn |  | private |  |
+| [`validate_longitude`](src/jseries/j2_2.rs#L286) | fn |  | private |  |
+| [`validate_course`](src/jseries/j2_2.rs#L296) | fn |  | private |  |
+
+</details>
 <!-- END GENERATED -->

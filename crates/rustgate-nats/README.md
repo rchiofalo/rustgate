@@ -91,4 +91,172 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-cot`](../rustgate-cot/README.md), [`rustgate-proto`](../rustgate-proto/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md), [`rustgate-router`](../rustgate-router/README.md)
 
 **Used by:** [`rustgate-admin`](../rustgate-admin/README.md), [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-nats"]
+  c_m_20_lib_20_config["config"]
+  c_m_20_lib_20_jetstream["jetstream"]
+  c_m_20_lib_20_publisher["publisher"]
+  c_m_20_lib_20_request["request"]
+  c_m_20_lib_20_serde__compat["serde_compat"]
+  c_m_20_lib_20_subscriber["subscriber"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_config
+  c_m_20_lib_20_ --> c_m_20_lib_20_jetstream
+  c_m_20_lib_20_ --> c_m_20_lib_20_publisher
+  c_m_20_lib_20_ --> c_m_20_lib_20_request
+  c_m_20_lib_20_ --> c_m_20_lib_20_serde__compat
+  c_m_20_lib_20_ --> c_m_20_lib_20_subscriber
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_jetstream
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_publisher
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_request
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_serde__compat
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_subscriber
+  c_m_20_lib_20_jetstream -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_jetstream -.-> c_m_20_lib_20_serde__compat
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_publisher -.-> c_m_20_lib_20_serde__compat
+  c_m_20_lib_20_subscriber -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_subscriber -.-> c_m_20_lib_20_serde__compat
+  class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_jetstream,c_m_20_lib_20_publisher,c_m_20_lib_20_request,c_m_20_lib_20_serde__compat,c_m_20_lib_20_subscriber transports
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+66 functions in 7 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 7 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`connect`](src/lib.rs#L52) | async method | `NatsAdapter` | pub | Connect to a NATS server and return an adapter ready for use. |
+| [`publisher`](src/lib.rs#L91) | method | `NatsAdapter` | pub | Create a publisher for sending messages to NATS. |
+| [`subscriber`](src/lib.rs#L96) | method | `NatsAdapter` | pub | Create a subscriber for receiving messages from NATS. |
+| [`jetstream_replay`](src/lib.rs#L104) | method | `NatsAdapter` | pub | Create a JetStream replay handle for SA bootstrap. |
+| [`request_client`](src/lib.rs#L117) | method | `NatsAdapter` | pub | Create a request/reply client over the existing NATS connection. |
+| [`request_responder`](src/lib.rs#L132) | method | `NatsAdapter` | pub | Create a request/reply responder bound to the configured |
+| [`apply_tls_options`](src/lib.rs#L147) | fn |  | private | Apply TLS options to the NATS connect options based on configuration. |
+
+</details>
+
+<details>
+<summary><code>config</code> (<code>src/config.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`has_client_auth`](src/config.rs#L34) | method | `NatsTlsConfig` | pub | Returns true if client certificate and key are both configured. |
+| [`validate`](src/config.rs#L43) | method | `NatsTlsConfig` | pub | Validate that the TLS configuration is consistent. |
+| [`validate`](src/config.rs#L286) | method | `NatsConfig` | pub | Validate the NATS configuration. |
+| [`validate_subject_filters`](src/config.rs#L332) | fn |  | private | Validate `NatsConfig::subject_filters`. |
+| [`validate_nats_subject_prefix`](src/config.rs#L378) | fn |  | private | Validate a NATS subject prefix (may contain `.` level separators). |
+| [`validate_nats_subject_token`](src/config.rs#L400) | fn |  | private | Validate a single NATS subject token (no `.` separators allowed). |
+| [`default`](src/config.rs#L433) | trait impl method | `Default for NatsConfig` | trait |  |
+| [`generate_instance_id`](src/config.rs#L470) | fn |  | private | Generate a unique instance ID using OS-seeded randomness. |
+
+</details>
+
+<details>
+<summary><code>jetstream</code> (<code>src/jetstream.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/jetstream.rs#L39) | method | `Checkpoint` | private | Create a new checkpoint backed by the given file path. |
+| [`load`](src/jetstream.rs#L44) | async method | `Checkpoint` | private | Load the last saved sequence number, or `None` if no checkpoint exists. |
+| [`save`](src/jetstream.rs#L50) | async method | `Checkpoint` | private | Save the current sequence number to disk. |
+| [`new`](src/jetstream.rs#L71) | method | `JetStreamReplay` | pub | Create a new replay handle. |
+| [`replay`](src/jetstream.rs#L92) | async method | `JetStreamReplay` | pub | Fetch latest position per track from the TRACKS_HISTORY stream and |
+
+</details>
+
+<details>
+<summary><code>publisher</code> (<code>src/publisher.rs</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/publisher.rs#L38) | method | `NatsPublisher` | pub |  |
+| [`with_backpressure`](src/publisher.rs#L60) | method | `NatsPublisher` | pub | Attach a shared [`BackpressureGate`] so NATS egress participates in |
+| [`client`](src/publisher.rs#L69) | method | `NatsPublisher` | pub | Return a clone of the underlying NATS client handle. |
+| [`is_connected`](src/publisher.rs#L77) | method | `NatsPublisher` | pub | Returns `true` when the NATS connection is fully established. |
+| [`is_pending`](src/publisher.rs#L86) | method | `NatsPublisher` | pub | Returns `true` when the NATS client is in the process of |
+| [`publish`](src/publisher.rs#L97) | async method | `NatsPublisher` | pub | Publish a routable message to NATS. |
+| [`publish_inner`](src/publisher.rs#L139) | async method | `NatsPublisher` | private | Inner publish logic, separated so the caller can `.instrument()` a span |
+| [`build_wire_event`](src/publisher.rs#L235) | method | `NatsPublisher` | private | Build a WireEvent from raw CoT XML payload. |
+| [`tenant_prefix_for`](src/publisher.rs#L274) | fn |  | private | Compute the per-message tenant prefix for the publish path. |
+| [`sanitize_nats_token`](src/publisher.rs#L305) | fn |  | private | Sanitize a string into a valid single NATS subject token. |
+
+</details>
+
+<details>
+<summary><code>request</code> (<code>src/request.rs</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/request.rs#L149) | method | `NatsRequestClient` | pub | Build a client over an existing NATS connection. |
+| [`with_timeout`](src/request.rs#L158) | method | `NatsRequestClient` | pub | Override the default per-request timeout used by [`Self::request`]. |
+| [`default_timeout`](src/request.rs#L165) | method | `NatsRequestClient` | pub | Return the timeout that would be applied by [`Self::request`] if |
+| [`request`](src/request.rs#L176) | async method | `NatsRequestClient` | pub | Send a request and wait for a reply, applying the default |
+| [`request_with_timeout`](src/request.rs#L188) | async method | `NatsRequestClient` | pub | Send a request with an explicit per-call timeout, overriding the |
+| [`map_request_error`](src/request.rs#L217) | fn |  | private | Map an `async-nats` request error into the rustgate |
+| [`fmt`](src/request.rs#L251) | trait impl method | `Debug for NatsRequestResponder` | trait |  |
+| [`new`](src/request.rs#L261) | method | `NatsRequestResponder` | pub | Build a responder. Does not subscribe or spawn anything yet — |
+| [`run`](src/request.rs#L279) | async method | `NatsRequestResponder` | pub | Run the responder loop until `shutdown` is notified or the |
+| [`dispatch_request`](src/request.rs#L331) | async fn |  | private | Run a single request through the handler and publish the result. |
+
+</details>
+
+<details>
+<summary><code>serde_compat</code> (<code>src/serde_compat.rs</code>): 8 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`is_zero_f64`](src/serde_compat.rs#L206) | fn |  | private |  |
+| [`is_zero_i32`](src/serde_compat.rs#L210) | fn |  | private |  |
+| [`from_cot`](src/serde_compat.rs#L216) | method | `WireEvent` | pub | Build a wire event from parsed CoT fields. |
+| [`from_full_cot`](src/serde_compat.rs#L265) | method | `WireEvent` | pub | Build a wire event from the full CoT parser output. (`cfg(feature = "full-detail")`) |
+| [`into_routable`](src/serde_compat.rs#L369) | method | `WireEvent` | pub | Convert a wire event into a RoutableMessage for local delivery. |
+| [`is_position_unknown`](src/serde_compat.rs#L416) | method | `WireEvent` | pub | Check if the reported position should be treated as unknown. |
+| [`map_event_type`](src/serde_compat.rs#L436) | fn |  | private |  |
+| [`format_rfc3339`](src/serde_compat.rs#L449) | fn |  | private | Format a SystemTime as an RFC 3339 timestamp (whole seconds, UTC). |
+
+</details>
+
+<details>
+<summary><code>subscriber</code> (<code>src/subscriber.rs</code>): 18 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/subscriber.rs#L115) | trait impl method | `Debug for NatsSubscriber` | trait |  |
+| [`new`](src/subscriber.rs#L133) | method | `NatsSubscriber` | pub |  |
+| [`with_latency_callback`](src/subscriber.rs#L149) | method | `NatsSubscriber` | pub | Register a callback that observes the wall-clock duration of every |
+| [`with_lag_callback`](src/subscriber.rs#L157) | method | `NatsSubscriber` | pub | Register a callback that will receive a [`LagSnapshot`] every |
+| [`with_nats_publish`](src/subscriber.rs#L175) | method | `NatsSubscriber` | pub | Wire an optional NATS-publish forward callback fired after the |
+| [`with_federation_forward`](src/subscriber.rs#L184) | method | `NatsSubscriber` | pub | Wire an optional federation forwarder. Fired once per |
+| [`with_http_forward`](src/subscriber.rs#L193) | method | `NatsSubscriber` | pub | Wire an optional HTTP egress forwarder. Fired once per |
+| [`ensure_stream`](src/subscriber.rs#L202) | async method | `NatsSubscriber` | private | Ensure the live-update JetStream stream exists, creating it if needed. |
+| [`ensure_consumer`](src/subscriber.rs#L229) | async method | `NatsSubscriber` | private | Create (or bind to) a durable pull consumer on the live stream. |
+| [`handle_poison_message`](src/subscriber.rs#L279) | async method | `NatsSubscriber` | private | Handle a poison message: emit the structured audit event and, |
+| [`run`](src/subscriber.rs#L329) | async method | `NatsSubscriber` | pub | Run the subscriber loop. This is a long-running future that processes |
+| [`poison_metadata`](src/subscriber.rs#L552) | fn |  | private | Extract a `(msg_id, attempts)` pair from a JetStream message for |
+| [`fire_forwarding`](src/subscriber.rs#L589) | fn |  | private | Fan out the post-Send-PEP routed message to NATS / federation / |
+| [`drop`](src/subscriber.rs#L638) | trait impl method | `Drop for LagPollerGuard` | trait |  |
+| [`spawn_lag_poller`](src/subscriber.rs#L651) | fn |  | private | Spawn a background task that periodically calls `consumer.info()` and |
+| [`handle_lag_poll_result`](src/subscriber.rs#L685) | fn |  | private | Process the outcome of a single `consumer.info()` poll. |
+| [`build_consumer_config`](src/subscriber.rs#L708) | fn |  | private | Build the JetStream pull-consumer config from a `NatsConfig`. |
+| [`extract_group_from_subject`](src/subscriber.rs#L740) | fn |  | private | Extract the group segment from a NATS subject. |
+
+</details>
 <!-- END GENERATED -->

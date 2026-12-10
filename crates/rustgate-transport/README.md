@@ -124,4 +124,230 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-cot`](../rustgate-cot/README.md), [`rustgate-mavlink`](../rustgate-mavlink/README.md), [`rustgate-proto`](../rustgate-proto/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md), [`rustgate-router`](../rustgate-router/README.md)
 
 **Used by:** [`rustgate-client`](../rustgate-client/README.md), [`rustgate-federation`](../rustgate-federation/README.md), [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-transport"]
+  c_m_20_lib_20_codec["codec"]
+  c_m_20_lib_20_codecs["codecs"]
+  c_m_20_lib_20_hw__identity["hw_identity"]
+  c_m_20_lib_20_codec__ingress["codec_ingress"]
+  c_m_20_lib_20_codec__tcp__ingress["codec_tcp_ingress"]
+  c_m_20_lib_20_udp["udp"]
+  c_m_20_lib_20_udp__common["udp_common"]
+  c_m_20_lib_20_udp__multicast["udp_multicast"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec
+  c_m_20_lib_20_ --> c_m_20_lib_20_codecs
+  c_m_20_lib_20_ --> c_m_20_lib_20_hw__identity
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec__ingress
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec__tcp__ingress
+  c_m_20_lib_20_ --> c_m_20_lib_20_udp
+  c_m_20_lib_20_ --> c_m_20_lib_20_udp__common
+  c_m_20_lib_20_ --> c_m_20_lib_20_udp__multicast
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_codecs
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_hw__identity
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_udp
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_udp__multicast
+  c_m_20_lib_20_codec__ingress -.-> c_m_20_lib_20_udp
+  c_m_20_lib_20_codec__ingress -.-> c_m_20_lib_20_udp__common
+  c_m_20_lib_20_codec__tcp__ingress -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_codec__tcp__ingress -.-> c_m_20_lib_20_codec__ingress
+  c_m_20_lib_20_codec__tcp__ingress -.-> c_m_20_lib_20_udp
+  c_m_20_lib_20_codec__tcp__ingress -.-> c_m_20_lib_20_udp__common
+  c_m_20_lib_20_udp__common -.-> c_m_20_lib_20_udp
+  c_m_20_lib_20_udp__multicast -.-> c_m_20_lib_20_udp__common
+  class c_m_20_lib_20_,c_m_20_lib_20_codec,c_m_20_lib_20_codecs,c_m_20_lib_20_hw__identity,c_m_20_lib_20_codec__ingress,c_m_20_lib_20_codec__tcp__ingress,c_m_20_lib_20_udp,c_m_20_lib_20_udp__common,c_m_20_lib_20_udp__multicast foundation
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+104 functions in 9 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 35 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from`](src/codec.rs#L65) | trait impl method | `From<FramedCodecError> for Error` | trait |  |
+| [`try_from_strategy`](src/codec.rs#L83) | method | `FramedCodec` | pub | Construct a codec for the given framing strategy, returning |
+| [`decode`](src/codec.rs#L110) | trait impl method | `Decoder for FramedCodec` | trait |  |
+| [`encode`](src/codec.rs#L128) | trait impl method | `Encoder<BytesMut> for FramedCodec` | trait |  |
+| [`new`](src/codec.rs#L157) | method | `LengthPrefixedCodec` | pub |  |
+| [`with_max_frame_size`](src/codec.rs#L169) | method | `LengthPrefixedCodec` | pub | Create a codec with a custom maximum frame size. |
+| [`header_bytes`](src/codec.rs#L174) | method | `LengthPrefixedCodec` | private |  |
+| [`read_length`](src/codec.rs#L178) | method | `LengthPrefixedCodec` | private |  |
+| [`write_length`](src/codec.rs#L186) | method | `LengthPrefixedCodec` | private |  |
+| [`max_payload_size`](src/codec.rs#L194) | method | `LengthPrefixedCodec` | private |  |
+| [`decode`](src/codec.rs#L208) | trait impl method | `Decoder for LengthPrefixedCodec` | trait |  |
+| [`encode`](src/codec.rs#L244) | trait impl method | `Encoder<BytesMut> for LengthPrefixedCodec` | trait |  |
+| [`default`](src/codec.rs#L276) | trait impl method | `Default for VarintDelimitedCodec` | trait |  |
+| [`new`](src/codec.rs#L287) | method | `VarintDelimitedCodec` | pub | Codec with the global [`MAX_FRAME_SIZE`] cap. |
+| [`with_max_frame_size`](src/codec.rs#L294) | method | `VarintDelimitedCodec` | pub | Codec with a tighter per-frame cap than [`MAX_FRAME_SIZE`]. |
+| [`decode`](src/codec.rs#L304) | trait impl method | `Decoder for VarintDelimitedCodec` | trait |  |
+| [`encode`](src/codec.rs#L360) | trait impl method | `Encoder<BytesMut> for VarintDelimitedCodec` | trait |  |
+| [`new`](src/codec.rs#L414) | method | `HeaderLengthCodec` | pub | `header_len` = total header bytes; `length_offset` = byte offset of |
+| [`with_max_frame_size`](src/codec.rs#L424) | method | `HeaderLengthCodec` | pub | Tighten the per-frame body cap below [`MAX_FRAME_SIZE`]. |
+| [`read_body_length`](src/codec.rs#L429) | method | `HeaderLengthCodec` | private |  |
+| [`decode`](src/codec.rs#L446) | trait impl method | `Decoder for HeaderLengthCodec` | trait |  |
+| [`encode`](src/codec.rs#L500) | trait impl method | `Encoder<BytesMut> for HeaderLengthCodec` | trait |  |
+| [`new`](src/codec.rs#L509) | method | `XmlStreamCodec` | pub |  |
+| [`find_element_end`](src/codec.rs#L521) | method | `XmlStreamCodec` | private | Scan for the end of the current top-level element. |
+| [`find_tag_end`](src/codec.rs#L586) | method | `XmlStreamCodec` | private |  |
+| [`find_pi_end`](src/codec.rs#L599) | method | `XmlStreamCodec` | private |  |
+| [`find_markup_end`](src/codec.rs#L610) | method | `XmlStreamCodec` | private |  |
+| [`find_comment_end`](src/codec.rs#L627) | method | `XmlStreamCodec` | private |  |
+| [`find_cdata_end`](src/codec.rs#L638) | method | `XmlStreamCodec` | private |  |
+| [`skip_quoted`](src/codec.rs#L649) | method | `XmlStreamCodec` | private |  |
+| [`decode`](src/codec.rs#L665) | trait impl method | `Decoder for XmlStreamCodec` | trait |  |
+| [`encode`](src/codec.rs#L705) | trait impl method | `Encoder<BytesMut> for XmlStreamCodec` | trait |  |
+| [`new`](src/codec.rs#L716) | method | `LineDelimitedCodec` | pub |  |
+| [`decode`](src/codec.rs#L725) | trait impl method | `Decoder for LineDelimitedCodec` | trait |  |
+| [`encode`](src/codec.rs#L746) | trait impl method | `Encoder<BytesMut> for LineDelimitedCodec` | trait |  |
+
+</details>
+
+<details>
+<summary><code>codecs</code> (<code>src/codecs.rs</code>): 15 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`protocol_id`](src/codecs.rs#L26) | trait impl method | `Codec for TakXmlCodec` | trait |  |
+| [`framing`](src/codecs.rs#L30) | trait impl method | `Codec for TakXmlCodec` | trait |  |
+| [`decode_payload`](src/codecs.rs#L34) | trait impl method | `Codec for TakXmlCodec` | trait |  |
+| [`encode_payload`](src/codecs.rs#L38) | trait impl method | `Codec for TakXmlCodec` | trait |  |
+| [`detect`](src/codecs.rs#L42) | trait impl method | `Codec for TakXmlCodec` | trait |  |
+| [`protocol_id`](src/codecs.rs#L59) | trait impl method | `Codec for RawLineCodec` | trait |  |
+| [`framing`](src/codecs.rs#L63) | trait impl method | `Codec for RawLineCodec` | trait |  |
+| [`decode_payload`](src/codecs.rs#L67) | trait impl method | `Codec for RawLineCodec` | trait |  |
+| [`encode_payload`](src/codecs.rs#L71) | trait impl method | `Codec for RawLineCodec` | trait |  |
+| [`detect`](src/codecs.rs#L75) | trait impl method | `Codec for RawLineCodec` | trait |  |
+| [`protocol_id`](src/codecs.rs#L89) | trait impl method | `Codec for RawLengthPrefixedCodec` | trait |  |
+| [`framing`](src/codecs.rs#L93) | trait impl method | `Codec for RawLengthPrefixedCodec` | trait |  |
+| [`decode_payload`](src/codecs.rs#L99) | trait impl method | `Codec for RawLengthPrefixedCodec` | trait |  |
+| [`encode_payload`](src/codecs.rs#L103) | trait impl method | `Codec for RawLengthPrefixedCodec` | trait |  |
+| [`detect`](src/codecs.rs#L107) | trait impl method | `Codec for RawLengthPrefixedCodec` | trait |  |
+
+</details>
+
+<details>
+<summary><code>hw_identity</code> (<code>src/hw_identity.rs</code>): 18 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`cert_chain`](src/hw_identity.rs#L103) | trait method | `trait HardwareIdentity` | pub | Returns the certificate chain bound to this hardware identity. |
+| [`sign`](src/hw_identity.rs#L111) | trait method | `trait HardwareIdentity` | pub | Sign a TLS handshake input (e.g. a `CertificateVerify` |
+| [`is_available`](src/hw_identity.rs#L122) | trait method | `trait HardwareIdentity` | pub | Returns `true` when the hardware backend is currently usable |
+| [`backend_name`](src/hw_identity.rs#L129) | trait method | `trait HardwareIdentity` | pub | Returns a small fixed-vocabulary slug identifying this |
+| [`certified_key`](src/hw_identity.rs#L145) | trait method (default) | `trait HardwareIdentity` | pub | Build a rustls [`CertifiedKey`] for the rustls server-side |
+| [`fmt`](src/hw_identity.rs#L215) | trait impl method | `Debug for Pkcs11StubBackend` | trait |  |
+| [`from_pem`](src/hw_identity.rs#L237) | method | `Pkcs11StubBackend` | pub | Construct a stub from PEM-encoded certificate and key |
+| [`set_available`](src/hw_identity.rs#L272) | method | `Pkcs11StubBackend` | pub | Toggle the simulated availability state. Used by tests to |
+| [`build_certified_key`](src/hw_identity.rs#L281) | method | `Pkcs11StubBackend` | private | Internal helper used by the trait's `certified_key` |
+| [`cert_chain`](src/hw_identity.rs#L309) | trait impl method | `HardwareIdentity for Pkcs11StubBackend` | trait |  |
+| [`sign`](src/hw_identity.rs#L318) | trait impl method | `HardwareIdentity for Pkcs11StubBackend` | trait |  |
+| [`is_available`](src/hw_identity.rs#L346) | trait impl method | `HardwareIdentity for Pkcs11StubBackend` | trait |  |
+| [`backend_name`](src/hw_identity.rs#L350) | trait impl method | `HardwareIdentity for Pkcs11StubBackend` | trait |  |
+| [`certified_key`](src/hw_identity.rs#L354) | trait impl method | `HardwareIdentity for Pkcs11StubBackend` | trait |  |
+| [`new`](src/hw_identity.rs#L392) | method | `HardwareIdentityResolver` | pub | Wrap a hardware identity for use as a server certificate |
+| [`backend`](src/hw_identity.rs#L399) | method | `HardwareIdentityResolver` | pub | Borrow the backing identity. Useful for tests that need to |
+| [`fmt`](src/hw_identity.rs#L405) | trait impl method | `Debug for HardwareIdentityResolver` | trait |  |
+| [`resolve`](src/hw_identity.rs#L414) | trait impl method | `ResolvesServerCert for HardwareIdentityResolver` | trait |  |
+
+</details>
+
+<details>
+<summary><code>codec_ingress</code> (<code>src/codec_ingress.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`default`](src/codec_ingress.rs#L114) | trait impl method | `Default for CodecIngressConfig` | trait |  |
+| [`effective_max_pps`](src/codec_ingress.rs#L130) | method | `CodecIngressConfig` | private | Effective per-IP rate limit, applying the secure default when unset. |
+| [`effective_size_cap`](src/codec_ingress.rs#L135) | method | `CodecIngressConfig` | private | Effective datagram size cap, clamped to the UDP and frame maxima. |
+| [`bind_socket`](src/codec_ingress.rs#L156) | async method | `CodecIngressConfig` | pub | Bind the ingress socket for `addr`, honouring the optional multicast |
+| [`run`](src/codec_ingress.rs#L205) | async method | `CodecUdpInput` | pub | Run the ingress loop until `shutdown` is notified. |
+
+</details>
+
+<details>
+<summary><code>codec_tcp_ingress</code> (<code>src/codec_tcp_ingress.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/codec_tcp_ingress.rs#L108) | trait impl method | `Debug for CodecTcpIngressConfig` | trait |  |
+| [`default`](src/codec_tcp_ingress.rs#L121) | trait impl method | `Default for CodecTcpIngressConfig` | trait |  |
+| [`run`](src/codec_tcp_ingress.rs#L150) | async method | `CodecTcpInput` | pub | Run the accept loop until `shutdown` is notified. |
+| [`handle_connection`](src/codec_tcp_ingress.rs#L266) | async fn |  | private | Drive one accepted connection: read → delimit → validate → route, until |
+| [`route_frame`](src/codec_tcp_ingress.rs#L379) | async fn |  | private | Validate one delimited frame and route it, or drop + audit on decode |
+
+</details>
+
+<details>
+<summary><code>udp</code> (<code>src/udp.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`mask_addr`](src/udp.rs#L66) | fn |  | private | Mask off host bits from an IP address given a prefix length. |
+| [`new`](src/udp.rs#L100) | method | `CidrPrefix` | pub | Create a new CIDR prefix, normalizing host bits to zero. |
+| [`contains`](src/udp.rs#L115) | method | `CidrPrefix` | pub | Returns `true` if `ip` falls within this prefix. |
+| [`from_str`](src/udp.rs#L145) | trait impl method | `FromStr for CidrPrefix` | trait | Parse a CIDR prefix from `"addr/len"` notation (e.g. `"10.0.0.0/8"`). |
+| [`fmt`](src/udp.rs#L188) | trait impl method | `Debug for UdpInputConfig` | trait |  |
+| [`default`](src/udp.rs#L204) | trait impl method | `Default for UdpInputConfig` | trait |  |
+| [`with_rate_limit`](src/udp.rs#L221) | method | `UdpInputConfig` | pub | Set per-IP rate limit (packets per second). |
+| [`with_allowed_cidrs`](src/udp.rs#L231) | method | `UdpInputConfig` | pub | Set the source CIDR allowlist. |
+| [`with_max_identities`](src/udp.rs#L240) | method | `UdpInputConfig` | pub | Set the maximum number of concurrent synthetic UDP identities. |
+| [`with_sa_upgrade_observer`](src/udp.rs#L250) | method | `UdpInputConfig` | pub | Install the SA auto-upgrade observer. The callback fires once |
+| [`run`](src/udp.rs#L290) | async method | `UdpInput` | pub | Run the UDP input loop until `shutdown` is notified. |
+
+</details>
+
+<details>
+<summary><code>udp_common</code> (<code>src/udp_common.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`bind_multicast_socket_v4`](src/udp_common.rs#L58) | fn |  | pub | Bind an IPv4 UDP socket to `0.0.0.0:port` with `SO_REUSEADDR`, then join |
+| [`fmt`](src/udp_common.rs#L112) | trait impl method | `Debug for UdpAdmission` | trait |  |
+| [`new`](src/udp_common.rs#L127) | method | `UdpAdmission` | pub | Build an admission gate. |
+| [`admit`](src/udp_common.rs#L158) | method | `UdpAdmission` | pub | Apply the three checks in order and return the decision. |
+
+</details>
+
+<details>
+<summary><code>udp_multicast</code> (<code>src/udp_multicast.rs</code>): 11 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`parse`](src/udp_multicast.rs#L89) | method | `MulticastGroup` | pub | Parse a `host:port` form (e.g. `"239.2.3.1:6969"`) into a |
+| [`to_socket_string`](src/udp_multicast.rs#L112) | method | `MulticastGroup` | pub | Render the group back to `host:port` form for log/audit. |
+| [`from_str`](src/udp_multicast.rs#L120) | trait impl method | `FromStr for MulticastGroup` | trait |  |
+| [`default`](src/udp_multicast.rs#L161) | trait impl method | `Default for MulticastConfig` | trait |  |
+| [`enabled`](src/udp_multicast.rs#L177) | method | `MulticastConfig` | pub | Returns `true` when at least one multicast group is configured. |
+| [`bind_multicast_socket`](src/udp_multicast.rs#L201) | fn |  | private | Bind a UDP socket to `0.0.0.0:port`, set `SO_REUSEADDR`, then call |
+| [`run_one_group`](src/udp_multicast.rs#L214) | async fn |  | private | Run the receive loop for one multicast group socket. |
+| [`spawn_inbound`](src/udp_multicast.rs#L310) | fn |  | pub | Spawn one inbound listener task per configured group. |
+| [`looks_like_cot_xml`](src/udp_multicast.rs#L392) | fn |  | private | Detect whether `payload` is plausibly CoT XML. |
+| [`extract_uid`](src/udp_multicast.rs#L401) | fn |  | private | Best-effort extraction of `uid="…"` from CoT XML for audit. |
+| [`spawn_egress`](src/udp_multicast.rs#L429) | async fn |  | pub | Spawn the outbound rebroadcast egress task. |
+
+</details>
 <!-- END GENERATED -->

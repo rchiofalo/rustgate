@@ -123,6 +123,11 @@ quick-xml = "0.42"
 rumqttc = { version = "0.25", default-features = false }
 thiserror = "2"
 anyhow = "1"
+# xtask: reading crate sources for the generated README maps. syn 2 is the
+# version bindgen is pinned to (scripts/check-lock-pins.sh), so this adds no
+# new syn. span-locations gives each function's source line.
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 futures = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }

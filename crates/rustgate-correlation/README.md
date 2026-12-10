@@ -130,4 +130,148 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-router`](../rustgate-router/README.md)
 
 **Used by:** [`rustgate-admin`](../rustgate-admin/README.md), [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-correlation"]
+  c_m_20_lib_20_config["config"]
+  c_m_20_lib_20_engine["engine"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_fusion["fusion"]
+  c_m_20_lib_20_score["score"]
+  c_m_20_lib_20_types["types"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_config
+  c_m_20_lib_20_ --> c_m_20_lib_20_engine
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_fusion
+  c_m_20_lib_20_ --> c_m_20_lib_20_score
+  c_m_20_lib_20_ --> c_m_20_lib_20_types
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_engine
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_fusion
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_score
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_types
+  c_m_20_lib_20_engine -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_engine -.-> c_m_20_lib_20_fusion
+  c_m_20_lib_20_engine -.-> c_m_20_lib_20_score
+  c_m_20_lib_20_engine -.-> c_m_20_lib_20_types
+  c_m_20_lib_20_fusion -.-> c_m_20_lib_20_types
+  c_m_20_lib_20_score -.-> c_m_20_lib_20_fusion
+  class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_engine,c_m_20_lib_20_error,c_m_20_lib_20_fusion,c_m_20_lib_20_score,c_m_20_lib_20_types pipeline
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+44 functions in 7 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>config</code> (<code>src/config.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`default`](src/config.rs#L52) | trait impl method | `Default for CorrelationConfig` | trait |  |
+| [`default`](src/config.rs#L85) | trait impl method | `Default for KindThresholds` | trait |  |
+| [`default`](src/config.rs#L120) | trait impl method | `Default for FusionWeights` | trait |  |
+| [`sum`](src/config.rs#L133) | method | `FusionWeights` | pub | Sum of the four components. Used by the engine to renormalise |
+
+</details>
+
+<details>
+<summary><code>engine</code> (<code>src/engine.rs</code>): 28 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`push_source_capped`](src/engine.rs#L95) | fn |  | private | Append `track` to a fused entity's source list, evicting the stalest |
+| [`envelope`](src/engine.rs#L126) | trait impl method | `RTreeObject for EntityRef` | trait |  |
+| [`distance_2`](src/engine.rs#L132) | trait impl method | `PointDistance for EntityRef` | trait |  |
+| [`fmt`](src/engine.rs#L167) | trait impl method | `Debug for CorrelationEngine` | trait |  |
+| [`new`](src/engine.rs#L177) | method | `CorrelationEngine` | pub | Construct an engine with [`CorrelationConfig::default`]. |
+| [`with_config`](src/engine.rs#L182) | method | `CorrelationEngine` | pub | Construct an engine with operator-supplied configuration. |
+| [`len`](src/engine.rs#L196) | method | `CorrelationEngine` | pub | Number of fused entities currently tracked. Surfaced for |
+| [`is_empty`](src/engine.rs#L203) | method | `CorrelationEngine` | pub | `true` when the engine has no fused entities. Mirrors the |
+| [`snapshot`](src/engine.rs#L213) | method | `CorrelationEngine` | pub | Snapshot every currently-tracked fused entity. Cloned — |
+| [`query_at`](src/engine.rs#L220) | method | `CorrelationEngine` | pub | Range query — return every currently-tracked fused entity |
+| [`submit`](src/engine.rs#L255) | method | `CorrelationEngine` | pub | Submit an [`Entity`] for correlation. Returns the verdict — |
+| [`submit_at`](src/engine.rs#L263) | method | `CorrelationEngine` | pub | Variant of [`Self::submit`] with an explicit ingestion |
+| [`expire_stale`](src/engine.rs#L351) | method | `CorrelationEngine` | pub | Drop fused entities whose `last_update` is older than the |
+| [`spatial_candidates`](src/engine.rs#L378) | method | `CorrelationEngine` | private |  |
+| [`find_same_source`](src/engine.rs#L392) | method | `CorrelationEngine` | private |  |
+| [`update_source`](src/engine.rs#L409) | method | `CorrelationEngine` | private |  |
+| [`merge_into`](src/engine.rs#L453) | method | `CorrelationEngine` | private |  |
+| [`create_new`](src/engine.rs#L481) | method | `CorrelationEngine` | private |  |
+| [`bump_lru`](src/engine.rs#L518) | method | `CorrelationEngine` | private |  |
+| [`rebuild_spatial`](src/engine.rs#L522) | method | `CorrelationEngine` | private |  |
+| [`default`](src/engine.rs#L540) | trait impl method | `Default for CorrelationEngine` | trait |  |
+| [`metres_to_degrees`](src/engine.rs#L555) | fn |  | private |  |
+| [`position_in_wgs84`](src/engine.rs#L566) | fn |  | private |  |
+| [`threshold_for_kind`](src/engine.rs#L573) | fn |  | private |  |
+| [`renormalised_weights`](src/engine.rs#L582) | fn |  | private |  |
+| [`source_protocol_attr`](src/engine.rs#L595) | fn |  | private |  |
+| [`router_callback`](src/engine.rs#L614) | fn |  | pub | Convenience constructor for an [`rustgate_router::OnRouted`] |
+| [`_kind_thresholds_compile_check`](src/engine.rs#L641) | fn |  | pub | Compatibility helper used by [`KindThresholds::default`] tests |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>fusion</code> (<code>src/fusion.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`haversine_distance_m`](src/fusion.rs#L66) | fn |  | pub | Great-circle distance in metres between two WGS-84 points. |
+| [`position_weight`](src/fusion.rs#L92) | fn |  | pub | Inverse-variance weight for a source position based on the |
+| [`read_uncertainty`](src/fusion.rs#L113) | fn |  | private |  |
+| [`fuse_position`](src/fusion.rs#L134) | fn |  | pub | Inverse-variance weighted mean position across the supplied |
+| [`fuse_classification`](src/fusion.rs#L184) | fn |  | pub | Pick the most-specific [`EntityKind`] across the contributing |
+
+</details>
+
+<details>
+<summary><code>score</code> (<code>src/score.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`spatial_score`](src/score.rs#L46) | fn |  | pub | Triangular spatial score given the great-circle distance between |
+| [`temporal_score`](src/score.rs#L62) | fn |  | pub | Triangular temporal score given the wall-clock delta between the |
+| [`kinematic_score`](src/score.rs#L91) | fn |  | pub | Triangular kinematic score given the difference in metres-per- |
+| [`type_score`](src/score.rs#L114) | fn |  | pub | Type-compatibility score. Hard-edged: `1.0` if the two |
+| [`types_compatible`](src/score.rs#L136) | fn |  | pub | Boolean "can these two entity kinds correlate at all?" check. |
+
+</details>
+
+<details>
+<summary><code>types</code> (<code>src/types.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`next`](src/types.rs#L39) | method | `FusedEntityId` | pub(crate) | Allocate the next sequential ID against an atomic counter. |
+| [`fmt`](src/types.rs#L45) | trait impl method | `Display for FusedEntityId` | trait |  |
+
+</details>
 <!-- END GENERATED -->

@@ -83,4 +83,264 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-router`](../rustgate-router/README.md), [`rustgate-server`](../rustgate-server/README.md), [`rustgate-transport`](../rustgate-transport/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-mavlink"]
+  c_m_20_lib_20_codec["codec"]
+  c_m_20_lib_20_crc["crc"]
+  c_m_20_lib_20_crc__extra["crc_extra"]
+  c_m_20_lib_20_entity["entity"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_frame["frame"]
+  c_m_20_lib_20_listener["listener"]
+  c_m_20_lib_20_obligations["obligations"]
+  c_m_20_lib_20_rekey["rekey<br/>cfg(feature = #quot;mavlink-pq#quot;)"]
+  c_m_20_lib_20_signing["signing"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec
+  c_m_20_lib_20_ --> c_m_20_lib_20_crc
+  c_m_20_lib_20_ --> c_m_20_lib_20_crc__extra
+  c_m_20_lib_20_ --> c_m_20_lib_20_entity
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_frame
+  c_m_20_lib_20_ --> c_m_20_lib_20_listener
+  c_m_20_lib_20_ --> c_m_20_lib_20_obligations
+  c_m_20_lib_20_ --> c_m_20_lib_20_rekey
+  c_m_20_lib_20_ --> c_m_20_lib_20_signing
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_crc__extra
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_entity
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_frame
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_listener
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_obligations
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_rekey
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_signing
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_frame
+  c_m_20_lib_20_entity -.-> c_m_20_lib_20_crc
+  c_m_20_lib_20_entity -.-> c_m_20_lib_20_crc__extra
+  c_m_20_lib_20_entity -.-> c_m_20_lib_20_frame
+  c_m_20_lib_20_frame -.-> c_m_20_lib_20_crc
+  c_m_20_lib_20_frame -.-> c_m_20_lib_20_crc__extra
+  c_m_20_lib_20_frame -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_listener -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_listener -.-> c_m_20_lib_20_frame
+  c_m_20_lib_20_listener -.-> c_m_20_lib_20_obligations
+  c_m_20_lib_20_listener -.-> c_m_20_lib_20_signing
+  c_m_20_lib_20_obligations -.-> c_m_20_lib_20_crc
+  c_m_20_lib_20_obligations -.-> c_m_20_lib_20_crc__extra
+  c_m_20_lib_20_obligations -.-> c_m_20_lib_20_entity
+  c_m_20_lib_20_obligations -.-> c_m_20_lib_20_frame
+  c_m_20_lib_20_rekey -.-> c_m_20_lib_20_signing
+  c_m_20_lib_20_signing -.-> c_m_20_lib_20_frame
+  class c_m_20_lib_20_,c_m_20_lib_20_codec,c_m_20_lib_20_crc,c_m_20_lib_20_crc__extra,c_m_20_lib_20_entity,c_m_20_lib_20_error,c_m_20_lib_20_frame,c_m_20_lib_20_listener,c_m_20_lib_20_obligations,c_m_20_lib_20_signing,c_m_20_lib_20_rekey codecs
+  class c_m_20_lib_20_rekey gated
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+104 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/codec.rs#L37) | method | `MavlinkCodec` | pub | Construct a fresh codec. Stateless — every caller can share a |
+| [`protocol_id`](src/codec.rs#L43) | trait impl method | `Codec for MavlinkCodec` | trait |  |
+| [`framing`](src/codec.rs#L47) | trait impl method | `Codec for MavlinkCodec` | trait |  |
+| [`decode_payload`](src/codec.rs#L51) | trait impl method | `Codec for MavlinkCodec` | trait |  |
+| [`encode_payload`](src/codec.rs#L59) | trait impl method | `Codec for MavlinkCodec` | trait |  |
+| [`detect`](src/codec.rs#L65) | trait impl method | `Codec for MavlinkCodec` | trait |  |
+
+</details>
+
+<details>
+<summary><code>crc</code> (<code>src/crc.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`accumulate`](src/crc.rs#L11) | fn |  | private | Fold one byte into a running CRC-16/MCRF4XX. |
+| [`crc16_mcrf4xx`](src/crc.rs#L26) | fn |  | pub | CRC-16/MCRF4XX over `data`, finishing with the per-message |
+
+</details>
+
+<details>
+<summary><code>crc_extra</code> (<code>src/crc_extra.rs</code>): 1 function</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`crc_extra`](src/crc_extra.rs#L94) | fn |  | pub | Lookup the CRC-EXTRA byte for a given MAVLink `MSG_ID`. |
+
+</details>
+
+<details>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 22 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`to_entity`](src/entity.rs#L204) | trait impl method | `EntityCodec for MavlinkEntityCodec` | trait |  |
+| [`from_entity`](src/entity.rs#L208) | trait impl method | `EntityCodec for MavlinkEntityCodec` | trait |  |
+| [`from_byte`](src/entity.rs#L255) | method | `MavType` | private | Decode the byte at HEARTBEAT payload offset 4 into the typed |
+| [`to_entity_kind`](src/entity.rs#L289) | method | `MavType` | private | Coarse [`EntityKind`] dispatch matching the table in the module |
+| [`decode_frame`](src/entity.rs#L323) | fn |  | private | Decode a MAVLink frame into the canonical [`Entity`] shape. |
+| [`parse_header`](src/entity.rs#L364) | fn |  | private | Parse the v1 / v2 framing header so callers can dispatch on |
+| [`decode_heartbeat`](src/entity.rs#L432) | fn |  | private | Decode a HEARTBEAT (`MSG_ID = 0`) frame into an [`Entity`]. |
+| [`decode_global_position_int`](src/entity.rs#L498) | fn |  | private | Decode a `GLOBAL_POSITION_INT` (`MSG_ID = 33`) frame into an |
+| [`decode_global_velocity`](src/entity.rs#L644) | fn |  | private | Resolve `(vx, vy)` cm/s to a polar `(speed_m_s, course_deg)` pair. |
+| [`base_attributes`](src/entity.rs#L673) | fn |  | private | Build the base `mavlink.system_id` / `mavlink.component_id` / |
+| [`format_uid`](src/entity.rs#L691) | fn |  | private | Format the canonical Entity UID for a MAVLink originator. |
+| [`parse_uid`](src/entity.rs#L700) | fn |  | private | Parse the `system_id` / `component_id` pair out of an Entity UID |
+| [`encode_global_position_int`](src/entity.rs#L717) | fn |  | private | Encode a position-bearing [`Entity`] as a `GLOBAL_POSITION_INT` |
+| [`velocity_to_wire`](src/entity.rs#L807) | fn |  | private | Resolve `(speed_m_s, course_deg)` back into the wire-format |
+| [`clamp_to_i16`](src/entity.rs#L848) | fn |  | private | Clamp an `f64` to the `i16` envelope without panicking on values |
+| [`clamp_to_u16`](src/entity.rs#L864) | fn |  | private | Clamp an `f64` to the `u16` envelope. Used for the `hdg_cdeg` |
+| [`scale_to_i32`](src/entity.rs#L877) | fn |  | private | Scale an `f64` value by `scale` and round to `i32` without |
+| [`read_u32_le`](src/entity.rs#L893) | fn |  | private |  |
+| [`read_i32_le`](src/entity.rs#L898) | fn |  | private |  |
+| [`read_i16_le`](src/entity.rs#L903) | fn |  | private |  |
+| [`read_u16_le`](src/entity.rs#L908) | fn |  | private |  |
+| [`mav_msg_supported`](src/entity.rs#L918) | fn |  | pub | Returns `true` for the `MSG_ID` values this codec maps into the |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 1 function</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from`](src/error.rs#L119) | trait impl method | `From<MavlinkError> for Error` | trait |  |
+
+</details>
+
+<details>
+<summary><code>frame</code> (<code>src/frame.rs</code>): 19 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_magic`](src/frame.rs#L234) | method | `MavlinkVersion` | pub | Classify a frame by its first byte. |
+| [`fmt`](src/frame.rs#L297) | trait impl method | `Debug for MavlinkFrameCodec` | trait |  |
+| [`default`](src/frame.rs#L323) | trait impl method | `Default for MavlinkFrameCodec` | trait |  |
+| [`new`](src/frame.rs#L342) | method | `MavlinkFrameCodec` | pub | Construct a fresh codec with no pending state. |
+| [`with_require_signing`](src/frame.rs#L354) | method | `MavlinkFrameCodec` | pub | Set whether v2 frames without the SIGNED INCOMPAT bit are |
+| [`with_allow_v1`](src/frame.rs#L368) | method | `MavlinkFrameCodec` | pub | Set whether MAVLink v1 frames are accepted. |
+| [`requires_signing`](src/frame.rs#L375) | method | `MavlinkFrameCodec` | pub | Returns `true` if the codec rejects unsigned v2 frames. |
+| [`allows_v1`](src/frame.rs#L381) | method | `MavlinkFrameCodec` | pub | Returns `true` if the codec accepts v1 frames. |
+| [`with_on_heartbeat`](src/frame.rs#L397) | method | `MavlinkFrameCodec` | pub | Install a callback fired once per successfully-decoded HEARTBEAT |
+| [`has_heartbeat_observer`](src/frame.rs#L404) | method | `MavlinkFrameCodec` | pub | Returns `true` if a HEARTBEAT observer is installed. |
+| [`with_on_rejection`](src/frame.rs#L420) | method | `MavlinkFrameCodec` | pub | Install a callback fired once per frame the codec rejected at |
+| [`has_rejection_observer`](src/frame.rs#L427) | method | `MavlinkFrameCodec` | pub | Returns `true` if a rejection observer is installed. |
+| [`reject`](src/frame.rs#L435) | method | `MavlinkFrameCodec` | private | Internal helper: notify the rejection observer (if installed) |
+| [`resolve_total_len`](src/frame.rs#L453) | method | `MavlinkFrameCodec` | private | Parse just enough of the header to know how long the frame is. |
+| [`decode`](src/frame.rs#L553) | trait impl method | `Decoder for MavlinkFrameCodec` | trait |  |
+| [`crc_matches`](src/frame.rs#L664) | fn |  | private | Whether `frame`'s CRC trailer matches CRC-16/MCRF4XX over `LEN` |
+| [`parse_msg_id`](src/frame.rs#L691) | fn |  | private | Extract the `MSG_ID` field from a fully-decoded MAVLink frame. |
+| [`parse_heartbeat_fields`](src/frame.rs#L726) | fn |  | private | Extract `(system_id, component_id, autopilot, vehicle_type)` from a |
+| [`encode`](src/frame.rs#L785) | trait impl method | `Encoder<BytesMut> for MavlinkFrameCodec` | trait |  |
+
+</details>
+
+<details>
+<summary><code>listener</code> (<code>src/listener.rs</code>): 19 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`to_core`](src/listener.rs#L109) | method | `MavlinkDestination` | private | Project onto the core routing [`Destination`]. |
+| [`new`](src/listener.rs#L134) | method | `LinkRegistry` | pub | Create an empty registry. |
+| [`with_link`](src/listener.rs#L140) | method | `LinkRegistry` | pub | Register the identity for a `link_id`. |
+| [`with_v1_fallback`](src/listener.rs#L151) | method | `LinkRegistry` | pub | Set the shared identity applied to admitted v1 frames. |
+| [`resolve`](src/listener.rs#L158) | method | `LinkRegistry` | pub | Resolve the identity for a verified `link_id`. |
+| [`v1_fallback`](src/listener.rs#L164) | method | `LinkRegistry` | pub | The shared v1 fallback identity, if configured. |
+| [`credential_message`](src/listener.rs#L188) | fn |  | private | The name of the credential-bearing message `msg_id`, if it is one. |
+| [`is_skippable`](src/listener.rs#L202) | fn |  | private | Whether a decode error rejects one frame without saying anything |
+| [`codec`](src/listener.rs#L232) | method | `MavlinkListenerConfig` | private | Build the framing codec matching this listener's signing policy. |
+| [`process_frame`](src/listener.rs#L252) | method | `ListenerCtx` | private | Verify, identity-resolve, and route one decoded frame. |
+| [`process_v2`](src/listener.rs#L262) | method | `ListenerCtx` | private |  |
+| [`process_v1`](src/listener.rs#L289) | method | `ListenerCtx` | private |  |
+| [`drop_credential`](src/listener.rs#L310) | method | `ListenerCtx` | private | Drop `frame` if its message carries a credential (#1854), with an |
+| [`deliver`](src/listener.rs#L323) | method | `ListenerCtx` | private |  |
+| [`spawn_udp_listener`](src/listener.rs#L349) | async fn |  | pub | Spawn a UDP MAVLink listener, returning a drainable subsystem handle. |
+| [`spawn_tcp_listener`](src/listener.rs#L395) | async fn |  | pub | Spawn a TCP MAVLink listener, returning a drainable subsystem handle. |
+| [`destination_kind`](src/listener.rs#L441) | method | `MavlinkListenerConfig` | private | Stable destination tag for structured logs. |
+| [`drain_datagram`](src/listener.rs#L451) | method | `ListenerCtx` | private | Decode and process every complete frame in a single UDP datagram. |
+| [`handle_tcp_connection`](src/listener.rs#L475) | async fn |  | private | Read-loop for a single MAVLink TCP connection. |
+
+</details>
+
+<details>
+<summary><code>obligations</code> (<code>src/obligations.rs</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`crc_offset`](src/obligations.rs#L95) | method | `Header` | private | Byte offset of the 2-byte CRC trailer. |
+| [`parse_header`](src/obligations.rs#L104) | fn |  | private | Parse just enough of a frame header to find the message ID and CRC. |
+| [`classification`](src/obligations.rs#L274) | fn |  | pub | The classification of `msg_id`, or `None` if it is not in |
+| [`frame_flags`](src/obligations.rs#L284) | fn |  | private | The flags of `frame`'s message, failing closed to [`UNCLASSIFIED`] |
+| [`carries_position`](src/obligations.rs#L294) | fn |  | pub | Whether `frame` may carry a position, so `MaskPoint` and |
+| [`is_command_frame`](src/obligations.rs#L302) | fn |  | pub | Whether `frame` is a command the `MaskCommand` obligation must refuse |
+| [`carries_identity`](src/obligations.rs#L310) | fn |  | pub | Whether `frame` may carry an operator or device identity, a |
+| [`frame_msg_id`](src/obligations.rs#L316) | fn |  | pub | The message ID of `frame`, if its header parses. |
+| [`mask_position`](src/obligations.rs#L331) | fn |  | pub | Zero the position fields of a `GLOBAL_POSITION_INT` frame and recompute |
+| [`mask_as_heartbeat`](src/obligations.rs#L375) | fn |  | pub | Build a benign zeroed `HEARTBEAT` (MSG_ID 0) frame that replaces a |
+
+</details>
+
+<details>
+<summary><code>rekey</code> (<code>src/rekey.rs</code>, <code>cfg(feature = "mavlink-pq")</code>): 10 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/rekey.rs#L130) | trait impl method | `Debug for MavlinkRekeyPayload` | trait |  |
+| [`generate_keypair`](src/rekey.rs#L209) | fn |  | pub | Generate a fresh ML-KEM-768 keypair. |
+| [`algorithm`](src/rekey.rs#L223) | fn |  | private | The ML-KEM-768 algorithm handle. |
+| [`rekey_aad`](src/rekey.rs#L228) | fn |  | private | Compute the AEAD AAD: `algorithm_id ‖ SHA-256(mlkem_ct)[..8]`. |
+| [`derive_wrap_key`](src/rekey.rs#L238) | fn |  | private | Derive the 32-byte wrap key from the bootstrap PSK and the KEM shared |
+| [`seal`](src/rekey.rs#L259) | fn |  | pub | Seal a rekey payload into an envelope for a receiver identified by its |
+| [`fmt`](src/rekey.rs#L313) | trait impl method | `Debug for RekeyReceiver` | trait |  |
+| [`new`](src/rekey.rs#L326) | method | `RekeyReceiver` | pub | Build a receiver from an in-memory decapsulation key and bootstrap |
+| [`from_decap_bytes`](src/rekey.rs#L340) | method | `RekeyReceiver` | pub | Build a receiver from the decapsulation key's byte encoding. |
+| [`open`](src/rekey.rs#L362) | method | `RekeyReceiver` | pub | Open and authenticate a rekey envelope, returning the delivered |
+
+</details>
+
+<details>
+<summary><code>signing</code> (<code>src/signing.rs</code>): 14 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/signing.rs#L187) | trait impl method | `Debug for SigningKeyStore` | trait |  |
+| [`default`](src/signing.rs#L201) | trait impl method | `Default for SigningKeyStore` | trait |  |
+| [`new`](src/signing.rs#L210) | method | `SigningKeyStore` | pub | Create an empty store with the default replay capacity |
+| [`with_replay_capacity`](src/signing.rs#L218) | method | `SigningKeyStore` | pub | Create an empty store with a caller-chosen replay-table capacity. |
+| [`insert_key`](src/signing.rs#L229) | method | `SigningKeyStore` | pub | Register (or replace) the signing key for a `LINK_ID`. |
+| [`contains_link`](src/signing.rs#L235) | method | `SigningKeyStore` | pub | Whether a signing key is registered for `link_id`. |
+| [`len`](src/signing.rs#L241) | method | `SigningKeyStore` | pub | Number of registered links. |
+| [`is_empty`](src/signing.rs#L247) | method | `SigningKeyStore` | pub | Whether no signing keys are registered. |
+| [`verify`](src/signing.rs#L268) | method | `SigningKeyStore` | pub | Verify a signed MAVLink v2 frame and record its timestamp. |
+| [`resign`](src/signing.rs#L326) | method | `SigningKeyStore` | pub | Re-sign an already-signed v2 frame with a fresh `link_id` and |
+| [`parse`](src/signing.rs#L356) | method | `SignedFrameParts` | private |  |
+| [`compute_signature`](src/signing.rs#L401) | fn |  | pub | Compute the 6-byte MAVLink v2 signature over an already-assembled |
+| [`sign_through_crc`](src/signing.rs#L416) | fn |  | private | Build a signed v2 frame from a header-through-CRC body, appending the |
+| [`signing_timestamp`](src/signing.rs#L438) | fn |  | pub | Convert a wall-clock instant into a MAVLink 48-bit signing timestamp |
+
+</details>
 <!-- END GENERATED -->

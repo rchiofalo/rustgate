@@ -117,4 +117,128 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-dis"]
+  c_m_20_lib_20_codec["codec"]
+  c_m_20_lib_20_coord["coord"]
+  c_m_20_lib_20_entity__state["entity_state"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_header["header"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_codec
+  c_m_20_lib_20_ --> c_m_20_lib_20_coord
+  c_m_20_lib_20_ --> c_m_20_lib_20_entity__state
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_header
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_codec
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_coord
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_entity__state
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_header
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_coord
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_entity__state
+  c_m_20_lib_20_codec -.-> c_m_20_lib_20_header
+  c_m_20_lib_20_entity__state -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_entity__state -.-> c_m_20_lib_20_header
+  c_m_20_lib_20_header -.-> c_m_20_lib_20_error
+  class c_m_20_lib_20_,c_m_20_lib_20_codec,c_m_20_lib_20_coord,c_m_20_lib_20_entity__state,c_m_20_lib_20_error,c_m_20_lib_20_header codecs
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+35 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 14 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`to_entity`](src/codec.rs#L98) | trait impl method | `EntityCodec for DisCodec` | trait |  |
+| [`from_entity`](src/codec.rs#L102) | trait impl method | `EntityCodec for DisCodec` | trait |  |
+| [`decode_entity_state`](src/codec.rs#L115) | fn |  | private | Decode an Entity State PDU into the canonical [`Entity`] shape. |
+| [`ecef_position`](src/codec.rs#L157) | fn |  | private | Convert ECEF Cartesian metres to a [`Position`] in WGS-84 |
+| [`linear_velocity_to_canonical`](src/codec.rs#L177) | fn |  | private | Convert a linear-velocity Cartesian triplet (m/s) into the |
+| [`classify_kind`](src/codec.rs#L199) | fn |  | private | Map the IEEE 1278.1 entity-type kind / domain pair to the |
+| [`populate_attributes`](src/codec.rs#L223) | fn |  | private | Populate the `Entity::attributes` bag with every decoded field. |
+| [`insert_entity_type`](src/codec.rs#L315) | fn |  | private | Insert the seven scalar fields of an [`EntityType`] under a |
+| [`encode_entity_state`](src/codec.rs#L351) | fn |  | private | Encode an [`Entity`] as an Entity State PDU. |
+| [`parse_entity_id`](src/codec.rs#L496) | fn |  | private | Recover the (site, application, entity) triple from a UID matching |
+| [`entity_id_from_attrs`](src/codec.rs#L516) | fn |  | private | Recover the (site, application, entity) triple from the |
+| [`entity_type_from_attrs`](src/codec.rs#L527) | fn |  | private | Recover an [`EntityType`] from the attribute-bag carry under the |
+| [`attr_int`](src/codec.rs#L546) | fn |  | private | Look up an integer attribute under the `dis.<key>` namespace. |
+| [`attr_float`](src/codec.rs#L554) | fn |  | private | Look up a float attribute under the `dis.<key>` namespace. |
+
+</details>
+
+<details>
+<summary><code>coord</code> (<code>src/coord.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`wgs84_to_ecef`](src/coord.rs#L66) | fn |  | pub | Convert WGS-84 geodetic coordinates to ECEF Cartesian metres. |
+| [`ecef_to_wgs84`](src/coord.rs#L104) | fn |  | pub | Convert ECEF Cartesian metres to WGS-84 geodetic coordinates. |
+
+</details>
+
+<details>
+<summary><code>entity_state</code> (<code>src/entity_state.rs</code>): 12 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`decode`](src/entity_state.rs#L83) | method | `EntityId` | pub | Decode the 6-byte wire form from `buf`. |
+| [`encode_into`](src/entity_state.rs#L99) | method | `EntityId` | pub | Append the 6-byte wire form to `out`. |
+| [`from_u8`](src/entity_state.rs#L130) | method | `ForceId` | pub | Decode a wire byte into a typed [`ForceId`]. |
+| [`to_u8`](src/entity_state.rs#L143) | method | `ForceId` | pub | Convert back to the wire byte. Round-trips |
+| [`decode`](src/entity_state.rs#L183) | method | `EntityType` | pub | Decode the 8-byte wire form from `buf`. |
+| [`encode_into`](src/entity_state.rs#L203) | method | `EntityType` | pub | Append the 8-byte wire form to `out`. |
+| [`decode`](src/entity_state.rs#L239) | method | `DeadReckoningParameters` | pub | Decode the 40-byte wire form from `buf`. |
+| [`encode_into`](src/entity_state.rs#L269) | method | `DeadReckoningParameters` | pub | Append the 40-byte wire form to `out`. |
+| [`decode`](src/entity_state.rs#L353) | method | `EntityStatePdu` | pub | Decode an Entity State PDU (header + body) from `buf`. |
+| [`encode`](src/entity_state.rs#L454) | method | `EntityStatePdu` | pub | Encode the Entity State PDU into a freshly-allocated `Vec<u8>`. |
+| [`decode_marking`](src/entity_state.rs#L507) | fn |  | private | Decode the 11-byte marking field as ASCII, stripping trailing |
+| [`encode_marking`](src/entity_state.rs#L522) | fn |  | private | Encode the marking string into 11 bytes, NUL-padding short |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>header</code> (<code>src/header.rs</code>): 7 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_u8`](src/header.rs#L68) | method | `PduType` | pub | Decode a wire byte into a typed [`PduType`]. |
+| [`to_u8`](src/header.rs#L78) | method | `PduType` | pub | Convert back to the wire byte. Round-trips |
+| [`from_u8`](src/header.rs#L111) | method | `ProtocolFamily` | pub | Decode a wire byte into a typed [`ProtocolFamily`]. |
+| [`to_u8`](src/header.rs#L120) | method | `ProtocolFamily` | pub | Convert back to the wire byte. |
+| [`new`](src/header.rs#L166) | method | `PduHeader` | pub | Build a new header for the given PDU type and length, defaulting |
+| [`decode`](src/header.rs#L182) | method | `PduHeader` | pub | Decode the 12-byte common header from the start of `buf`. |
+| [`encode_into`](src/header.rs#L212) | method | `PduHeader` | pub | Encode the header into the supplied byte sink. |
+
+</details>
 <!-- END GENERATED -->

@@ -138,4 +138,117 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-router`](../rustgate-router/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-lattice"]
+  c_m_20_lib_20_bridge["bridge"]
+  c_m_20_lib_20_config["config"]
+  c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_wiring["wiring"]
+  c_m_20_lib_20_mock["mock<br/>cfg(feature = #quot;lattice-mock#quot;)"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_bridge
+  c_m_20_lib_20_ --> c_m_20_lib_20_config
+  c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_wiring
+  c_m_20_lib_20_ --> c_m_20_lib_20_mock
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_bridge
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_mock
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_wiring
+  c_m_20_lib_20_bridge -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_config -.-> c_m_20_lib_20_bridge
+  c_m_20_lib_20_wiring -.-> c_m_20_lib_20_bridge
+  c_m_20_lib_20_wiring -.-> c_m_20_lib_20_config
+  c_m_20_lib_20_mock -.-> c_m_20_lib_20_bridge
+  c_m_20_lib_20_mock -.-> c_m_20_lib_20_error
+  class c_m_20_lib_20_,c_m_20_lib_20_bridge,c_m_20_lib_20_config,c_m_20_lib_20_error,c_m_20_lib_20_wiring,c_m_20_lib_20_mock partners
+  class c_m_20_lib_20_mock gated
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+23 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>bridge</code> (<code>src/bridge.rs</code>): 5 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`backend_name`](src/bridge.rs#L49) | trait method | `trait LatticeBridge` | pub | Symbolic backend name (`"mock"`, `"real-grpc"`, ...). |
+| [`publish_entity`](src/bridge.rs#L59) | async trait method | `trait LatticeBridge` | pub | Publish a single tactical [`Entity`] outbound to Lattice. |
+| [`subscribe_entities`](src/bridge.rs#L69) | async trait method | `trait LatticeBridge` | pub | Subscribe to inbound entities matching `filter`. |
+| [`report_health`](src/bridge.rs#L77) | async trait method | `trait LatticeBridge` | pub | Report rustgate's local health to Lattice. |
+| [`contains`](src/bridge.rs#L187) | method | `GeoBbox` | pub | Returns `true` when `pos` is inside the bounding box (inclusive). |
+
+</details>
+
+<details>
+<summary><code>config</code> (<code>src/config.rs</code>): 3 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`default_batch_size`](src/config.rs#L92) | fn |  | private |  |
+| [`default_health_interval_secs`](src/config.rs#L96) | fn |  | private |  |
+| [`validate`](src/config.rs#L106) | method | `LatticeConfig` | pub | Validate operator-supplied values that `serde` cannot enforce. |
+
+</details>
+
+<details>
+<summary><code>error</code> (<code>src/error.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>wiring</code> (<code>src/wiring.rs</code>): 6 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`spawn_outbound_task`](src/wiring.rs#L72) | fn |  | pub | Spawn the outbound publish task. |
+| [`spawn_inbound_task`](src/wiring.rs#L151) | fn |  | pub | Spawn the inbound subscription task. |
+| [`is_position_or_track`](src/wiring.rs#L216) | fn |  | private | Returns `true` for messages that the outbound task should publish |
+| [`message_to_entity`](src/wiring.rs#L229) | fn |  | private | Build a [`Entity`] from a [`RoutableMessage`]. |
+| [`entity_to_message`](src/wiring.rs#L249) | fn |  | private | Build a [`RoutableMessage`] from a [`Entity`]. |
+| [`geo_position_from_pair`](src/wiring.rs#L291) | fn |  | pub | Construct a [`GeoPosition`] from a `(lat, lon)` pair, dropping |
+
+</details>
+
+<details>
+<summary><code>mock</code> (<code>src/mock.rs</code>, <code>cfg(feature = "lattice-mock")</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`new`](src/mock.rs#L52) | method | `MockLatticeBridge` | pub | Construct a fresh mock bridge with an empty publish log and |
+| [`inject_inbound`](src/mock.rs#L67) | async method | `MockLatticeBridge` | pub | Drop a synthetic inbound entity into the bridge's queue. |
+| [`published_snapshot`](src/mock.rs#L82) | method | `MockLatticeBridge` | pub | Snapshot of every entity published outbound so far. |
+| [`health_snapshot`](src/mock.rs#L90) | method | `MockLatticeBridge` | pub | Snapshot of every health report submitted so far. |
+| [`backend_name`](src/mock.rs#L100) | trait impl method | `LatticeBridge for MockLatticeBridge` | trait |  |
+| [`publish_entity`](src/mock.rs#L104) | async trait impl method | `LatticeBridge for MockLatticeBridge` | trait |  |
+| [`subscribe_entities`](src/mock.rs#L112) | async trait impl method | `LatticeBridge for MockLatticeBridge` | trait |  |
+| [`report_health`](src/mock.rs#L136) | async trait impl method | `LatticeBridge for MockLatticeBridge` | trait |  |
+| [`filter_matches`](src/mock.rs#L151) | fn |  | private | Returns true when `entity` passes `filter`. |
+
+</details>
 <!-- END GENERATED -->

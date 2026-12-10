@@ -85,4 +85,169 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
+
+## Inside the crate
+
+```mermaid
+flowchart LR
+  classDef foundation fill:#e8f5e9,stroke:#2e7d32,color:#1b3a1d
+  classDef transports fill:#e3f2fd,stroke:#1565c0,color:#0d2a4a
+  classDef codecs fill:#fffde7,stroke:#f9a825,color:#3e2f00
+  classDef partners fill:#f3e5f5,stroke:#6a1b9a,color:#2e0a3a
+  classDef pipeline fill:#fff3e0,stroke:#ef6c00,color:#4a2600
+  classDef ops fill:#eceff1,stroke:#455a64,color:#1c262b
+  classDef focus stroke-width:4px
+  classDef gated stroke-dasharray:4 3
+  c_m_20_lib_20_["rustgate-asterix"]
+  c_m_20_lib_20_cat021["cat021"]
+  c_m_20_lib_20_cat048["cat048"]
+  c_m_20_lib_20_cat062["cat062"]
+  c_m_20_lib_20_entity["entity"]
+  c_m_20_lib_20_ --> c_m_20_lib_20_cat021
+  c_m_20_lib_20_ --> c_m_20_lib_20_cat048
+  c_m_20_lib_20_ --> c_m_20_lib_20_cat062
+  c_m_20_lib_20_ --> c_m_20_lib_20_entity
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_cat021
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_cat048
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_cat062
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_entity
+  c_m_20_lib_20_cat048 -.-> c_m_20_lib_20_cat062
+  c_m_20_lib_20_entity -.-> c_m_20_lib_20_cat021
+  c_m_20_lib_20_entity -.-> c_m_20_lib_20_cat048
+  c_m_20_lib_20_entity -.-> c_m_20_lib_20_cat062
+  class c_m_20_lib_20_,c_m_20_lib_20_cat021,c_m_20_lib_20_cat048,c_m_20_lib_20_cat062,c_m_20_lib_20_entity codecs
+```
+
+Solid arrows: a module and the modules inside it. Dashed arrows: one module uses another. A dashed border marks a module behind a `cfg` gate. Read from the source.
+
+### Functions
+
+88 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods and functions nested in other functions, and functions written inside a `macro_rules!` body in this crate. Functions that a macro from another crate generates are not, since only this crate's source is read. Each name links to its line in the source.
+
+<details>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
+<summary><code>cat021</code> (<code>src/cat021.rs</code>): 29 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`decode_cat021`](src/cat021.rs#L169) | fn |  | pub | Decode an ASTERIX datablock containing one or more CAT-021 records. |
+| [`decode_record`](src/cat021.rs#L204) | fn |  | private |  |
+| [`len`](src/cat021.rs#L227) | method | `Fspec` | private |  |
+| [`bit`](src/cat021.rs#L231) | method | `Fspec` | private |  |
+| [`parse_fspec`](src/cat021.rs#L239) | fn |  | private |  |
+| [`decode_field`](src/cat021.rs#L269) | fn |  | private | Per-FRN dispatch for CAT-021 v0.26 UAP. Issue-#1121 MVP decodes the |
+| [`decode_data_source_id`](src/cat021.rs#L329) | fn |  | private |  |
+| [`decode_time_of_day`](src/cat021.rs#L342) | fn |  | private |  |
+| [`decode_position_wgs84`](src/cat021.rs#L354) | fn |  | private |  |
+| [`decode_target_address`](src/cat021.rs#L377) | fn |  | private |  |
+| [`decode_flight_level`](src/cat021.rs#L389) | fn |  | private |  |
+| [`decode_target_identification`](src/cat021.rs#L402) | fn |  | private |  |
+| [`decode_icao_6bit_char`](src/cat021.rs#L445) | fn |  | private | ICAO Annex 10 6-bit alphabet → Unicode char. |
+| [`skip_fixed`](src/cat021.rs#L456) | fn |  | private |  |
+| [`skip_extended`](src/cat021.rs#L461) | fn |  | private |  |
+| [`skip_compound`](src/cat021.rs#L489) | fn |  | private | Compound items in CAT-021 carry a primary subfield bitmap (itself |
+| [`skip_re_sp`](src/cat021.rs#L497) | fn |  | private |  |
+| [`take_fixed`](src/cat021.rs#L527) | fn |  | private |  |
+| [`encode_cat021`](src/cat021.rs#L612) | fn |  | pub | Encode a slice of CAT-021 reports as a single ASTERIX datablock. |
+| [`encode_cat021_into`](src/cat021.rs#L627) | fn |  | pub | Zero-extra-allocation variant of [`encode_cat021`] that appends to |
+| [`encode_record`](src/cat021.rs#L658) | fn |  | private |  |
+| [`compute_fspec`](src/cat021.rs#L723) | fn |  | private | Compute the FSPEC octet chain for a set of FRNs, the inverse of |
+| [`encode_time_of_day`](src/cat021.rs#L745) | fn |  | private |  |
+| [`encode_position_wgs84`](src/cat021.rs#L766) | fn |  | private |  |
+| [`pack_i24`](src/cat021.rs#L784) | fn |  | private | Pack a degrees value into a 24-bit signed integer, the inverse of |
+| [`encode_target_address`](src/cat021.rs#L803) | fn |  | private |  |
+| [`encode_flight_level`](src/cat021.rs#L814) | fn |  | private |  |
+| [`encode_target_identification`](src/cat021.rs#L832) | fn |  | private |  |
+| [`encode_icao_6bit_char`](src/cat021.rs#L878) | fn |  | private | Inverse of [`decode_icao_6bit_char`]. Returns `None` for any |
+
+</details>
+
+<details>
+<summary><code>cat048</code> (<code>src/cat048.rs</code>): 19 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`decode_cat048`](src/cat048.rs#L180) | fn |  | pub | Decode an ASTERIX datablock containing one or more CAT-048 records. |
+| [`decode_record`](src/cat048.rs#L215) | fn |  | private |  |
+| [`len`](src/cat048.rs#L238) | method | `Fspec` | private |  |
+| [`bit`](src/cat048.rs#L242) | method | `Fspec` | private |  |
+| [`parse_fspec`](src/cat048.rs#L250) | fn |  | private |  |
+| [`decode_field`](src/cat048.rs#L281) | fn |  | private | Per-FRN dispatch for CAT-048 v1.31 UAP. Issue-#1121 MVP decodes the |
+| [`decode_time_of_day`](src/cat048.rs#L324) | fn |  | private |  |
+| [`decode_position_polar`](src/cat048.rs#L336) | fn |  | private |  |
+| [`decode_mode_3a`](src/cat048.rs#L355) | fn |  | private |  |
+| [`decode_flight_level`](src/cat048.rs#L379) | fn |  | private |  |
+| [`decode_aircraft_address`](src/cat048.rs#L399) | fn |  | private |  |
+| [`decode_aircraft_identification`](src/cat048.rs#L411) | fn |  | private |  |
+| [`decode_track_number`](src/cat048.rs#L439) | fn |  | private |  |
+| [`decode_icao_6bit_char`](src/cat048.rs#L463) | fn |  | private | ICAO Annex 10 6-bit alphabet → Unicode char. |
+| [`skip_fixed`](src/cat048.rs#L474) | fn |  | private |  |
+| [`skip_extended`](src/cat048.rs#L479) | fn |  | private |  |
+| [`skip_compound`](src/cat048.rs#L507) | fn |  | private | Compound items in CAT-048 carry a primary subfield bitmap (itself |
+| [`skip_re_sp`](src/cat048.rs#L515) | fn |  | private |  |
+| [`take_fixed`](src/cat048.rs#L545) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>cat062</code> (<code>src/cat062.rs</code>): 21 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`as_octal`](src/cat062.rs#L171) | method | `Mode3aCode` | pub | Render the Mode 3/A code as a 4-digit octal string (zero-padded). |
+| [`altitude_feet`](src/cat062.rs#L187) | method | `ModeCCode` | pub | Altitude in feet (LSB conversion: wire LSB = 25 ft). |
+| [`flight_level`](src/cat062.rs#L192) | method | `ModeCCode` | pub | Altitude expressed as flight level (hundreds of feet). |
+| [`decode_cat062`](src/cat062.rs#L265) | fn |  | pub | Decode an ASTERIX datablock containing one or more CAT-062 records. |
+| [`decode_record`](src/cat062.rs#L304) | fn |  | private | Decode one CAT-062 record. Returns the decoded track and the number |
+| [`len`](src/cat062.rs#L330) | method | `Fspec` | private |  |
+| [`bit`](src/cat062.rs#L334) | method | `Fspec` | private |  |
+| [`parse_fspec`](src/cat062.rs#L345) | fn |  | private | Parse the FSPEC at the start of `record`. Returns the parsed bitmap |
+| [`decode_field`](src/cat062.rs#L378) | fn |  | private | Dispatch a per-FRN decoder. Returns the new cursor. |
+| [`decode_time_of_day`](src/cat062.rs#L428) | fn |  | private |  |
+| [`decode_position_wgs84`](src/cat062.rs#L440) | fn |  | private |  |
+| [`decode_velocity_cartesian`](src/cat062.rs#L460) | fn |  | private |  |
+| [`decode_mode_3a`](src/cat062.rs#L476) | fn |  | private |  |
+| [`decode_track_number`](src/cat062.rs#L503) | fn |  | private |  |
+| [`decode_track_status`](src/cat062.rs#L518) | fn |  | private |  |
+| [`decode_mode_c_altitude`](src/cat062.rs#L569) | fn |  | private |  |
+| [`skip_fixed`](src/cat062.rs#L595) | fn |  | private |  |
+| [`skip_extended`](src/cat062.rs#L602) | fn |  | private | Skip an extended-length field whose length is determined by the FX |
+| [`skip_compound`](src/cat062.rs#L634) | fn |  | private | Skip a compound field. Compound items in CAT-062 carry a primary |
+| [`skip_re_sp`](src/cat062.rs#L649) | fn |  | private | Skip an RE / SP field. Both are length-prefixed: the first byte |
+| [`take_fixed`](src/cat062.rs#L681) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 19 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`to_entity`](src/entity.rs#L166) | trait impl method | `EntityCodec for AsterixEntityCodec` | trait |  |
+| [`from_entity`](src/entity.rs#L170) | trait impl method | `EntityCodec for AsterixEntityCodec` | trait |  |
+| [`decode_datablock`](src/entity.rs#L183) | fn |  | private | Decode a CAT-062 datablock into the canonical [`Entity`] shape. |
+| [`read_first_record_data_source`](src/entity.rs#L251) | fn |  | private | Read I062/010 (SAC/SIC) from the first record of a CAT-062 |
+| [`wgs_to_position_with_altitude`](src/entity.rs#L298) | fn |  | private | Build a [`Position`] from the WGS-84 lat/lon pair, optionally |
+| [`cartesian_to_velocity`](src/entity.rs#L320) | fn |  | private | Resolve the Cartesian `(vx, vy)` velocity to a polar |
+| [`seconds_since_midnight_to_systemtime`](src/entity.rs#L345) | fn |  | private | Resolve a CAT-062 time-of-day (seconds since midnight UTC) to a |
+| [`classify_kind`](src/entity.rs#L379) | fn |  | private | Dispatch the [`EntityKind`] from a decoded CAT-062 record. |
+| [`populate_attributes`](src/entity.rs#L411) | fn |  | private | Populate the `Entity::attributes` bag with every decoded scalar |
+| [`encode_cat062_datablock`](src/entity.rs#L529) | fn |  | private | Encode a position-bearing [`Entity`] as a one-record CAT-062 |
+| [`parse_uid`](src/entity.rs#L714) | fn |  | private | Recover SAC/SIC/track number from an `asterix-<sac>-<sic>-<track>` |
+| [`sac_sic_track_from_attrs`](src/entity.rs#L732) | fn |  | private | Recover SAC/SIC/track number from the attribute bag carry. Used as |
+| [`velocity_to_cartesian`](src/entity.rs#L746) | fn |  | private | Resolve the canonical [`Velocity`] back to wire-format Cartesian |
+| [`attr_int`](src/entity.rs#L765) | fn |  | private | Look up an integer attribute under the `asterix.<key>` namespace. |
+| [`attr_float`](src/entity.rs#L773) | fn |  | private | Look up a float attribute under the `asterix.<key>` namespace. |
+| [`attr_bool`](src/entity.rs#L781) | fn |  | private | Look up a boolean attribute under the `asterix.<key>` namespace. |
+| [`clamp_to_i32`](src/entity.rs#L790) | fn |  | private | Clamp an `f64` to the `i32` envelope without panicking on values |
+| [`clamp_to_i16`](src/entity.rs#L806) | fn |  | private | Clamp an `f64` to the `i16` envelope. Used for I062/185 (vx, vy) |
+| [`asterix_category_supported`](src/entity.rs#L828) | fn |  | pub | Returns `true` for ASTERIX category bytes this codec maps into the |
+
+</details>
 <!-- END GENERATED -->
