@@ -51,6 +51,8 @@ fn run() -> Result<ExitCode> {
     let new = render::splice(&text, &render::workspace_block(&ws)).with_context(|| {
         format!("README.md has no generated block ({MD_BEGIN} ... {MD_END}) under ## Architecture")
     })?;
+    render::validate(&new)
+        .map_err(|e| anyhow::anyhow!("README.md: generated diagram is malformed: {e}"))?;
     update(&ws, &root_readme, &text, &new, check, &mut stale)?;
 
     for c in ws.crates.values() {
@@ -60,6 +62,12 @@ fn run() -> Result<ExitCode> {
             targets.push((label.clone(), modules::read(&c.dir, root)?));
         }
         let block = render::crate_block(&ws, c, &targets);
+        render::validate(&block).map_err(|e| {
+            anyhow::anyhow!(
+                "{}: generated diagram is malformed: {e}",
+                ws.relative(&c.readme).display()
+            )
+        })?;
         // A README without a block gets one appended, like every other.
         let new = render::splice(&text, &block)
             .unwrap_or_else(|| format!("{}\n\n{block}\n", text.trim_end()));

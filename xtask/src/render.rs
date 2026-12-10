@@ -4,7 +4,7 @@
 //! Turns the workspace into README blocks and Mermaid diagrams: one per
 //! crate, and the workspace graph in the root README.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use crate::modules::{Function, Module};
@@ -388,6 +388,121 @@ fn markdown_text(text: &str) -> String {
     out
 }
 
+/// Check every Mermaid diagram in a generated block is well formed: every
+/// node an edge or `class` line names is defined, no node is defined twice
+/// with different labels, subgraphs are balanced, every class used is
+/// defined, and no edge is drawn twice. The generator should never produce
+/// anything else; this catches a regression in it before CI publishes it.
+pub fn validate(block: &str) -> Result<(), String> {
+    let mut rest = block;
+    while let Some(start) = rest.find("```mermaid\n") {
+        let body_start = start + "```mermaid\n".len();
+        let Some(len) = rest[body_start..].find("```") else {
+            return Err("unterminated mermaid block".into());
+        };
+        validate_diagram(&rest[body_start..body_start + len])?;
+        rest = &rest[body_start + len + 3..];
+    }
+    Ok(())
+}
+
+/// A node reference `id` or definition `id["label"]` at the start of `s`.
+fn node_ref(s: &str) -> Option<(&str, Option<&str>)> {
+    let end = s
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(s.len());
+    let (id, tail) = s.split_at(end);
+    if id.is_empty() {
+        return None;
+    }
+    match tail.strip_prefix("[\"").and_then(|t| t.strip_suffix("\"]")) {
+        Some(label) => Some((id, Some(label))),
+        None if tail.is_empty() => Some((id, None)),
+        None => None,
+    }
+}
+
+fn validate_diagram(body: &str) -> Result<(), String> {
+    let mut lines = body.lines().map(str::trim).filter(|l| !l.is_empty());
+    match lines.next() {
+        Some("flowchart LR" | "flowchart TB") => {}
+        other => return Err(format!("unexpected diagram header {other:?}")),
+    }
+    let mut labels: BTreeMap<String, String> = BTreeMap::new();
+    let mut referenced: Vec<String> = Vec::new();
+    let mut classes: BTreeSet<String> = BTreeSet::new();
+    let mut used_classes: Vec<String> = Vec::new();
+    let mut edges: BTreeSet<String> = BTreeSet::new();
+    let mut depth = 0i32;
+    let define = |id: &str, label: Option<&str>, labels: &mut BTreeMap<String, String>| {
+        if let Some(label) = label {
+            if let Some(prev) = labels.get(id)
+                && prev != label
+            {
+                return Err(format!("node {id} has two labels"));
+            }
+            let _ = labels.insert(id.to_string(), label.to_string());
+        }
+        Ok(())
+    };
+    for line in lines {
+        if let Some(rest) = line.strip_prefix("classDef ") {
+            let _ = classes.insert(
+                rest.split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+            );
+        } else if let Some(rest) = line.strip_prefix("subgraph ") {
+            if node_ref(rest).and_then(|(_, l)| l).is_none() {
+                return Err(format!("malformed subgraph: {line}"));
+            }
+            depth += 1;
+        } else if line == "end" {
+            depth -= 1;
+            if depth < 0 {
+                return Err("`end` without a subgraph".into());
+            }
+        } else if line.starts_with("direction ") {
+        } else if let Some(rest) = line.strip_prefix("class ") {
+            let mut parts = rest.split_whitespace();
+            let ids = parts.next().unwrap_or_default();
+            let class = parts
+                .next()
+                .ok_or_else(|| format!("malformed class line: {line}"))?;
+            used_classes.push(class.to_string());
+            referenced.extend(ids.split(',').map(str::to_string));
+        } else if let Some((from, arrow, to)) = ["-.->", "-->"]
+            .iter()
+            .find_map(|a| line.split_once(&format!(" {a} ")).map(|(f, t)| (f, *a, t)))
+        {
+            let (a, la) = node_ref(from).ok_or_else(|| format!("malformed edge: {line}"))?;
+            let (b, lb) = node_ref(to).ok_or_else(|| format!("malformed edge: {line}"))?;
+            define(a, la, &mut labels)?;
+            define(b, lb, &mut labels)?;
+            referenced.push(a.to_string());
+            referenced.push(b.to_string());
+            if !edges.insert(format!("{a} {arrow} {b}")) {
+                return Err(format!("duplicate edge: {line}"));
+            }
+        } else if let Some((id, Some(label))) = node_ref(line) {
+            define(id, Some(label), &mut labels)?;
+        } else {
+            return Err(format!("unrecognised line: {line}"));
+        }
+    }
+    if depth != 0 {
+        return Err("unbalanced subgraph".into());
+    }
+    if let Some(id) = referenced.iter().find(|id| !labels.contains_key(*id)) {
+        return Err(format!("node {id} is used but never defined"));
+    }
+    if let Some(c) = used_classes.iter().find(|c| !classes.contains(*c)) {
+        return Err(format!("class {c} is used but never defined"));
+    }
+    Ok(())
+}
+
 /// Replace the text between `MD_BEGIN` and `MD_END`, markers included, with
 /// `block`. `None` when the markers are missing or out of order.
 pub fn splice(text: &str, block: &str) -> Option<String> {
@@ -410,6 +525,20 @@ mod tests {
     #[test]
     fn labels_are_escaped() {
         assert_eq!(label("a\"b"), "a#quot;b");
+    }
+
+    #[test]
+    fn validate_accepts_good_and_rejects_broken_diagrams() {
+        let good = "```mermaid\nflowchart LR\n  classDef a fill:#fff\n  x[\"X\"]\n  x --> y[\"Y\"]\n  class x,y a\n```\n";
+        assert_eq!(validate(good), Ok(()));
+        let undefined = good.replace("  x --> y[\"Y\"]\n", "  x --> z\n");
+        assert!(validate(&undefined).is_err());
+        let duplicate = good.replace("  class", "  x --> y\n  class");
+        assert!(validate(&duplicate).is_err());
+        let unbalanced = good.replace("  x[\"X\"]\n", "  subgraph g[\"G\"]\n  x[\"X\"]\n");
+        assert!(validate(&unbalanced).is_err());
+        let bad_class = good.replace("class x,y a", "class x,y b");
+        assert!(validate(&bad_class).is_err());
     }
 
     #[test]

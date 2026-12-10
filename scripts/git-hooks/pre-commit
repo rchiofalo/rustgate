@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Roberto Chiofalo
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Keeps the generated README blocks (crate graphs, module graphs, function
+# tables) in step with the code before a commit, instead of in CI.
+#
+# Opt in once per clone:   git config core.hooksPath scripts/git-hooks
+#
+# If any block is stale, it runs `cargo xtask sync` and stops the commit so
+# the updated READMEs can be reviewed and added. It never stages files.
+
+set -euo pipefail
+
+if cargo xtask check >/dev/null 2>&1; then
+    exit 0
+fi
+
+cargo xtask sync >/dev/null
+echo "pre-commit: the generated README blocks were out of date; cargo xtask sync updated them:" >&2
+git status --short -- '*README.md' >&2
+echo "Review them, git add them, and commit again." >&2
+exit 1
