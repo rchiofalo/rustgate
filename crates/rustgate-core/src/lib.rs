@@ -51,6 +51,7 @@ pub mod tasks;
 #[cfg(feature = "tls-provider")]
 pub mod tls_provider;
 pub mod traceparent;
+pub mod url;
 
 pub use crypto::{HmacError, hmac_sha256_tag, hmac_sha256_verify};
 pub use identity::AttrValue;

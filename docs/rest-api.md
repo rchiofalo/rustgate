@@ -503,7 +503,7 @@ curl -X POST http://localhost:9090/api/federation/certificates \
 
 #### GET /api/federation/certificates/{cn}
 
-Get certificate info by common name. The CN in the path is percent-decoded.
+Get certificate info by common name. The CN in the path is a percent-encoded UTF-8 path segment: `%XX` escapes are decoded (`%C3%A9` is `é`) and `+` is a literal plus, not a space. Send a space as `%20` (`My%20CA`); `My+CA` names a certificate called `My+CA`. A malformed escape (`%GG`, a truncated `%4`) or a segment that does not decode to UTF-8 is refused with `400`.
 
 **Path parameters:**
 
@@ -516,6 +516,7 @@ Get certificate info by common name. The CN in the path is percent-decoded.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Certificate info object |
+| `400 Bad Request` | `{"error": "invalid certificate CN in path: ..."}` (malformed percent-escape or non-UTF-8 CN) |
 | `404 Not Found` | `{"error": "certificate not found"}` |
 
 ```bash
@@ -524,7 +525,7 @@ curl http://localhost:9090/api/federation/certificates/Federation%20CA
 
 #### DELETE /api/federation/certificates/{cn}
 
-Remove a certificate from the trust store by common name.
+Remove a certificate from the trust store by common name. The CN is decoded as for `GET`: `+` is a literal plus (send a space as `%20`), and a malformed segment is refused with `400` rather than deleting under a mis-decoded name.
 
 **Path parameters:**
 
@@ -537,6 +538,7 @@ Remove a certificate from the trust store by common name.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | `{"data": {"deleted": "Federation CA"}}` |
+| `400 Bad Request` | `{"error": "invalid certificate CN in path: ..."}` (malformed percent-escape or non-UTF-8 CN) |
 | `404 Not Found` | `{"error": "certificate not found"}` |
 
 ```bash
@@ -673,16 +675,18 @@ Sign a CSR and return a PKCS#12 (.p12) bundle containing the signed client certi
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `clientUID` or `clientUid` | string | Client unique identifier (optional, used for logging; truncated to 128 chars) |
+| `clientUID` or `clientUid` | string | Client unique identifier (optional; recorded in logs and audit events, not in the certificate; truncated to 128 chars). A value with a malformed percent-escape or that does not decode to UTF-8 fails the request with `400`. |
 
 **Request body:** PEM-encoded CSR (max 64 KB)
+
+Credentials are checked before `clientUID` is decoded, so an unauthenticated request with a malformed `clientUID` gets `401`, not `400`.
 
 **Response:**
 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/x-pkcs12` | Binary PKCS#12 bundle |
-| `400 Bad Request` | `text/plain` | `CSR too large or unreadable`, `request body is not valid UTF-8`, or `failed to sign CSR` |
+| `400 Bad Request` | `text/plain` | `malformed clientUID parameter`, `CSR too large or unreadable`, `request body is not valid UTF-8`, or `failed to sign CSR` |
 | `401 Unauthorized` | `text/plain` | `unauthorized` (includes `WWW-Authenticate: Basic` header) |
 | `429 Too Many Requests` | `text/plain` | `rate limit exceeded` |
 | `500 Internal Server Error` | `text/plain` | `failed to create PKCS#12 bundle` |
@@ -707,9 +711,11 @@ Sign a CSR and return the signed certificate chain. Supports content negotiation
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `clientUID` or `clientUid` | string | Client unique identifier (optional, used for logging; truncated to 128 chars) |
+| `clientUID` or `clientUid` | string | Client unique identifier (optional; recorded in logs and audit events, not in the certificate; truncated to 128 chars). A value with a malformed percent-escape or that does not decode to UTF-8 fails the request with `400`. |
 
 **Request body:** PEM-encoded CSR (max 64 KB)
+
+Credentials are checked before `clientUID` is decoded, so an unauthenticated request with a malformed `clientUID` gets `401`, not `400`.
 
 **Response (JSON, default):**
 
@@ -743,7 +749,7 @@ Sign a CSR and return the signed certificate chain. Supports content negotiation
 
 | Status | Description |
 |--------|-------------|
-| `400 Bad Request` | `CSR too large or unreadable`, `request body is not valid UTF-8`, or `failed to sign CSR` |
+| `400 Bad Request` | `malformed clientUID parameter`, `CSR too large or unreadable`, `request body is not valid UTF-8`, or `failed to sign CSR` |
 | `401 Unauthorized` | `unauthorized` (includes `WWW-Authenticate: Basic` header) |
 | `429 Too Many Requests` | `rate limit exceeded` |
 | `500 Internal Server Error` | `failed to create PKCS#12 bundle` or internal signing error |
@@ -941,13 +947,14 @@ Data package sync discovery. Clients call this periodically to discover packages
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `syncSecago` | integer | Return packages uploaded within the last N seconds. `0` or omitted returns all packages. |
+| `syncSecago` | integer | Return packages uploaded within the last N seconds. `0`, omitted, or non-numeric returns all packages; a value with a malformed percent-escape is a `400`. |
 
 **Response:**
 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/json` | File list (Marti v3 envelope) |
+| `400 Bad Request` | `text/plain` | `malformed syncSecago parameter` |
 
 ```json
 {
@@ -977,6 +984,12 @@ Upload a data package. Supports multipart form data (field name `assetfile`) or 
 
 **Authentication:** HTTP Basic Auth (required)
 
+**Query parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `sig` | string | Base64 detached package signature (optional). Used only when the `X-Package-Signature` header is absent; the header wins. Percent-encode it: a literal `+` in a query value decodes to a space, so send `+` as `%2B` (or use the header). A malformed percent-escape is a `400` and nothing is stored, rather than an upload treated as unsigned. |
+
 **Request body:** Multipart form data with `assetfile` field, or raw binary body
 
 **Response:**
@@ -984,7 +997,7 @@ Upload a data package. Supports multipart form data (field name `assetfile`) or 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/json` | Upload result with hash, name, and size |
-| `400 Bad Request` | `text/plain` | `upload too large` or `upload failed` |
+| `400 Bad Request` | `text/plain` | `malformed sig parameter`, `upload too large`, or `upload failed` |
 | `401 Unauthorized` | `text/plain` | `unauthorized` (includes `WWW-Authenticate: Basic` header) |
 | `404 Not Found` | `text/plain` | `data package storage not configured` |
 
@@ -1013,14 +1026,14 @@ Download a data package by its hash.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `hash` | string | Yes | SHA hash of the package |
+| `hash` | string | Yes | SHA hash of the package (a malformed percent-escape is a `400`) |
 
 **Response:**
 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/x-zip-compressed` | Binary package data |
-| `400 Bad Request` | `text/plain` | `missing hash parameter` |
+| `400 Bad Request` | `text/plain` | `missing hash parameter` or `malformed hash parameter` |
 | `404 Not Found` | `text/plain` | `package not found` or `data package storage not configured` |
 
 ```bash
@@ -1038,13 +1051,14 @@ Search data packages by keyword.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `keyword` | string | Search keyword (empty returns all packages) |
+| `keyword` | string | Search keyword (empty or omitted returns all packages; a malformed percent-escape is a `400`, never a match-all) |
 
 **Response:**
 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/json` | Array of package metadata objects |
+| `400 Bad Request` | `text/plain` | `malformed keyword parameter` |
 | `404 Not Found` | `text/plain` | `data package storage not configured` |
 | `500 Internal Server Error` | `text/plain` | `search failed` |
 
@@ -1335,7 +1349,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9090/api/version
 | `201 Created` | Resource created | Federation: create federate, add certificate |
 | `202 Accepted` | Request accepted, completion deferred | Management API: `/api/config/reload`, `/api/drain` |
 | `204 No Content` | Success with no body | Enrollment: profile endpoint |
-| `400 Bad Request` | Invalid input | Federation: invalid JSON; Enrollment: invalid CSR |
+| `400 Bad Request` | Invalid input | Federation: invalid JSON, malformed certificate CN path segment; Enrollment: invalid CSR, malformed percent-escape in a query parameter |
 | `401 Unauthorized` | Missing or invalid credentials | Enrollment: signing, upload; Management API: any route |
 | `404 Not Found` | Resource not found | Federation: unknown peer/cert; Enrollment: unknown path; Management API: unknown CN |
 | `405 Method Not Allowed` | Wrong verb on a known endpoint | Management API |

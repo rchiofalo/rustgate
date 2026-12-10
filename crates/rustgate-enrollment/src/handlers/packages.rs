@@ -7,7 +7,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Request, Response, StatusCode};
 
-use super::util::{build_response, extract_param};
+use super::util::{build_response, extract_param, malformed_param_response};
 use crate::auth::Credentials;
 use crate::datapackage::DataPackageStore;
 
@@ -51,13 +51,22 @@ pub(crate) async fn handle_package_upload(
         .unwrap_or("")
         .to_string();
 
-    // Extract signature from header or query parameter before consuming the body
-    let signature = req
+    // Extract signature from header or query parameter before consuming the body.
+    // The header wins; the query value is only consulted (and only
+    // rejected when malformed) if the header is absent.
+    let header_sig = req
         .headers()
         .get("X-Package-Signature")
         .and_then(|v| v.to_str().ok())
-        .map(String::from)
-        .or_else(|| req.uri().query().and_then(|q| extract_param(q, "sig")));
+        .map(String::from);
+    let signature = match header_sig {
+        Some(sig) => Some(sig),
+        None => match req.uri().query().map(|q| extract_param(q, "sig")) {
+            Some(Err(_)) => return malformed_param_response("sig"),
+            Some(Ok(sig)) => sig,
+            None => None,
+        },
+    };
 
     // Read body (limit to 50 MiB + overhead for multipart headers)
     let limited = Limited::new(req.into_body(), 52_428_800);
@@ -129,11 +138,11 @@ pub(crate) async fn handle_package_download(
         );
     };
 
-    let hash = req
-        .uri()
-        .query()
-        .and_then(|q| extract_param(q, "hash"))
-        .unwrap_or_default();
+    let hash = match req.uri().query().map(|q| extract_param(q, "hash")) {
+        Some(Err(_)) => return malformed_param_response("hash"),
+        Some(Ok(hash)) => hash.unwrap_or_default(),
+        None => String::new(),
+    };
 
     if hash.is_empty() {
         return build_response(
@@ -178,11 +187,13 @@ pub(crate) async fn handle_package_search(
         );
     };
 
-    let keyword = req
-        .uri()
-        .query()
-        .and_then(|q| extract_param(q, "keyword"))
-        .unwrap_or_default();
+    // A missing keyword means "list everything"; a malformed one must not
+    // fall into that branch, so it is a 400 rather than an empty string.
+    let keyword = match req.uri().query().map(|q| extract_param(q, "keyword")) {
+        Some(Err(_)) => return malformed_param_response("keyword"),
+        Some(Ok(keyword)) => keyword.unwrap_or_default(),
+        None => String::new(),
+    };
 
     match store.search(&keyword).await {
         Ok(results) => {
