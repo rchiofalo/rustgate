@@ -332,7 +332,7 @@ impl Entity {
     /// (e.g. `"dis."`), so lookups can name the key without repeating
     /// the codec's namespace.
     #[must_use]
-    pub fn attr_namespace<'a>(&'a self, prefix: &'a str) -> AttributeNamespace<'a> {
+    pub fn attr_namespace<'e, 'p>(&'e self, prefix: &'p str) -> AttributeNamespace<'e, 'p> {
         AttributeNamespace {
             entity: self,
             prefix,
@@ -345,23 +345,25 @@ impl Entity {
 ///
 /// Each reader looks up `"{prefix}{key}"` and applies the same strict
 /// per-variant semantics as the corresponding [`Entity`] reader.
-/// Returned borrows live as long as the entity, not the view.
+/// Returned borrows live as long as the entity (`'e`), not the view
+/// or the prefix (`'p`), so a prefix built on the fly does not limit
+/// how long a borrowed value can be held.
 #[derive(Debug, Clone, Copy)]
-pub struct AttributeNamespace<'a> {
-    entity: &'a Entity,
-    prefix: &'a str,
+pub struct AttributeNamespace<'e, 'p> {
+    entity: &'e Entity,
+    prefix: &'p str,
 }
 
-impl<'a> AttributeNamespace<'a> {
+impl<'e> AttributeNamespace<'e, '_> {
     /// The raw value stored under `"{prefix}{key}"`, of any variant.
     #[must_use]
-    pub fn get(&self, key: &str) -> Option<&'a AttributeValue> {
+    pub fn get(&self, key: &str) -> Option<&'e AttributeValue> {
         self.entity.attributes.get(&format!("{}{key}", self.prefix))
     }
 
     /// String value under `"{prefix}{key}"`; see [`Entity::attr_str`].
     #[must_use]
-    pub fn str(&self, key: &str) -> Option<&'a str> {
+    pub fn str(&self, key: &str) -> Option<&'e str> {
         self.get(key).and_then(AttributeValue::as_str)
     }
 
@@ -1170,6 +1172,16 @@ mod tests {
         let s: Option<&str> = {
             let ns = e.attr_namespace("p.");
             ns.str("k")
+        };
+        assert_eq!(s, Some("v"));
+    }
+
+    #[test]
+    fn attr_namespace_str_borrow_outlives_a_short_lived_prefix() {
+        let e = entity_with_attrs(&[("p.k", AttributeValue::Str("v".into()))]);
+        let s: Option<&str> = {
+            let prefix = String::from("p.");
+            e.attr_namespace(&prefix).str("k")
         };
         assert_eq!(s, Some("v"));
     }

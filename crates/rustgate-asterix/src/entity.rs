@@ -755,12 +755,9 @@ fn sac_sic_track_from_attrs(entity: &Entity) -> Option<(u8, u8, u16)> {
 /// the polar `(speed, course)` pair using the inverse of
 /// `cartesian_to_velocity`.
 fn velocity_to_cartesian(entity: &Entity, velocity: Velocity) -> (f64, f64) {
-    let from_attr = |key: &str| match entity.attributes.get(&format!("{ASTERIX_PREFIX}{key}")) {
-        Some(AttributeValue::Float(v)) => Some(*v),
-        _ => None,
-    };
-    let vx = from_attr("velocity_cartesian.vx_mps");
-    let vy = from_attr("velocity_cartesian.vy_mps");
+    let attrs = entity.attr_namespace(ASTERIX_PREFIX);
+    let vx = attrs.float("velocity_cartesian.vx_mps");
+    let vy = attrs.float("velocity_cartesian.vy_mps");
     if let (Some(vx), Some(vy)) = (vx, vy) {
         return (vx, vy);
     }
