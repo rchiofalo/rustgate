@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 
 # Don't inherit workspace lints - test utilities use expect() for setup failures
+[package.metadata.rustgate]
+# The architectural group this crate is drawn in (see README.md).
+group = "ops"
+
 [lints.rust]
 unsafe_code = "forbid"
 unused_results = "warn"

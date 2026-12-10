@@ -1,0 +1,198 @@
+// SPDX-FileCopyrightText: 2026 Roberto Chiofalo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Reads the workspace from `cargo metadata`: every crate under `crates/`,
+//! its group, and the workspace crates it depends on.
+//!
+//! Facts come from where they are written: dependencies from each crate's
+//! `Cargo.toml`, a crate's group from its `[package.metadata.rustgate]`, and
+//! the group titles and drawing order from the root `Cargo.toml`
+//! `[workspace.metadata.rustgate]`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+
+/// One architectural group, as listed in the root `Cargo.toml`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Group {
+    /// Short id a crate names in its `[package.metadata.rustgate] group`.
+    pub id: String,
+    /// Title drawn on the group's box.
+    pub title: String,
+}
+
+/// One workspace crate under `crates/`.
+#[derive(Debug, Clone)]
+pub struct Crate {
+    /// Package name, e.g. `rustgate-core`.
+    pub name: String,
+    /// The crate's group id.
+    pub group: String,
+    /// Its README, `crates/<name>/README.md`.
+    pub readme: PathBuf,
+    /// Workspace crates it depends on (normal and build dependencies),
+    /// mapped to whether every declaration of that dependency is optional.
+    pub deps: BTreeMap<String, bool>,
+}
+
+/// The workspace: groups in drawing order, and crates by name.
+#[derive(Debug)]
+pub struct Workspace {
+    /// Repository root.
+    pub root: PathBuf,
+    /// Groups, in the order the workspace graph draws them.
+    pub groups: Vec<Group>,
+    /// Crates under `crates/`, by name.
+    pub crates: BTreeMap<String, Crate>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Metadata {
+    packages: Vec<Package>,
+    workspace_root: PathBuf,
+    #[serde(default)]
+    metadata: Option<WorkspaceMetadata>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkspaceMetadata {
+    rustgate: Option<GroupList>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GroupList {
+    groups: Vec<Group>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Package {
+    name: String,
+    manifest_path: PathBuf,
+    dependencies: Vec<Dependency>,
+    #[serde(default)]
+    metadata: Option<PackageMetadata>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PackageMetadata {
+    rustgate: Option<CrateDescriptor>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CrateDescriptor {
+    group: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Dependency {
+    name: String,
+    kind: Option<String>,
+    optional: bool,
+}
+
+impl Workspace {
+    /// Load the workspace from `cargo metadata`.
+    pub fn load() -> Result<Self> {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+        let output = Command::new(cargo)
+            .args(["metadata", "--format-version", "1", "--no-deps", "--locked"])
+            .output()
+            .context("running cargo metadata")?;
+        if !output.status.success() {
+            bail!(
+                "cargo metadata failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        let meta: Metadata =
+            serde_json::from_slice(&output.stdout).context("parsing cargo metadata")?;
+        Self::from_metadata(meta)
+    }
+
+    fn from_metadata(meta: Metadata) -> Result<Self> {
+        let groups = meta
+            .metadata
+            .and_then(|m| m.rustgate)
+            .map(|g| g.groups)
+            .context("root Cargo.toml has no [workspace.metadata.rustgate] groups")?;
+        let crates_dir = meta.workspace_root.join("crates");
+        let in_crates: Vec<&Package> = meta
+            .packages
+            .iter()
+            .filter(|p| p.manifest_path.starts_with(&crates_dir))
+            .collect();
+        let names: Vec<&str> = in_crates.iter().map(|p| p.name.as_str()).collect();
+
+        let mut crates = BTreeMap::new();
+        for pkg in &in_crates {
+            let group = pkg
+                .metadata
+                .as_ref()
+                .and_then(|m| m.rustgate.as_ref())
+                .map(|d| d.group.clone())
+                .with_context(|| {
+                    format!(
+                        "{} has no [package.metadata.rustgate] group",
+                        pkg.manifest_path.display()
+                    )
+                })?;
+            if !groups.iter().any(|g| g.id == group) {
+                bail!(
+                    "{}: group `{group}` is not listed in the root [workspace.metadata.rustgate]",
+                    pkg.manifest_path.display()
+                );
+            }
+            let mut deps: BTreeMap<String, bool> = BTreeMap::new();
+            for dep in &pkg.dependencies {
+                let runtime = matches!(dep.kind.as_deref(), None | Some("build"));
+                if !runtime || !names.contains(&dep.name.as_str()) {
+                    continue;
+                }
+                let optional = deps
+                    .get(&dep.name)
+                    .map_or(dep.optional, |prev| *prev && dep.optional);
+                let _ = deps.insert(dep.name.clone(), optional);
+            }
+            let dir = pkg
+                .manifest_path
+                .parent()
+                .context("manifest path has no parent")?;
+            let _ = crates.insert(
+                pkg.name.clone(),
+                Crate {
+                    name: pkg.name.clone(),
+                    group,
+                    readme: dir.join("README.md"),
+                    deps,
+                },
+            );
+        }
+        Ok(Self {
+            root: meta.workspace_root,
+            groups,
+            crates,
+        })
+    }
+
+    /// Crates that depend on `name`, with whether that dependency is optional.
+    pub fn dependents(&self, name: &str) -> Vec<(&Crate, bool)> {
+        self.crates
+            .values()
+            .filter_map(|c| c.deps.get(name).map(|optional| (c, *optional)))
+            .collect()
+    }
+
+    /// The group with id `id`.
+    pub fn group(&self, id: &str) -> Option<&Group> {
+        self.groups.iter().find(|g| g.id == id)
+    }
+
+    /// A path relative to the repository root, for messages.
+    pub fn relative<'a>(&self, path: &'a Path) -> &'a Path {
+        path.strip_prefix(&self.root).unwrap_or(path)
+    }
+}

@@ -6,8 +6,12 @@ rustgate is a Rust-native secure message router built for tactical edge deployme
 
 The workspace ships **39 crates** under `crates/`. The full table — kept in
 sync with `cargo metadata` via the `cargo-toml-drift` CI check — is in the
-top-level [`README.md`](https://github.com/rchiofalo/rustgate/blob/main/README.md#architecture). The architectural
-groupings are:
+top-level [`README.md`](https://github.com/rchiofalo/rustgate/blob/main/README.md#architecture), above a
+dependency graph of every crate in these groups. That graph, and the one at
+the end of each crate's README, is generated from `Cargo.toml` by
+`cargo xtask sync`, and CI runs `cargo xtask check` to keep it current. A
+crate's group is declared in its own `Cargo.toml`
+(`[package.metadata.rustgate] group`). The architectural groupings are:
 
 ### Foundation
 

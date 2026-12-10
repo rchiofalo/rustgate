@@ -40,8 +40,23 @@ members = [
     "crates/rustgate-operator",
     "crates/rustgate-inference",
     "crates/rustgate-codec-schema",
+    "xtask",
 ]
 exclude = ["fuzz"]
+
+# Architectural groups, in the order the workspace graph in README.md draws
+# them. Each crate names its group in its own Cargo.toml
+# ([package.metadata.rustgate]); `cargo xtask check` fails on a crate with no
+# group or a group not listed here.
+[workspace.metadata.rustgate]
+groups = [
+    { id = "ops", title = "Server, client and operations" },
+    { id = "pipeline", title = "Higher-order pipeline" },
+    { id = "partners", title = "Partner and platform integrations" },
+    { id = "transports", title = "Client-facing transports" },
+    { id = "codecs", title = "Tactical protocol codecs" },
+    { id = "foundation", title = "Foundation" },
+]
 
 [workspace.package]
 version = "0.9.0"

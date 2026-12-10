@@ -151,6 +151,11 @@ jobs:
       - name: Check formatting
         run: cargo +nightly-2026-04-01 fmt --all -- --check
 
+      - name: Check generated crate graphs
+        # Every README's generated graph matches Cargo.toml. On failure, run
+        # `cargo xtask sync` locally and commit.
+        run: cargo xtask check
+
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           token: ${{ secrets.GITHUB_TOKEN }}

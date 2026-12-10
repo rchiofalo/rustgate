@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: 2026 Roberto Chiofalo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Repository tasks for rustgate.
+//!
+//! - `cargo xtask sync`: write the crate dependency graphs into every
+//!   README: the workspace graph in the root README, and each crate's own
+//!   graph at the end of its README.
+//! - `cargo xtask check`: fail if any generated block is out of date. CI
+//!   runs it; on failure, run `cargo xtask sync` and commit.
+//!
+//! The graphs are generated from `Cargo.toml`: dependencies from each
+//! crate's manifest, its group from `[package.metadata.rustgate]`, and the
+//! group titles from the root `[workspace.metadata.rustgate]`.
+
+mod render;
+mod workspace;
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use anyhow::{Context, Result, bail};
+
+use crate::render::{MD_BEGIN, MD_END};
+use crate::workspace::Workspace;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run() -> Result<ExitCode> {
+    let mode = std::env::args().nth(1);
+    let check = match mode.as_deref() {
+        Some("sync") => false,
+        Some("check") => true,
+        _ => bail!("usage: cargo xtask <sync|check>"),
+    };
+    let ws = Workspace::load()?;
+    let mut stale = Vec::new();
+
+    let root_readme = ws.root.join("README.md");
+    let text = read(&root_readme)?;
+    let new = render::splice(&text, &render::workspace_block(&ws)).with_context(|| {
+        format!("README.md has no generated block ({MD_BEGIN} ... {MD_END}) under ## Architecture")
+    })?;
+    update(&ws, &root_readme, &text, &new, check, &mut stale)?;
+
+    for c in ws.crates.values() {
+        let text = read(&c.readme)?;
+        let block = render::crate_block(&ws, c);
+        // A README without a block gets one appended, like every other.
+        let new = render::splice(&text, &block)
+            .unwrap_or_else(|| format!("{}\n\n{block}\n", text.trim_end()));
+        update(&ws, &c.readme, &text, &new, check, &mut stale)?;
+    }
+
+    if check {
+        if stale.is_empty() {
+            println!("all crate graphs are current");
+            return Ok(ExitCode::SUCCESS);
+        }
+        eprintln!("these generated blocks are out of date; run `cargo xtask sync` and commit:");
+        for path in &stale {
+            eprintln!("  {path}");
+        }
+        return Ok(ExitCode::FAILURE);
+    }
+    println!("updated {} file(s)", stale.len());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn read(path: &Path) -> Result<String> {
+    std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
+}
+
+fn update(
+    ws: &Workspace,
+    path: &Path,
+    old: &str,
+    new: &str,
+    check: bool,
+    stale: &mut Vec<String>,
+) -> Result<()> {
+    if old == new {
+        return Ok(());
+    }
+    stale.push(ws.relative(path).display().to_string());
+    if !check {
+        std::fs::write(path, new).with_context(|| format!("writing {}", path.display()))?;
+    }
+    Ok(())
+}

@@ -157,7 +157,10 @@ category.
 
 ## Project Structure
 
-The workspace is organized as independent crates under `crates/`:
+The workspace is organized as independent crates under `crates/`. The
+complete list, with a dependency graph generated from `Cargo.toml`, is in
+the [README](README.md#architecture); each crate's README ends with its own
+generated graph. The main crates:
 
 | Crate | Purpose |
 |-------|---------|
@@ -195,6 +198,19 @@ The workspace is organized as independent crates under `crates/`:
 
    CI runs `reuse lint` and fails on a source file without it. Docs, config
    and test data are covered by `REUSE.toml` instead.
+8. Name the crate's architectural group in its `Cargo.toml`, one of the
+   groups listed under `[workspace.metadata.rustgate]` in the root
+   `Cargo.toml`:
+
+   ```toml
+   [package.metadata.rustgate]
+   group = "codecs"
+   ```
+
+   Give it a `README.md`, then run `cargo xtask sync`: it adds the crate to
+   the workspace graph in the root README and appends the crate's own
+   graph to its README. CI runs `cargo xtask check` and fails when a graph
+   is out of date.
 
 ## Adding a new protocol schema-parity test
 
