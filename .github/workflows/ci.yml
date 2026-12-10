@@ -181,10 +181,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Install protoc
-        run: |
-          if ! command -v protoc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+        run: bash scripts/install-protoc.sh
 
       - name: Clippy (all features)
         run: cargo clippy --locked --workspace --all-targets --features nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http
@@ -213,10 +210,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Install protoc
-        run: |
-          if ! command -v protoc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+        run: bash scripts/install-protoc.sh
 
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
@@ -305,10 +299,7 @@ jobs:
       - name: Install protoc
         # `proto` and `otel` features pull in tonic/prost build scripts that
         # invoke protoc; some matrix triples (mqtt+otel+full-detail) require it.
-        run: |
-          if ! command -v protoc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+        run: bash scripts/install-protoc.sh
 
       - name: Check workspace with feature triple
         # `cargo check` (not `build` or `clippy`) keeps wall-time per matrix
@@ -367,10 +358,7 @@ jobs:
       - name: Install protoc
         # Required by the `proto` and `otel` features, which the production
         # feature set below depends on.
-        run: |
-          if ! command -v protoc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+        run: bash scripts/install-protoc.sh
 
       - name: Verify rust toolchain version
         # Defensive sanity check: fails the job loudly if `dtolnay/rust-toolchain`
@@ -409,10 +397,7 @@ jobs:
           toolchain: "1.100"
 
       - name: Install protoc
-        run: |
-          if ! command -v protoc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+        run: bash scripts/install-protoc.sh
 
       - name: Cache nats-server binary
         id: cache-nats
@@ -487,10 +472,7 @@ jobs:
           components: llvm-tools-preview
 
       - name: Install protoc
-        run: |
-          if ! command -v protoc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+        run: bash scripts/install-protoc.sh
 
       - name: Cache nats-server binary
         id: cache-nats
@@ -599,10 +581,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # nightly
 
       - name: Install protoc
-        run: |
-          if ! command -v protoc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+        run: bash scripts/install-protoc.sh
 
       - name: Install cargo-fuzz
         run: |
@@ -651,10 +630,13 @@ jobs:
       - name: Add Rust target
         run: rustup target add ${{ matrix.target }}
 
+      - name: Install protoc
+        run: bash scripts/install-protoc.sh
+
       - name: Install FIPS build dependencies
         run: |
-          if ! command -v protoc >/dev/null 2>&1 || ! command -v cmake >/dev/null 2>&1 || ! command -v go >/dev/null 2>&1 || ! command -v musl-gcc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler cmake golang-go musl-tools
+          if ! command -v cmake >/dev/null 2>&1 || ! command -v go >/dev/null 2>&1 || ! command -v musl-gcc >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y cmake golang-go musl-tools
           fi
 
       - name: Install aarch64 cross-compiler
@@ -714,10 +696,7 @@ jobs:
       - name: Install protoc
         # Federation v2 needs protoc. Nothing in this job needs Go or cmake
         # any more: only the FIPS module build does (ADR 0037).
-        run: |
-          if ! command -v protoc >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+        run: bash scripts/install-protoc.sh
 
       - name: Install cargo-nextest
         run: |
@@ -773,7 +752,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Install protoc
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+        run: bash scripts/install-protoc.sh
 
       - name: Build release binary
         # Must stay in sync with RELEASE_FEATURES in release-binary.yml and
