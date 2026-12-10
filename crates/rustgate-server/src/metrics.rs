@@ -2075,7 +2075,7 @@ pub fn admission_deferred_total() -> &'static IntCounter {
         .get_or_init(|| fallback_counter("rustgate_admission_deferred_total", "fallback"))
 }
 
-/// Returns the `rustgate_messages_received_total` counter of messages received from clients.
+/// Returns the `rustgate_messages_received_total` counter of messages read from mTLS TCP clients.
 pub fn messages_received() -> &'static IntCounter {
     MESSAGES_RECEIVED
         .get_or_init(|| fallback_counter("rustgate_messages_received_total", "fallback"))
@@ -2084,7 +2084,7 @@ pub fn messages_received() -> &'static IntCounter {
 /// Returns the `rustgate_messages_dropped_total` counter of messages dropped by per-client rate
 /// limiting.
 ///
-/// Labelled by `identity_cn`.
+/// Labelled by `identity_cn`: the client CN if it is on the metrics allowlist, otherwise `other`.
 pub fn messages_dropped() -> &'static IntCounterVec {
     MESSAGES_DROPPED.get_or_init(|| {
         fallback_counter_vec(
@@ -2095,8 +2095,8 @@ pub fn messages_dropped() -> &'static IntCounterVec {
     })
 }
 
-/// Returns the `rustgate_messages_expired_total` counter of messages whose TTL expired before
-/// delivery.
+/// Returns the `rustgate_messages_expired_total` counter reserved for messages whose TTL expired
+/// before delivery. Nothing increments it yet (#887), so it reads 0.
 // justification: registered counter with no increment site yet — the router
 // does not currently observe TTL drops at the session layer (planned as part
 // of issue #887 session-side observability). Registering the metric now keeps
@@ -2169,8 +2169,8 @@ pub fn cot_delta_oversized() -> &'static IntCounter {
         .get_or_init(|| fallback_counter("rustgate_cot_delta_oversized_total", "fallback"))
 }
 
-/// Returns the `rustgate_messages_routed_total` counter of routed messages, by destination and
-/// source CN.
+/// Returns the `rustgate_messages_routed_total` counter of messages handed to the router,
+/// labelled by destination type and `identity_cn` (the CN if allowlisted, otherwise `other`).
 pub fn messages_routed() -> &'static IntCounterVec {
     MESSAGES_ROUTED.get_or_init(|| {
         fallback_counter_vec(
@@ -2211,12 +2211,13 @@ pub fn router_routed_by_kind_callback() -> rustgate_router::OnRoutedByKind {
     })
 }
 
-/// Returns the `rustgate_sessions_active` gauge of sessions registered with the router.
+/// Returns the `rustgate_sessions_active` gauge of mTLS TCP client sessions currently open.
 pub fn sessions_active() -> &'static IntGauge {
     SESSIONS_ACTIVE.get_or_init(|| fallback_gauge("rustgate_sessions_active", "fallback"))
 }
 
-/// Returns the `rustgate_nats_publishes_total` counter of messages published to NATS.
+/// Returns the `rustgate_nats_publishes_total` counter of NATS publish attempts from mTLS TCP
+/// sessions.
 pub fn nats_publishes() -> &'static IntCounter {
     NATS_PUBLISHES.get_or_init(|| fallback_counter("rustgate_nats_publishes_total", "fallback"))
 }

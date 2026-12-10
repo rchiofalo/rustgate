@@ -72,7 +72,8 @@ impl TlsConfig {
     ///
     /// # Errors
     ///
-    /// Returns an error if any of the PEM inputs fails to parse or contains no usable entry.
+    /// Returns an error if any of the PEM inputs fails to parse, contains no usable entry, or holds
+    /// a CA certificate the root store rejects.
     pub fn from_pem(
         server_cert_pem: &str,
         server_key_pem: &str,

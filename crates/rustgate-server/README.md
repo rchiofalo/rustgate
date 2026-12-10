@@ -660,9 +660,9 @@ No functions: this module only declares types, constants or child modules.
 | [`accept_errors`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_accept_errors_total` counter of failed TLS accepts. |
 | [`queued_bytes`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_queued_bytes` gauge of in-flight bytes held by the admission-control gate. |
 | [`admission_deferred_total`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_admission_deferred_total` counter of accept-loop deferrals caused by backpressure. |
-| [`messages_received`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_received_total` counter of messages received from clients. |
+| [`messages_received`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_received_total` counter of messages read from mTLS TCP clients. |
 | [`messages_dropped`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_dropped_total` counter of messages dropped by per-client rate limiting. |
-| [`messages_expired`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_expired_total` counter of messages whose TTL expired before delivery. |
+| [`messages_expired`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_expired_total` counter reserved for messages whose TTL expired before delivery. |
 | [`messages_replayed`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_replayed_total` counter of messages dropped by anti-replay detection. |
 | [`dedup_hits`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_dedup_hits_total` counter of duplicate messages suppressed before dispatch. |
 | [`dedup_cache_size`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_dedup_cache_size` gauge of entries in the cross-path dedup cache. |
@@ -673,11 +673,11 @@ No functions: this module only declares types, constants or child modules.
 | [`cot_delta_bytes_saved`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_bytes_saved_total` counter of bytes saved by delta encoding. |
 | [`cot_delta_evicted`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_evicted_total` counter of UIDs evicted from the delta encoder cache. |
 | [`cot_delta_oversized`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_oversized_total` counter of CoT events too large to delta-encode. |
-| [`messages_routed`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_routed_total` counter of routed messages, by destination and source CN. |
+| [`messages_routed`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_routed_total` counter of messages handed to the router, labelled by destination type and `identity_cn` (the CN if allowlisted, otherwise `other`). |
 | [`messages_routed_by_kind`](src/metrics.rs) | fn |  | pub | Accessor for the per-kind routed-message counter (closes #847). |
 | [`router_routed_by_kind_callback`](src/metrics.rs) | fn |  | pub | Build the `rustgate_router::OnRoutedByKind` callback that feeds the `rustgate_messages_routed_by_kind_total{kind, protocol}` counter. |
-| [`sessions_active`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_sessions_active` gauge of sessions registered with the router. |
-| [`nats_publishes`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_nats_publishes_total` counter of messages published to NATS. |
+| [`sessions_active`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_sessions_active` gauge of mTLS TCP client sessions currently open. |
+| [`nats_publishes`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_nats_publishes_total` counter of NATS publish attempts from mTLS TCP sessions. |
 | [`mqtt_connections`](src/metrics.rs) | fn |  | pub | Counter incremented once per mTLS-authenticated MQTT session accepted by the MQTT listener. (`cfg(feature = "mqtt")`) |
 | [`mqtt_connections_rejected`](src/metrics.rs) | fn |  | pub | Counter incremented once per MQTT connection rejected because the shared cross-transport connection-limit semaphore was saturated. (`cfg(feature = "mqtt")`) |
 | [`ws_connections`](src/metrics.rs) | fn |  | pub | Accepted WebSocket session counter. (`cfg(feature = "websocket")`) |

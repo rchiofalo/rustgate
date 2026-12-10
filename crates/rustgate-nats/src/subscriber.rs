@@ -132,7 +132,8 @@ impl std::fmt::Debug for NatsSubscriber {
 impl NatsSubscriber {
     /// Creates a subscriber on `client` using `config`, with no callbacks or forwarders installed.
     ///
-    /// Consumer lag is polled every 5 seconds unless changed with [`Self::with_lag_callback`].
+    /// No consumer-lag polling runs until a callback is installed with
+    /// [`Self::with_lag_callback`], which polls every 5 seconds unless given another interval.
     pub fn new(client: async_nats::Client, config: NatsConfig) -> Self {
         Self {
             client,
