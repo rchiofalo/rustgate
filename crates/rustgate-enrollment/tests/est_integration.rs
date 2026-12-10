@@ -23,15 +23,23 @@ use rustls_pki_types::pem::PemObject;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-/// Find a free TCP port by binding to port 0 and immediately releasing.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind for port discovery");
-    listener.local_addr().expect("local_addr").port()
+/// Bind a listener on a free port and keep it open. Releasing the port and
+/// binding it again later would let a test running in parallel take it in
+/// between, and the client would then reach that test's server.
+fn bound_listener() -> (std::net::TcpListener, SocketAddr) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a free port");
+    listener
+        .set_nonblocking(true)
+        .expect("non-blocking listener");
+    let addr = listener.local_addr().expect("local_addr");
+    (listener, addr)
 }
 
 /// Build test infrastructure with EST enabled.
 struct EstTestEnv {
     addr: SocketAddr,
+    /// The listener on `addr`, until a server takes it.
+    listener: std::sync::Mutex<Option<std::net::TcpListener>>,
     server_cert_pem: String,
     server_key_pem: String,
     ca_cert_pem: String,
@@ -43,18 +51,28 @@ impl EstTestEnv {
         let ca = TestCa::new("Test EST CA");
         let server = ca.issue_server_cert("localhost", &["localhost"]);
 
-        let port = free_port();
-        let addr: SocketAddr = format!("127.0.0.1:{port}")
-            .parse()
-            .expect("parse socket addr");
+        let (listener, addr) = bound_listener();
 
         Self {
             addr,
+            listener: std::sync::Mutex::new(Some(listener)),
             server_cert_pem: server.cert_pem,
             server_key_pem: server.key_pem,
             ca_cert_pem: ca.cert_pem,
             ca_key_pem: ca.key_pem,
         }
+    }
+
+    /// The environment's listener as a tokio listener, for the one server
+    /// a test starts on it.
+    fn take_listener(&self) -> tokio::net::TcpListener {
+        let listener = self
+            .listener
+            .lock()
+            .expect("listener lock")
+            .take()
+            .expect("the listener was already taken");
+        tokio::net::TcpListener::from_std(listener).expect("tokio listener")
     }
 
     /// Spawn the enrollment server with EST endpoints enabled.
@@ -69,12 +87,12 @@ impl EstTestEnv {
             .with_rate_limit(10, std::time::Duration::from_secs(60))
             .with_est();
 
-        let addr = self.addr;
+        let listener = self.take_listener();
         let cert_pem = self.server_cert_pem.clone();
         let key_pem = self.server_key_pem.clone();
 
         tokio::spawn(async move {
-            let _ = server.run(addr, &cert_pem, &key_pem).await;
+            let _ = server.run_on_listener(listener, &cert_pem, &key_pem).await;
         })
     }
 
@@ -514,11 +532,11 @@ async fn est_disabled_returns_404() {
     );
     let server = EnrollmentServer::new(signer, credentials); // no .with_est()
 
-    let addr = env.addr;
+    let listener = env.take_listener();
     let cert_pem = env.server_cert_pem.clone();
     let key_pem = env.server_key_pem.clone();
     let _handle = tokio::spawn(async move {
-        let _ = server.run(addr, &cert_pem, &key_pem).await;
+        let _ = server.run_on_listener(listener, &cert_pem, &key_pem).await;
     });
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
@@ -558,11 +576,11 @@ async fn est_simpleenroll_rate_limited() {
         .with_rate_limit(2, std::time::Duration::from_secs(60))
         .with_est();
 
-    let addr = env.addr;
+    let listener = env.take_listener();
     let cert_pem = env.server_cert_pem.clone();
     let key_pem = env.server_key_pem.clone();
     let _handle = tokio::spawn(async move {
-        let _ = server.run(addr, &cert_pem, &key_pem).await;
+        let _ = server.run_on_listener(listener, &cert_pem, &key_pem).await;
     });
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
@@ -612,11 +630,11 @@ async fn est_bad_content_type_does_not_consume_sign_rate_limit() {
         .with_rate_limit(1, std::time::Duration::from_secs(60))
         .with_est();
 
-    let addr = env.addr;
+    let listener = env.take_listener();
     let cert_pem = env.server_cert_pem.clone();
     let key_pem = env.server_key_pem.clone();
     let _handle = tokio::spawn(async move {
-        let _ = server.run(addr, &cert_pem, &key_pem).await;
+        let _ = server.run_on_listener(listener, &cert_pem, &key_pem).await;
     });
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 

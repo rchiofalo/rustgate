@@ -179,6 +179,35 @@ impl EnrollmentServer {
         cert_pem: &str,
         key_pem: &str,
     ) -> Result<(), EnrollmentError> {
+        let acceptor = Self::tls_acceptor(cert_pem, key_pem)?;
+        let listener = TcpListener::bind(bind_addr).await.map_err(|e| {
+            EnrollmentError::Io(std::io::Error::new(
+                e.kind(),
+                format!("failed to bind enrollment server to {bind_addr}: {e}"),
+            ))
+        })?;
+        self.serve(listener, acceptor).await
+    }
+
+    /// Like [`run`](Self::run), on a listener the caller has already
+    /// bound. Binding port 0 and reading the port from
+    /// [`TcpListener::local_addr`] leaves no window in which another
+    /// process could take the port before the server owns it, which is
+    /// what tests running in parallel need. The same TLS precondition
+    /// applies.
+    pub async fn run_on_listener(
+        self,
+        listener: TcpListener,
+        cert_pem: &str,
+        key_pem: &str,
+    ) -> Result<(), EnrollmentError> {
+        let acceptor = Self::tls_acceptor(cert_pem, key_pem)?;
+        self.serve(listener, acceptor).await
+    }
+
+    /// The TLS acceptor for the enrollment listener, after the F-40
+    /// precondition check described on [`run`](Self::run).
+    fn tls_acceptor(cert_pem: &str, key_pem: &str) -> Result<TlsAcceptor, EnrollmentError> {
         // F-40 precondition: reject a plaintext/empty TLS config outright.
         // `build_server_tls_config` would also reject empty inputs via
         // `parse_certs` / `parse_key`, but its error message ("failed to
@@ -198,17 +227,19 @@ impl EnrollmentServer {
             ));
         }
         let tls_config = build_server_tls_config(cert_pem, key_pem)?;
-        let acceptor = TlsAcceptor::from(Arc::new(tls_config));
+        Ok(TlsAcceptor::from(Arc::new(tls_config)))
+    }
 
-        let listener = TcpListener::bind(bind_addr).await.map_err(|e| {
-            EnrollmentError::Io(std::io::Error::new(
-                e.kind(),
-                format!("failed to bind enrollment server to {bind_addr}: {e}"),
-            ))
-        })?;
-
+    /// Accept enrollment connections on `listener` until it fails.
+    async fn serve(
+        self,
+        listener: TcpListener,
+        acceptor: TlsAcceptor,
+    ) -> Result<(), EnrollmentError> {
         let conn_limit = Arc::new(tokio::sync::Semaphore::new(MAX_ENROLLMENT_CONNECTIONS));
-        tracing::info!(addr = %bind_addr, "enrollment server listening");
+        if let Ok(addr) = listener.local_addr() {
+            tracing::info!(addr = %addr, "enrollment server listening");
+        }
 
         // No separate prune task needed — the sliding-window rate limiter
         // lazily cleans stale entries on each check() call.

@@ -79,17 +79,12 @@ async fn server_forwards_its_audit_events_to_the_collector() {
     let cert = write(dir.path(), "server.pem", &server_cert.cert_pem);
     let key = write(dir.path(), "server.key", &server_cert.key_pem);
     let ca_path = write(dir.path(), "ca.pem", &ca.cert_pem);
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
     let log = std::fs::File::create(dir.path().join("server.log")).unwrap();
     let _server = Server(
         Command::new(env!("CARGO_BIN_EXE_rustgate"))
             .args([
                 "--bind",
-                &format!("127.0.0.1:{port}"),
+                "127.0.0.1:0",
                 "--cert",
                 cert.to_str().unwrap(),
                 "--key",

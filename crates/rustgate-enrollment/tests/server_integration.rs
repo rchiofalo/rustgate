@@ -23,10 +23,16 @@ use rustls_pki_types::pem::PemObject;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-/// Find a free TCP port by binding to port 0 and immediately releasing.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind for port discovery");
-    listener.local_addr().expect("local_addr").port()
+/// Bind a listener on a free port and keep it open. Releasing the port and
+/// binding it again later would let a test running in parallel take it in
+/// between, and the client would then reach that test's server.
+fn bound_listener() -> (std::net::TcpListener, SocketAddr) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a free port");
+    listener
+        .set_nonblocking(true)
+        .expect("non-blocking listener");
+    let addr = listener.local_addr().expect("local_addr");
+    (listener, addr)
 }
 
 /// Connect to the given address, retrying briefly while the background server
@@ -56,6 +62,8 @@ async fn connect_with_retry(addr: SocketAddr) -> TcpStream {
 /// Build test infrastructure: CA, server cert, signer, credentials.
 struct TestEnv {
     addr: SocketAddr,
+    /// The listener on `addr`, until a server takes it.
+    listener: std::sync::Mutex<Option<std::net::TcpListener>>,
     server_cert_pem: String,
     server_key_pem: String,
     ca_cert_pem: String,
@@ -67,18 +75,28 @@ impl TestEnv {
         let ca = TestCa::new("Test Enrollment CA");
         let server = ca.issue_server_cert("localhost", &["localhost"]);
 
-        let port = free_port();
-        let addr: SocketAddr = format!("127.0.0.1:{port}")
-            .parse()
-            .expect("parse socket addr");
+        let (listener, addr) = bound_listener();
 
         Self {
             addr,
+            listener: std::sync::Mutex::new(Some(listener)),
             server_cert_pem: server.cert_pem,
             server_key_pem: server.key_pem,
             ca_cert_pem: ca.cert_pem,
             ca_key_pem: ca.key_pem,
         }
+    }
+
+    /// The environment's listener as a tokio listener, for the one server
+    /// a test starts on it.
+    fn take_listener(&self) -> tokio::net::TcpListener {
+        let listener = self
+            .listener
+            .lock()
+            .expect("listener lock")
+            .take()
+            .expect("the listener was already taken");
+        tokio::net::TcpListener::from_std(listener).expect("tokio listener")
     }
 
     /// Spawn the enrollment server as a background task.
@@ -110,12 +128,12 @@ impl TestEnv {
             server = server.with_rate_limit_callback(cb);
         }
 
-        let addr = self.addr;
+        let listener = self.take_listener();
         let cert_pem = self.server_cert_pem.clone();
         let key_pem = self.server_key_pem.clone();
 
         tokio::spawn(async move {
-            let _ = server.run(addr, &cert_pem, &key_pem).await;
+            let _ = server.run_on_listener(listener, &cert_pem, &key_pem).await;
         })
     }
 

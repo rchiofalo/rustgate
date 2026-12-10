@@ -14,10 +14,8 @@
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::Write as _;
-use std::net::TcpListener;
 use std::process::{Child, Command};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use rustgate_test_utils::certs::TestCa;
 use rustls::pki_types::pem::PemObject as _;
@@ -25,6 +23,8 @@ use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName
 use rustls::server::WebPkiClientVerifier;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
+
+mod support;
 
 /// Kills the server process when the test ends, pass or fail.
 struct Server(Child);
@@ -34,17 +34,6 @@ impl Drop for Server {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
-}
-
-/// Two distinct free ports. Both listeners are held until both numbers are
-/// known, so the two can never be the same port.
-fn free_ports() -> (u16, u16) {
-    let a = TcpListener::bind("127.0.0.1:0").unwrap();
-    let b = TcpListener::bind("127.0.0.1:0").unwrap();
-    (
-        a.local_addr().unwrap().port(),
-        b.local_addr().unwrap().port(),
-    )
 }
 
 fn write_file(dir: &std::path::Path, name: &str, contents: &str) -> std::path::PathBuf {
@@ -60,18 +49,6 @@ fn write_file(dir: &std::path::Path, name: &str, contents: &str) -> std::path::P
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
     path
-}
-
-async fn wait_for_listener(port: u16, log: &std::path::Path) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let log = std::fs::read_to_string(log).unwrap_or_default();
-    panic!("server did not start listening on port {port}; log:\n{log}");
 }
 
 fn der(pem: &str) -> CertificateDer<'static> {
@@ -125,7 +102,6 @@ async fn served_crl_is_issued_by_the_enrollment_ca() {
     let ca_path = write_file(dir.path(), "ca.pem", &ca.cert_pem);
     let ca_key = write_file(dir.path(), "ca.key", &ca.key_pem);
     let db = dir.path().join("revocations.json");
-    let (port, enroll_port) = free_ports();
     let log_path = dir.path().join("server.log");
     let log = std::fs::File::create(&log_path).unwrap();
 
@@ -133,7 +109,7 @@ async fn served_crl_is_issued_by_the_enrollment_ca() {
         Command::new(env!("CARGO_BIN_EXE_rustgate"))
             .args([
                 "--bind",
-                &format!("127.0.0.1:{port}"),
+                "127.0.0.1:0",
                 "--cert",
                 cert.to_str().unwrap(),
                 "--key",
@@ -141,7 +117,7 @@ async fn served_crl_is_issued_by_the_enrollment_ca() {
                 "--ca",
                 ca_path.to_str().unwrap(),
                 "--enrollment-bind",
-                &format!("127.0.0.1:{enroll_port}"),
+                "127.0.0.1:0",
                 "--ca-key",
                 ca_key.to_str().unwrap(),
                 "--enrollment-user",
@@ -156,7 +132,7 @@ async fn served_crl_is_issued_by_the_enrollment_ca() {
             .spawn()
             .expect("start rustgate"),
     );
-    wait_for_listener(enroll_port, &log_path).await;
+    let enroll_port = support::bound_port(&log_path, "enrollment server listening").await;
 
     // Revoke one client through the API. The serial is the hex the server
     // stores and puts in the CRL.

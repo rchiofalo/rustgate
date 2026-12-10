@@ -212,7 +212,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-191 functions in 21 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+194 functions in 21 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -518,7 +518,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>server</code> (<code>src/server.rs</code>): 12 functions</summary>
+<summary><code>server</code> (<code>src/server.rs</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -531,6 +531,9 @@ No functions: this module only declares types, constants or child modules.
 | [`with_revocation`](src/server.rs) | method | `EnrollmentServer` | pub | Enable certificate revocation and CRL generation. |
 | [`with_est`](src/server.rs) | method | `EnrollmentServer` | pub | Enable EST (RFC 7030) enrollment endpoints. (`cfg(feature = "est")`) |
 | [`run`](src/server.rs) | async method | `EnrollmentServer` | pub | Run the enrollment HTTPS server. |
+| [`run_on_listener`](src/server.rs) | async method | `EnrollmentServer` | pub | Like `run`, on a listener the caller has already bound. |
+| [`tls_acceptor`](src/server.rs) | method | `EnrollmentServer` | private | The TLS acceptor for the enrollment listener, after the F-40 precondition check described on `run`. |
+| [`serve`](src/server.rs) | async method | `EnrollmentServer` | private | Accept enrollment connections on `listener` until it fails. |
 | [`handle_request`](src/server.rs) | async fn |  | private | Route an incoming HTTP request to the appropriate handler. |
 | [`route_est`](src/server.rs) | async fn |  | private | Route EST (RFC 7030) requests to the appropriate handler. (`cfg(feature = "est")`) |
 | [`build_server_tls_config`](src/server.rs) | fn |  | private | Build a server-only TLS configuration for the enrollment HTTPS endpoint. |

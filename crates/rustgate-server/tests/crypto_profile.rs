@@ -9,7 +9,6 @@
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::Write as _;
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Arc;
@@ -22,6 +21,8 @@ use rcgen::{
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use tokio::net::TcpStream;
+
+mod support;
 
 /// Kills the server process when the test ends, pass or fail.
 struct Server(Child);
@@ -106,14 +107,6 @@ fn pki(alg: &'static SignatureAlgorithm, client_cn: &str) -> Pki {
     }
 }
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 fn write_file(dir: &Path, name: &str, contents: &str) -> PathBuf {
     let path = dir.join(name);
     std::fs::File::create(&path)
@@ -161,20 +154,6 @@ fn read(log: &Path) -> String {
     std::fs::read_to_string(log).unwrap_or_default()
 }
 
-async fn wait_for_listener(port: u16, log: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!(
-        "server did not start listening on port {port}; log:\n{}",
-        read(log)
-    );
-}
-
 async fn log_shows(log: &Path, needle: &str, within: Duration) -> bool {
     let deadline = Instant::now() + within;
     while Instant::now() < deadline {
@@ -189,7 +168,7 @@ async fn log_shows(log: &Path, needle: &str, within: Duration) -> bool {
 /// Start rustgate expecting it to refuse to start; returns its output.
 fn refused_startup(pki: &Pki, extra: &[&str]) -> String {
     let dir = tempfile::tempdir().unwrap();
-    let (child, log) = spawn(dir.path(), pki, free_port(), extra);
+    let (child, log) = spawn(dir.path(), pki, 0, extra);
     let mut server = Server(child);
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -248,10 +227,9 @@ async fn pq_only_accepts_ml_dsa_and_rejects_classical() {
     let mldsa = pki(&rcgen::PKCS_ML_DSA_87, "pq-client");
 
     let dir = tempfile::tempdir().unwrap();
-    let port = free_port();
-    let (child, log) = spawn(dir.path(), &mldsa, port, &["--crypto-profile", "pq-only"]);
+    let (child, log) = spawn(dir.path(), &mldsa, 0, &["--crypto-profile", "pq-only"]);
     let _server = Server(child);
-    wait_for_listener(port, &log).await;
+    let port = support::bound_port(&log, "listening").await;
 
     let applied = read(&log);
     assert!(
@@ -307,15 +285,14 @@ async fn strict_profile_refuses_a_classical_certificate_rotation() {
     let mldsa = pki(&rcgen::PKCS_ML_DSA_87, "pq-client");
     let classical = pki(&rcgen::PKCS_ECDSA_P384_SHA384, "unused");
     let dir = tempfile::tempdir().unwrap();
-    let port = free_port();
     let (child, log) = spawn(
         dir.path(),
         &mldsa,
-        port,
+        0,
         &["--crypto-profile", "pq-only", "--cert-reload-interval", "1"],
     );
     let _server = Server(child);
-    wait_for_listener(port, &log).await;
+    let port = support::bound_port(&log, "listening").await;
 
     let _ = write_file(dir.path(), "server.key", &classical.server.key);
     let _ = write_file(dir.path(), "server.pem", &classical.server.cert);
@@ -342,11 +319,10 @@ async fn strict_profile_refuses_a_classical_certificate_rotation() {
 async fn pq_preferred_admits_and_audits_classical_fallback() {
     let classical = pki(&rcgen::PKCS_ECDSA_P384_SHA384, "legacy-client");
     let dir = tempfile::tempdir().unwrap();
-    let port = free_port();
     // No --crypto-profile: pq-preferred is the default.
-    let (child, log) = spawn(dir.path(), &classical, port, &[]);
+    let (child, log) = spawn(dir.path(), &classical, 0, &[]);
     let _server = Server(child);
-    wait_for_listener(port, &log).await;
+    let port = support::bound_port(&log, "listening").await;
 
     connect(
         port,
@@ -512,13 +488,11 @@ async fn narrowed_profile_issues_only_certificates_it_accepts() {
     mldsa.ca = format!("{}{}", mldsa.ca, ca_cert.pem());
     let dir = tempfile::tempdir().unwrap();
     let ca_key = write_file(dir.path(), "ca.key", &ca_key_pair.serialize_pem());
-    let port = free_port();
-    let enroll_port = free_port();
-    let enroll_bind = format!("127.0.0.1:{enroll_port}");
+    let enroll_bind = "127.0.0.1:0".to_string();
     let (child, log) = spawn(
         dir.path(),
         &mldsa,
-        port,
+        0,
         &[
             "--signature-algorithms",
             "ml-dsa-87,ecdsa-p384",
@@ -533,7 +507,7 @@ async fn narrowed_profile_issues_only_certificates_it_accepts() {
         ],
     );
     let _server = Server(child);
-    wait_for_listener(enroll_port, &log).await;
+    let enroll_port = support::bound_port(&log, "enrollment server listening").await;
 
     for (alg, issued) in [
         (&rcgen::PKCS_ECDSA_P384_SHA384, true),
@@ -617,13 +591,11 @@ async fn pq_only_verifies_ml_dsa_package_signatures() {
     let signing_ca = params.self_signed(&signing_key).unwrap();
     let signing_ca_path = write_file(dir.path(), "package-ca.pem", &signing_ca.pem());
     let packages = dir.path().join("packages");
-    let port = free_port();
-    let enroll_port = free_port();
-    let enroll_bind = format!("127.0.0.1:{enroll_port}");
+    let enroll_bind = "127.0.0.1:0".to_string();
     let (child, log) = spawn(
         dir.path(),
         &mldsa,
-        port,
+        0,
         &[
             "--crypto-profile",
             "pq-only",
@@ -643,7 +615,7 @@ async fn pq_only_verifies_ml_dsa_package_signatures() {
         ],
     );
     let _server = Server(child);
-    wait_for_listener(enroll_port, &log).await;
+    let enroll_port = support::bound_port(&log, "enrollment server listening").await;
 
     let package = "PK signed package";
     let signature = rustgate_core::b64::encode(signing_key.sign(package.as_bytes()).unwrap());
@@ -805,13 +777,11 @@ async fn pq_only_enrollment_issues_ml_dsa_certificates() {
     let dir = tempfile::tempdir().unwrap();
     let ca_key = write_file(dir.path(), "mldsa-ca.key", &mldsa.ca_key);
     let db = dir.path().join("revocations.json");
-    let port = free_port();
-    let enroll_port = free_port();
-    let enroll_bind = format!("127.0.0.1:{enroll_port}");
+    let enroll_bind = "127.0.0.1:0".to_string();
     let (child, log) = spawn(
         dir.path(),
         &mldsa,
-        port,
+        0,
         &[
             "--crypto-profile",
             "pq-only",
@@ -828,8 +798,8 @@ async fn pq_only_enrollment_issues_ml_dsa_certificates() {
         ],
     );
     let _server = Server(child);
-    wait_for_listener(port, &log).await;
-    wait_for_listener(enroll_port, &log).await;
+    let port = support::bound_port(&log, "listening").await;
+    let enroll_port = support::bound_port(&log, "enrollment server listening").await;
 
     let key = KeyPair::generate_for(&rcgen::PKCS_ML_DSA_87).unwrap();
     let csr = CertificateParams::default()
