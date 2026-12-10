@@ -19,7 +19,7 @@ default = []
 # Optional Cedar policy backend. Enables the `CedarBackend` implementation
 # of [`PolicyEngine`] so operators with an existing Cedar policy corpus
 # can reuse it without rewriting rules in the native JSON format.
-cedar = ["dep:cedar-policy"]
+cedar = ["dep:cedar-policy", "dep:hex"]
 # Prometheus metrics for authz evaluation counters / histogram and the
 # decision-cache size gauge (issue #771). Off by default so the
 # no-features build of `rustgate-authz` does not pull in `prometheus`.
@@ -46,6 +46,7 @@ smol_str = { workspace = true, features = ["serde"] }
 sha2 = { workspace = true }
 prometheus = { workspace = true, optional = true }
 cedar-policy = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

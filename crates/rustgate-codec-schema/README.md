@@ -151,7 +151,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-55 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+53 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -171,7 +171,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>codec</code> (<code>src/codec.rs</code>): 44 functions</summary>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 42 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -205,8 +205,6 @@ No functions: this module only declares types, constants or child modules.
 | [`reverse_calibration`](src/codec.rs) | method | `EncodedValue` | private |  |
 | [`lookup_encoded_value`](src/codec.rs) | fn |  | private |  |
 | [`attr_to_encoded`](src/codec.rs) | fn |  | private |  |
-| [`hex_decode`](src/codec.rs) | fn |  | private | Parse a lowercase-hex string into a byte vector. |
-| [`hex_nibble`](src/codec.rs) | fn |  | private |  |
 | [`read_u16`](src/codec.rs) | fn |  | private |  |
 | [`read_u32`](src/codec.rs) | fn |  | private |  |
 | [`read_u64`](src/codec.rs) | fn |  | private |  |

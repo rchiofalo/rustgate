@@ -65,7 +65,7 @@ use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::reader::Reader;
 use rustgate_core::entity::{AttributeValue, Entity, EntityCodec, EntityKind, Position, Velocity};
 
-use crate::ParseError;
+use crate::{ParseError, check_range, parse_f64};
 
 /// Attribute-key prefix used for every CoT-derived
 /// [`AttributeValue`] entry. Keeps the namespace separated from
@@ -534,17 +534,6 @@ fn read_track_attrs(e: &BytesStart<'_>) -> Result<(Option<Velocity>, TrackAttrPa
         _ => None,
     };
     Ok((velocity, other))
-}
-
-fn parse_f64(value: &str, field: &'static str) -> Result<f64, ParseError> {
-    value.parse().ok().ok_or(ParseError::InvalidFloat(field))
-}
-
-fn check_range(field: &'static str, value: f64, min: f64, max: f64) -> Result<(), ParseError> {
-    if !value.is_finite() || !(min..=max).contains(&value) {
-        return Err(ParseError::OutOfRange { field, value });
-    }
-    Ok(())
 }
 
 /// Best-effort ISO-8601 → `SystemTime`. Returns `None` for any

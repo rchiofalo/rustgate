@@ -175,7 +175,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-263 functions in 27 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+261 functions in 27 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -633,7 +633,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>traceparent</code> (<code>src/traceparent.rs</code>): 11 functions</summary>
+<summary><code>traceparent</code> (<code>src/traceparent.rs</code>): 9 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -642,8 +642,6 @@ No functions: this module only declares types, constants or child modules.
 | [`is_sampled`](src/traceparent.rs) | method | `TraceContext` | pub | Returns `true` when the W3C `sampled` flag (bit 0 of `trace_flags`) is set. |
 | [`trace_id_hex`](src/traceparent.rs) | method | `TraceContext` | pub | Render the 16-byte `trace_id` as a 32-character lowercase hex string. |
 | [`fmt`](src/traceparent.rs) | trait impl method | `Display for TraceContext` | trait |  |
-| [`decode_hex_byte`](src/traceparent.rs) | fn |  | private | Decode a single hex byte from two ASCII hex characters. |
-| [`hex_nibble`](src/traceparent.rs) | fn |  | private |  |
 | [`decode_hex_field`](src/traceparent.rs) | fn |  | private |  |
 | [`from_str`](src/traceparent.rs) | trait impl method | `FromStr for TraceContext` | trait |  |
 | [`from`](src/traceparent.rs) | trait impl method | `From<TraceContext> for String` | trait |  |

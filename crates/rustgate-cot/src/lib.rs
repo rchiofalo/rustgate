@@ -676,7 +676,11 @@ fn parse_inner(xml: &[u8]) -> Result<CotEvent, ParseError> {
     })
 }
 
-fn parse_f64(value: &str, field: &'static str) -> Result<f64, ParseError> {
+/// Parse a CoT attribute as `f64`, reporting `field` on failure.
+///
+/// Shared with [`entity`] so both decode paths accept the same float
+/// grammar.
+pub(crate) fn parse_f64(value: &str, field: &'static str) -> Result<f64, ParseError> {
     value.parse().ok().ok_or(ParseError::InvalidFloat(field))
 }
 
@@ -685,7 +689,12 @@ fn parse_f64(value: &str, field: &'static str) -> Result<f64, ParseError> {
 /// Non-finite values (NaN, ±∞) are also rejected — `f64::parse` normally
 /// returns `Err` for `"NaN"` / `"inf"` but checks here make the invariant
 /// explicit and future-proof the parser against permissive float grammars.
-fn check_range(field: &'static str, value: f64, min: f64, max: f64) -> Result<(), ParseError> {
+pub(crate) fn check_range(
+    field: &'static str,
+    value: f64,
+    min: f64,
+    max: f64,
+) -> Result<(), ParseError> {
     if !value.is_finite() || !(min..=max).contains(&value) {
         return Err(ParseError::OutOfRange { field, value });
     }

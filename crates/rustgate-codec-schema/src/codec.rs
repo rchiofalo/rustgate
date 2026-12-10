@@ -1274,7 +1274,7 @@ impl DecodedValue {
             Self::I64(v) => v.to_string(),
             Self::F64(v) => v.to_string(),
             Self::Str(s) => s.clone(),
-            Self::Bytes(b) => b.iter().map(|byte| format!("{byte:02x}")).collect(),
+            Self::Bytes(b) => hex::encode(b),
         }
     }
 
@@ -1284,9 +1284,7 @@ impl DecodedValue {
             Self::I64(v) => AttributeValue::Int(*v),
             Self::F64(v) => AttributeValue::Float(*v),
             Self::Str(s) => AttributeValue::Str(s.clone()),
-            Self::Bytes(b) => {
-                AttributeValue::Str(b.iter().map(|byte| format!("{byte:02x}")).collect())
-            }
+            Self::Bytes(b) => AttributeValue::Str(hex::encode(b)),
         }
     }
 }
@@ -1512,43 +1510,14 @@ fn attr_to_encoded(av: &AttributeValue, field_type: FieldType) -> EncodedValue {
         // `attributes` map — decode the hex on the encode side so a
         // `decode → encode` round-trip yields the byte-identical
         // payload. Non-hex strings fall back to UTF-8 byte payloads.
-        (AttributeValue::Str(s), FieldType::Bytes) => match hex_decode(s) {
-            Some(bytes) => EncodedValue::Bytes(bytes),
-            None => EncodedValue::Bytes(s.as_bytes().to_vec()),
+        (AttributeValue::Str(s), FieldType::Bytes) => match hex::decode(s) {
+            Ok(bytes) => EncodedValue::Bytes(bytes),
+            Err(_) => EncodedValue::Bytes(s.as_bytes().to_vec()),
         },
         (AttributeValue::Str(s), _) => EncodedValue::Str(s.clone()),
         (AttributeValue::Int(i), _) => EncodedValue::I64(*i),
         (AttributeValue::Float(f), _) => EncodedValue::F64(*f),
         (AttributeValue::Bool(b), _) => EncodedValue::I64(i64::from(*b)),
-    }
-}
-
-/// Parse a lowercase-hex string into a byte vector. Returns `None`
-/// if the input has an odd length or contains non-hex characters —
-/// callers fall back to treating the string as a raw UTF-8 byte
-/// payload.
-fn hex_decode(s: &str) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(2) {
-        return None;
-    }
-    let mut out = Vec::with_capacity(s.len() / 2);
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let hi = hex_nibble(bytes[i])?;
-        let lo = hex_nibble(bytes[i + 1])?;
-        out.push((hi << 4) | lo);
-        i += 2;
-    }
-    Some(out)
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
     }
 }
 
