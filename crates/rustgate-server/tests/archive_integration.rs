@@ -42,6 +42,9 @@ fn write_pem(dir: &std::path::Path, name: &str, content: &str) -> std::path::Pat
 fn run_server_briefly(args: &[&str], timeout: Duration) -> (String, String, bool) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rustgate"))
         .args(args)
+        // Tests here assert on info-level startup lines, so an inherited
+        // `RUST_LOG` must not hide them.
+        .env("RUST_LOG", "info")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()

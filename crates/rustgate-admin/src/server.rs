@@ -897,9 +897,10 @@ pub async fn serve(
 /// [`TcpListener::local_addr`](tokio::net::TcpListener::local_addr) leaves
 /// no window in which another process could take the port before the
 /// server owns it, which is what tests running in parallel need. Routes,
-/// authentication and hardening are those described on [`serve`]. Runs
-/// until the task is dropped: accept errors are logged and the loop keeps
-/// serving.
+/// authentication and hardening are those described on [`serve`]. Marks
+/// the health state live before the first accept. Runs until the task is
+/// dropped: accept errors are logged and the loop keeps serving, so it
+/// never returns; the `Result` only matches [`serve`]'s signature.
 // justification: same fan-in as `serve`, which delegates here; the two
 // share one parameter list so their routes and hardening cannot drift.
 #[allow(clippy::too_many_arguments)]
