@@ -1878,7 +1878,7 @@ pub fn router_authz_in_flight_callback() -> rustgate_router::OnAuthzInFlightChan
 }
 
 /// Returns the `rustgate_authz_policy_rules` gauge of rules in the currently installed authz
-/// policy.
+/// policy. It stays 0 with the Cedar backend, which does not report a rule count.
 pub fn authz_policy_rules() -> &'static IntGauge {
     AUTHZ_POLICY_RULES.get_or_init(|| fallback_gauge("rustgate_authz_policy_rules", "fallback"))
 }
@@ -2040,19 +2040,21 @@ pub fn siem_connected() -> &'static IntGauge {
 // eliminates panics from initialization-order races without adding
 // Option propagation to every call site.
 
-/// Returns the `rustgate_connections_accepted_total` counter of client TLS connections accepted.
+/// Returns the `rustgate_connections_accepted_total` counter of connections accepted on the mTLS
+/// TCP listener, including ones then refused at the connection limit.
 pub fn connections_accepted() -> &'static IntCounter {
     CONNECTIONS_ACCEPTED
         .get_or_init(|| fallback_counter("rustgate_connections_accepted_total", "fallback"))
 }
 
-/// Returns the `rustgate_connections_active` gauge of client TLS connections currently open.
+/// Returns the `rustgate_connections_active` gauge of connections currently open on the mTLS TCP
+/// listener.
 pub fn connections_active() -> &'static IntGauge {
     CONNECTIONS_ACTIVE.get_or_init(|| fallback_gauge("rustgate_connections_active", "fallback"))
 }
 
-/// Returns the `rustgate_connections_rejected_total` counter of connections refused at the
-/// connection limit.
+/// Returns the `rustgate_connections_rejected_total` counter of connections the mTLS TCP listener
+/// refused at the connection limit.
 pub fn connections_rejected() -> &'static IntCounter {
     CONNECTIONS_REJECTED
         .get_or_init(|| fallback_counter("rustgate_connections_rejected_total", "fallback"))
@@ -2169,8 +2171,9 @@ pub fn cot_delta_oversized() -> &'static IntCounter {
         .get_or_init(|| fallback_counter("rustgate_cot_delta_oversized_total", "fallback"))
 }
 
-/// Returns the `rustgate_messages_routed_total` counter of messages handed to the router,
-/// labelled by destination type and `identity_cn` (the CN if allowlisted, otherwise `other`).
+/// Returns the `rustgate_messages_routed_total` counter of messages from mTLS TCP sessions handed
+/// to the router (before any dedup or authz drop), labelled by destination type and `identity_cn`
+/// (the CN if allowlisted, otherwise `other`).
 pub fn messages_routed() -> &'static IntCounterVec {
     MESSAGES_ROUTED.get_or_init(|| {
         fallback_counter_vec(
@@ -2448,8 +2451,8 @@ pub fn negotiations() -> &'static IntCounterVec {
     })
 }
 
-/// Returns the `rustgate_handshake_failures_total` counter of TLS handshake failures, labelled by
-/// reason.
+/// Returns the `rustgate_handshake_failures_total` counter of TLS handshake failures, including
+/// client certificates rejected at identity extraction, labelled by reason.
 pub fn handshake_failures() -> &'static IntCounterVec {
     HANDSHAKE_FAILURES.get_or_init(|| {
         fallback_counter_vec("rustgate_handshake_failures_total", "fallback", &["reason"])

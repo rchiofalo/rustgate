@@ -654,9 +654,9 @@ No functions: this module only declares types, constants or child modules.
 | [`siem_events_sent`](src/metrics.rs) | fn |  | pub | Audit events written to the SIEM collector. |
 | [`siem_events_dropped`](src/metrics.rs) | fn |  | pub | Audit events the SIEM forwarder did not deliver, by `reason`. |
 | [`siem_connected`](src/metrics.rs) | fn |  | pub | Whether the SIEM forwarder is connected (1) or not (0). |
-| [`connections_accepted`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_accepted_total` counter of client TLS connections accepted. |
-| [`connections_active`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_active` gauge of client TLS connections currently open. |
-| [`connections_rejected`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_rejected_total` counter of connections refused at the connection limit. |
+| [`connections_accepted`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_accepted_total` counter of connections accepted on the mTLS TCP listener, including ones then refused at the connection limit. |
+| [`connections_active`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_active` gauge of connections currently open on the mTLS TCP listener. |
+| [`connections_rejected`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_rejected_total` counter of connections the mTLS TCP listener refused at the connection limit. |
 | [`accept_errors`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_accept_errors_total` counter of failed TLS accepts. |
 | [`queued_bytes`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_queued_bytes` gauge of in-flight bytes held by the admission-control gate. |
 | [`admission_deferred_total`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_admission_deferred_total` counter of accept-loop deferrals caused by backpressure. |
@@ -673,7 +673,7 @@ No functions: this module only declares types, constants or child modules.
 | [`cot_delta_bytes_saved`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_bytes_saved_total` counter of bytes saved by delta encoding. |
 | [`cot_delta_evicted`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_evicted_total` counter of UIDs evicted from the delta encoder cache. |
 | [`cot_delta_oversized`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_oversized_total` counter of CoT events too large to delta-encode. |
-| [`messages_routed`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_routed_total` counter of messages handed to the router, labelled by destination type and `identity_cn` (the CN if allowlisted, otherwise `other`). |
+| [`messages_routed`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_routed_total` counter of messages from mTLS TCP sessions handed to the router (before any dedup or authz drop), labelled by destination type and `identity_cn` (the CN if allowlisted, otherwise `other`). |
 | [`messages_routed_by_kind`](src/metrics.rs) | fn |  | pub | Accessor for the per-kind routed-message counter (closes #847). |
 | [`router_routed_by_kind_callback`](src/metrics.rs) | fn |  | pub | Build the `rustgate_router::OnRoutedByKind` callback that feeds the `rustgate_messages_routed_by_kind_total{kind, protocol}` counter. |
 | [`sessions_active`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_sessions_active` gauge of mTLS TCP client sessions currently open. |
@@ -700,7 +700,7 @@ No functions: this module only declares types, constants or child modules.
 | [`nats_consumer_ack_floor_stream_seq`](src/metrics.rs) | fn |  | pub | Returns the JetStream consumer `ack_floor.stream_seq` gauge if registered. (`cfg(feature = "nats")`) |
 | [`nats_consumer_info_seconds`](src/metrics.rs) | fn |  | pub | Returns the JetStream `consumer.info()` poll latency histogram if registered. (`cfg(feature = "nats")`) |
 | [`negotiations`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_negotiations_total` counter of protocol negotiations, labelled by result. |
-| [`handshake_failures`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_handshake_failures_total` counter of TLS handshake failures, labelled by reason. |
+| [`handshake_failures`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_handshake_failures_total` counter of TLS handshake failures, including client certificates rejected at identity extraction, labelled by reason. |
 | [`tls_handshake_duration_seconds`](src/metrics.rs) | fn |  | pub | Histogram of TLS handshake durations in seconds, labelled by `outcome="success"` or `outcome="failure"`. |
 | [`spiffe_refresh_total`](src/metrics.rs) | fn |  | pub | Counter for SPIFFE X.509-SVID refresh outcomes, labelled by `outcome="success"` or `outcome="failure"`. (`cfg(feature = "spiffe")`) |
 | [`spiffe_svid_expiry_seconds`](src/metrics.rs) | fn |  | pub | Gauge tracking the unix-seconds expiry (`notAfter`) of the active SPIFFE X.509-SVID leaf certificate. (`cfg(feature = "spiffe")`) |
