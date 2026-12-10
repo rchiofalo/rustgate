@@ -21,8 +21,10 @@ use crate::signing::CsrSigner;
 /// The `clientUID` query parameter (or the legacy `clientUid` spelling),
 /// truncated to 128 chars; empty when neither is present.
 ///
-/// A malformed value is an error rather than an empty UID so the caller
-/// can answer 400 instead of signing under a blank or mis-decoded UID.
+/// The UID is not bound into the issued certificate; it only reaches
+/// logs and audit records. A malformed value is still an error rather
+/// than an empty or mis-decoded UID, so the handler fails closed with a
+/// 400 and every audit record carries exactly what the client sent.
 fn client_uid_param(query: Option<&str>) -> Result<String, UrlDecodeError> {
     let Some(query) = query else {
         return Ok(String::new());
@@ -245,8 +247,9 @@ pub(crate) async fn handle_sign_client_v2(
         return resp;
     };
 
-    // Extract clientUID from query params (optional, for logging).
-    // Truncated to 128 chars to prevent log bloat; a malformed value is a 400.
+    // Extract clientUID from query params (optional; used only in logs
+    // and audit records). Truncated to 128 chars to prevent log bloat; a
+    // malformed value is a 400 so audit records stay faithful.
     let client_uid = match client_uid_param(req.uri().query()) {
         Ok(uid) => uid,
         Err(e) => {
@@ -492,7 +495,7 @@ mod tests {
     }
 
     /// A malformed value under either spelling is an error, so the
-    /// handler answers 400 instead of signing under an empty UID.
+    /// handler answers 400 instead of auditing an empty or mis-decoded UID.
     #[test]
     fn client_uid_param_rejects_malformed_value() {
         for query in ["clientUID=%GG", "clientUid=abc%", "clientUID=%FF"] {
