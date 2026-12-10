@@ -16,6 +16,7 @@ on:
       - 'docs-site/**'
       - 'docs/**'
       - '.github/workflows/docs.yml'
+      - 'scripts/install-protoc.sh'
   workflow_dispatch:
 
 permissions:

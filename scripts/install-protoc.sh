@@ -4,10 +4,11 @@
 #
 # install-protoc.sh — install a pinned protoc release, verified by SHA-256.
 #
-# The workflows used to `apt-get install protobuf-compiler`. On Ubuntu 26.04
-# runners apt could not find that package, and the job failed before
-# building anything. A pinned upstream release does not depend on the runner
-# image's apt sources, and every job gets the same protoc.
+# The workflows used to `apt-get install protobuf-compiler`. One Nightly fuzz
+# job failed before building anything because its runner's apt sources held
+# no Ubuntu archive, so the package could not be found. A pinned upstream
+# release does not depend on the runner's apt sources, and every job gets
+# the same protoc.
 #
 # Installs into $PROTOC_PREFIX (default ~/.local/protoc). Under GitHub
 # Actions it adds the binary to PATH and sets PROTOC for later steps.
@@ -41,13 +42,21 @@ case "$(uname -m)" in
 esac
 
 PREFIX="${PROTOC_PREFIX:-$HOME/.local/protoc}"
+
+# The prefix is replaced wholesale. Refuse a directory that holds anything
+# other than a previous protoc install, so a mistaken PROTOC_PREFIX (say,
+# /usr/local or $HOME) is never wiped.
+if [[ -d "$PREFIX" && -n "$(ls -A "$PREFIX")" && ! -x "$PREFIX/bin/protoc" ]]; then
+    echo "::error::install-protoc.sh: $PREFIX is not empty and holds no protoc; refusing to replace it." >&2
+    exit 2
+fi
 ZIP="protoc-${VERSION}-linux-${ARCH}.zip"
 URL="https://github.com/protocolbuffers/protobuf/releases/download/v${VERSION}/${ZIP}"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-curl --proto '=https' --tlsv1.2 -sSfL --retry 3 -o "$TMP/$ZIP" "$URL"
+curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --retry-all-errors -o "$TMP/$ZIP" "$URL"
 echo "${SHA256}  $TMP/$ZIP" | sha256sum -c --quiet -
 
 rm -rf "$PREFIX"
