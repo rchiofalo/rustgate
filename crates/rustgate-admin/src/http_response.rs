@@ -3,10 +3,11 @@
 
 //! Shared JSON response helpers for the management HTTP APIs.
 //!
-//! Every operator-facing REST surface served by the admin HTTP server
-//! (ACL, management, missions, Marti compatibility) and the server's
-//! `mgmt_api` speak the same envelope: `{"data": ...}` on success and
-//! `{"error": "..."}` on failure, with `content-type: application/json`.
+//! The operator-facing REST surfaces served by the admin HTTP server (ACL,
+//! management, missions) and the server's `mgmt_api` speak the same
+//! envelope: `{"data": ...}` on success and `{"error": "..."}` on failure,
+//! with `content-type: application/json`. The Marti-compatible endpoints
+//! have their own success bodies and share only the error envelope.
 //! Keeping one implementation here stops those surfaces drifting apart.
 //!
 //! `rustgate-federation` keeps its own copy in `api::helpers`: this
