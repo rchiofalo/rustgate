@@ -197,7 +197,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/publisher.rs) | method | `NatsPublisher` | pub |  |
+| [`new`](src/publisher.rs) | method | `NatsPublisher` | pub | Creates a publisher on `client` using `config`, with no backpressure gate attached. |
 | [`with_backpressure`](src/publisher.rs) | method | `NatsPublisher` | pub | Attach a shared `BackpressureGate` so NATS egress participates in global admission control. |
 | [`client`](src/publisher.rs) | method | `NatsPublisher` | pub | Return a clone of the underlying NATS client handle. |
 | [`is_connected`](src/publisher.rs) | method | `NatsPublisher` | pub | Returns `true` when the NATS connection is fully established. |
@@ -250,7 +250,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/subscriber.rs) | trait impl method | `Debug for NatsSubscriber` | trait |  |
-| [`new`](src/subscriber.rs) | method | `NatsSubscriber` | pub |  |
+| [`new`](src/subscriber.rs) | method | `NatsSubscriber` | pub | Creates a subscriber on `client` using `config`, with no callbacks or forwarders installed. |
 | [`with_latency_callback`](src/subscriber.rs) | method | `NatsSubscriber` | pub | Register a callback that observes the wall-clock duration of every `consumer.info()` poll, including ones that returned an error. |
 | [`with_lag_callback`](src/subscriber.rs) | method | `NatsSubscriber` | pub | Register a callback that will receive a `LagSnapshot` every `interval` while the subscriber is running. |
 | [`with_nats_publish`](src/subscriber.rs) | method | `NatsSubscriber` | pub | Wire an optional NATS-publish forward callback fired after the router applies any Send-PEP obligations. |

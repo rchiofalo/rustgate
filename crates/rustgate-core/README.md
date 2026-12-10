@@ -568,7 +568,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`byte_count`](src/protocol.rs) | method | `HeaderSize` | pub |  |
+| [`byte_count`](src/protocol.rs) | method | `HeaderSize` | pub | Returns the width of the length header in bytes: 1, 2 or 4. |
 
 </details>
 

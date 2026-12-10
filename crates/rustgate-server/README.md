@@ -615,9 +615,9 @@ No functions: this module only declares types, constants or child modules.
 | [`observe_authz_event`](src/metrics.rs) | fn |  | pub | Observe an authz evaluation event emitted by the router PEP. |
 | [`record_authz_reload`](src/metrics.rs) | fn |  | pub | Record an authz policy reload outcome and update the rule-count gauge. |
 | [`record_reload_rollback`](src/metrics.rs) | fn |  | pub | Record a hot-reload rollback for a subsystem. |
-| [`authz_decisions`](src/metrics.rs) | fn |  | pub |  |
-| [`authz_eval_nanos`](src/metrics.rs) | fn |  | pub |  |
-| [`authz_reloads`](src/metrics.rs) | fn |  | pub |  |
+| [`authz_decisions`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_authz_decisions_total` counter of router PEP decisions, labelled by action and decision. |
+| [`authz_eval_nanos`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_authz_eval_nanos` histogram of authz policy evaluation time in nanoseconds. |
+| [`authz_reloads`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_authz_reloads_total` counter of authz policy reload outcomes, labelled by result. |
 | [`reload_rollback`](src/metrics.rs) | fn |  | pub | Subsystem-labelled rollback counter; see `record_reload_rollback` for the call-site contract and #818 for context. |
 | [`authz_obligation_unknown`](src/metrics.rs) | fn |  | pub | Unknown-obligation encounter counter (issue #769, F-3b). |
 | [`router_fanout_total`](src/metrics.rs) | fn |  | pub | Per-destination router-fanout counter. |
@@ -642,9 +642,9 @@ No functions: this module only declares types, constants or child modules.
 | [`router_interceptor_verdict_callback`](src/metrics.rs) | fn |  | pub | Build the `rustgate_router::OnInterceptorVerdict` callback that feeds the `rustgate_router_interceptor_verdict_total{verdict}` counter. |
 | [`authz_evaluations_in_flight`](src/metrics.rs) | fn |  | pub | Accessor for the in-flight authz-evaluations gauge. |
 | [`router_authz_in_flight_callback`](src/metrics.rs) | fn |  | pub | Build the `rustgate_router::OnAuthzInFlightChanged` callback that feeds the `rustgate_authz_evaluations_in_flight` gauge with the signed `+1` / `-1` deltas emitted by the router's RAII `AuthzEvalGuard`. |
-| [`authz_policy_rules`](src/metrics.rs) | fn |  | pub |  |
-| [`authz_cache_hits`](src/metrics.rs) | fn |  | pub |  |
-| [`authz_cache_misses`](src/metrics.rs) | fn |  | pub |  |
+| [`authz_policy_rules`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_authz_policy_rules` gauge of rules in the currently installed authz policy. |
+| [`authz_cache_hits`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_authz_cache_hits_total` counter of authz decision-cache lookups answered from cache. |
+| [`authz_cache_misses`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_authz_cache_misses_total` counter of authz decision-cache lookups that ran a full scan. |
 | [`record_authz_cache_stats`](src/metrics.rs) | fn |  | pub | Record a delta of authz decision-cache hits/misses. |
 | [`federation_peer_queue_bytes`](src/metrics.rs) | fn |  | pub | Returns the federation per-peer queue-bytes gauge vector. (`cfg(feature = "federation")`) |
 | [`federation_peer_oldest_seconds`](src/metrics.rs) | fn |  | pub | Returns the federation per-peer oldest-message-age gauge vector. (`cfg(feature = "federation")`) |
@@ -654,30 +654,30 @@ No functions: this module only declares types, constants or child modules.
 | [`siem_events_sent`](src/metrics.rs) | fn |  | pub | Audit events written to the SIEM collector. |
 | [`siem_events_dropped`](src/metrics.rs) | fn |  | pub | Audit events the SIEM forwarder did not deliver, by `reason`. |
 | [`siem_connected`](src/metrics.rs) | fn |  | pub | Whether the SIEM forwarder is connected (1) or not (0). |
-| [`connections_accepted`](src/metrics.rs) | fn |  | pub |  |
-| [`connections_active`](src/metrics.rs) | fn |  | pub |  |
-| [`connections_rejected`](src/metrics.rs) | fn |  | pub |  |
-| [`accept_errors`](src/metrics.rs) | fn |  | pub |  |
-| [`queued_bytes`](src/metrics.rs) | fn |  | pub |  |
-| [`admission_deferred_total`](src/metrics.rs) | fn |  | pub |  |
-| [`messages_received`](src/metrics.rs) | fn |  | pub |  |
-| [`messages_dropped`](src/metrics.rs) | fn |  | pub |  |
-| [`messages_expired`](src/metrics.rs) | fn |  | pub |  |
-| [`messages_replayed`](src/metrics.rs) | fn |  | pub |  |
-| [`dedup_hits`](src/metrics.rs) | fn |  | pub |  |
-| [`dedup_cache_size`](src/metrics.rs) | fn |  | pub |  |
-| [`position_cache_size`](src/metrics.rs) | fn |  | pub |  |
-| [`cot_delta_full`](src/metrics.rs) | fn |  | pub |  |
-| [`cot_delta_delta`](src/metrics.rs) | fn |  | pub |  |
-| [`cot_delta_suppressed`](src/metrics.rs) | fn |  | pub |  |
-| [`cot_delta_bytes_saved`](src/metrics.rs) | fn |  | pub |  |
-| [`cot_delta_evicted`](src/metrics.rs) | fn |  | pub |  |
-| [`cot_delta_oversized`](src/metrics.rs) | fn |  | pub |  |
-| [`messages_routed`](src/metrics.rs) | fn |  | pub |  |
+| [`connections_accepted`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_accepted_total` counter of connections accepted on the mTLS TCP listener, including ones then refused at the connection limit. |
+| [`connections_active`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_active` gauge of connections currently open on the mTLS TCP listener. |
+| [`connections_rejected`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_rejected_total` counter of connections the mTLS TCP listener refused at the connection limit. |
+| [`accept_errors`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_accept_errors_total` counter of failed TLS accepts. |
+| [`queued_bytes`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_queued_bytes` gauge of in-flight bytes held by the admission-control gate. |
+| [`admission_deferred_total`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_admission_deferred_total` counter of accept-loop deferrals caused by backpressure. |
+| [`messages_received`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_received_total` counter of messages read from mTLS TCP clients. |
+| [`messages_dropped`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_dropped_total` counter of messages dropped by per-client rate limiting. |
+| [`messages_expired`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_expired_total` counter reserved for messages whose TTL expired before delivery. |
+| [`messages_replayed`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_replayed_total` counter of messages dropped by anti-replay detection. |
+| [`dedup_hits`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_dedup_hits_total` counter of duplicate messages suppressed before dispatch. |
+| [`dedup_cache_size`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_dedup_cache_size` gauge of entries in the cross-path dedup cache. |
+| [`position_cache_size`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_position_cache_size` gauge of entries in the latest-position cache. |
+| [`cot_delta_full`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_full_total` counter of outbound CoT events sent in full by the delta encoder. |
+| [`cot_delta_delta`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_delta_total` counter of outbound CoT events sent as deltas. |
+| [`cot_delta_suppressed`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_suppressed_total` counter of outbound CoT events the delta encoder suppressed. |
+| [`cot_delta_bytes_saved`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_bytes_saved_total` counter of bytes saved by delta encoding. |
+| [`cot_delta_evicted`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_evicted_total` counter of UIDs evicted from the delta encoder cache. |
+| [`cot_delta_oversized`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_oversized_total` counter of CoT events too large to delta-encode. |
+| [`messages_routed`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_routed_total` counter of messages from mTLS TCP sessions handed to the router (before any dedup or authz drop), labelled by destination type and `identity_cn` (the CN if allowlisted, otherwise `other`). |
 | [`messages_routed_by_kind`](src/metrics.rs) | fn |  | pub | Accessor for the per-kind routed-message counter (closes #847). |
 | [`router_routed_by_kind_callback`](src/metrics.rs) | fn |  | pub | Build the `rustgate_router::OnRoutedByKind` callback that feeds the `rustgate_messages_routed_by_kind_total{kind, protocol}` counter. |
-| [`sessions_active`](src/metrics.rs) | fn |  | pub |  |
-| [`nats_publishes`](src/metrics.rs) | fn |  | pub |  |
+| [`sessions_active`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_sessions_active` gauge of mTLS TCP client sessions currently open. |
+| [`nats_publishes`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_nats_publishes_total` counter of NATS publish attempts from mTLS TCP sessions. |
 | [`mqtt_connections`](src/metrics.rs) | fn |  | pub | Counter incremented once per mTLS-authenticated MQTT session accepted by the MQTT listener. (`cfg(feature = "mqtt")`) |
 | [`mqtt_connections_rejected`](src/metrics.rs) | fn |  | pub | Counter incremented once per MQTT connection rejected because the shared cross-transport connection-limit semaphore was saturated. (`cfg(feature = "mqtt")`) |
 | [`ws_connections`](src/metrics.rs) | fn |  | pub | Accepted WebSocket session counter. (`cfg(feature = "websocket")`) |
@@ -699,8 +699,8 @@ No functions: this module only declares types, constants or child modules.
 | [`nats_consumer_num_redelivered`](src/metrics.rs) | fn |  | pub | Returns the JetStream consumer `num_redelivered` gauge if registered. (`cfg(feature = "nats")`) |
 | [`nats_consumer_ack_floor_stream_seq`](src/metrics.rs) | fn |  | pub | Returns the JetStream consumer `ack_floor.stream_seq` gauge if registered. (`cfg(feature = "nats")`) |
 | [`nats_consumer_info_seconds`](src/metrics.rs) | fn |  | pub | Returns the JetStream `consumer.info()` poll latency histogram if registered. (`cfg(feature = "nats")`) |
-| [`negotiations`](src/metrics.rs) | fn |  | pub |  |
-| [`handshake_failures`](src/metrics.rs) | fn |  | pub |  |
+| [`negotiations`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_negotiations_total` counter of protocol negotiations, labelled by result. |
+| [`handshake_failures`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_handshake_failures_total` counter of TLS handshake failures, including client certificates rejected at identity extraction, labelled by reason. |
 | [`tls_handshake_duration_seconds`](src/metrics.rs) | fn |  | pub | Histogram of TLS handshake durations in seconds, labelled by `outcome="success"` or `outcome="failure"`. |
 | [`spiffe_refresh_total`](src/metrics.rs) | fn |  | pub | Counter for SPIFFE X.509-SVID refresh outcomes, labelled by `outcome="success"` or `outcome="failure"`. (`cfg(feature = "spiffe")`) |
 | [`spiffe_svid_expiry_seconds`](src/metrics.rs) | fn |  | pub | Gauge tracking the unix-seconds expiry (`notAfter`) of the active SPIFFE X.509-SVID leaf certificate. (`cfg(feature = "spiffe")`) |

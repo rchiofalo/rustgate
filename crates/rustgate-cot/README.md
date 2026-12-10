@@ -167,7 +167,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`parse_iso8601`](src/lib.rs) | fn |  | private |  |
 | [`day_of_year`](src/lib.rs) | fn |  | private |  |
 | [`fmt`](src/lib.rs) | trait impl method | `Debug for MessageBuilder` | trait |  |
-| [`new`](src/lib.rs) | method | `MessageBuilder` | pub |  |
+| [`new`](src/lib.rs) | method | `MessageBuilder` | pub | Creates a builder with no sticky session group, SA upgrade observer or default classification. |
 | [`with_on_sa_upgraded`](src/lib.rs) | method | `MessageBuilder` | pub | Install the SA auto-upgrade observer. |
 | [`with_default_classification`](src/lib.rs) | method | `MessageBuilder` | pub | Refs #849: install a per-listener default CAPCO classification marking. |
 | [`build`](src/lib.rs) | method | `MessageBuilder` | pub | Parse payload bytes and build a routable message. |

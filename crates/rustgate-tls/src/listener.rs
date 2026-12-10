@@ -150,6 +150,11 @@ impl TlsListener {
         self.on_handshake_duration = Some(cb);
     }
 
+    /// Returns the local address the listener is bound to, including an OS-assigned port.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the socket address cannot be read.
     pub fn local_addr(&self) -> Result<SocketAddr> {
         self.tcp_listener
             .local_addr()

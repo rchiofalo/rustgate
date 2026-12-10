@@ -103,14 +103,17 @@ pub struct WsSession {
 }
 
 impl WsSession {
+    /// Returns the identity extracted from the client certificate.
     pub fn identity(&self) -> &Identity {
         &self.identity
     }
 
+    /// Returns a shared handle to the client identity without cloning the identity itself.
     pub fn identity_arc(&self) -> Arc<Identity> {
         Arc::clone(&self.identity)
     }
 
+    /// Returns the remote address of the connected client.
     pub fn peer_addr(&self) -> SocketAddr {
         self.peer_addr
     }
@@ -133,10 +136,13 @@ impl WsSession {
         self.negotiated_compression.as_ref()
     }
 
+    /// Consumes the session and returns the underlying WebSocket stream, discarding the identity
+    /// and address.
     pub fn into_stream(self) -> WsStream {
         self.stream
     }
 
+    /// Consumes the session and returns its identity, WebSocket stream and remote address.
     pub fn into_parts(self) -> (Arc<Identity>, WsStream, SocketAddr) {
         (self.identity, self.stream, self.peer_addr)
     }
