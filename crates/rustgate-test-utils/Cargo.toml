@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-test-utils"
-description = "Test utilities for rustgate: test CAs and certificates, TLS client configs, ML-DSA helpers and an ephemeral NATS server"
+description = "Test utilities for rustgate: test CAs and certificates, TLS client configs, ML-DSA helpers, and an ephemeral NATS server (`nats` feature)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

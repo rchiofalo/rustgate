@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-meshtastic"
-description = "Meshtastic / LoRa compact-protobuf position codec for mesh radios"
+description = "Meshtastic / LoRa compact-protobuf codec for position and chat messages on mesh radios"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-inference"
-description = "Edge ML inference pipeline: pluggable model backends (ONNX), hot-reloadable pipeline, back-annotation of routed entities"
+description = "Edge ML inference pipeline: pluggable model-backend trait (mock backend today; ONNX planned), hot-reloadable model set, back-annotation of routed entities"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

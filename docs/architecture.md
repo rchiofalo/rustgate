@@ -46,7 +46,7 @@ crate's group is declared in its own `Cargo.toml`
 | Crate | Protocol |
 |---|---|
 | `rustgate-mavlink` | MAVLink v1/v2 frame codec |
-| `rustgate-meshtastic` | Meshtastic / LoRa TAKPacket compact-protobuf codec |
+| `rustgate-meshtastic` | Meshtastic / LoRa compact-protobuf codec for position and chat messages |
 | `rustgate-vmf` | VMF / MIL-STD-6017 bit-level codec (K05.1 Position Reports) |
 | `rustgate-sapient` | SAPIENT (BSI Flex 335) autonomous-sensor / counter-UAS protobuf |
 | `rustgate-nffi` | NFFI (STANAG 5527) NATO Friendly Force Information XML |

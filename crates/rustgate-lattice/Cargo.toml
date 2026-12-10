@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-lattice"
-description = "Anduril Lattice bidirectional adapter: bridge trait, mock backend and router wiring"
+description = "Anduril Lattice bidirectional adapter: bridge trait, mock backend and router wiring (no live Lattice backend yet)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
