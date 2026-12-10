@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-ogc-sensorthings"
-description = "OGC SensorThings API v1.0 client — HTTP polling integration for IoT sensor data (REST + JSON; MQTT push deferred)"
+description = "OGC SensorThings API v1.0 client: polls a SensorThings server over HTTP for IoT sensor data"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

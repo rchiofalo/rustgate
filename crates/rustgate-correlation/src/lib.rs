@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Roberto Chiofalo
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Multi-sensor track correlation engine — closes #848.
+//! Multi-sensor track correlation engine.
 //!
 //! When the same physical object is reported by multiple sensors (an
 //! ATAK position via CoT, a radar track over Link 16, a drone-camera

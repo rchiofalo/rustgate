@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-federation"
-description = "TAK Server Federation protocol for rustgate"
+description = "Server-to-server federation over mTLS (v1 length-prefixed XML and v2 gRPC), with JWT auth, replay buffer, HA and peer discovery"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

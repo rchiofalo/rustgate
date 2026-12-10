@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-proto"
-description = "TAK protocol buffer translation layer"
+description = "CoT XML and protobuf translation, and the 0xBF+varint stream framing codec"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

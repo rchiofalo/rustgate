@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-nats"
-description = "NATS adapter for stateless TAK termination and cross-instance message delivery"
+description = "NATS bridge: publishes routed messages to NATS subjects for stateless horizontal scaling across instances"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
