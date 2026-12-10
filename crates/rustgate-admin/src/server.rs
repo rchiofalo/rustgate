@@ -39,6 +39,8 @@ use serde::Serialize;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+use crate::http_response::internal_error_response;
+
 /// Type-erased federation API handler.
 ///
 /// When set, the metrics server delegates requests under `/api/federation/`
@@ -183,13 +185,6 @@ pub fn cert_expiry_seconds() -> &'static IntGauge {
 }
 
 // ── HTTP server ─────────────────────────────────────────────────────
-
-/// Fallback response when `Response::builder()` unexpectedly fails.
-fn internal_error_response() -> Response<Full<Bytes>> {
-    let mut resp = Response::new(Full::new(Bytes::from("internal server error")));
-    *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
-    resp
-}
 
 /// Differentiated health probe state for Kubernetes-style probes.
 ///
