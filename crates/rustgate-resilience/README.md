@@ -153,7 +153,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-58 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+62 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -191,10 +191,14 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>circuit</code> (<code>src/circuit.rs</code>): 12 functions</summary>
+<summary><code>circuit</code> (<code>src/circuit.rs</code>): 16 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`pack`](src/circuit.rs) | const fn |  | private | Pack a state and its HalfOpen counters into one word. |
+| [`unpack_state`](src/circuit.rs) | const fn |  | private | The state (`STATE_*`) held in a packed word. |
+| [`unpack_probes`](src/circuit.rs) | const fn |  | private | Probes taken in the current HalfOpen window. |
+| [`unpack_successes`](src/circuit.rs) | const fn |  | private | Successes recorded in the current HalfOpen window. |
 | [`fmt`](src/circuit.rs) | trait impl method | `Debug for CircuitBreaker` | trait |  |
 | [`new`](src/circuit.rs) | method | `CircuitBreaker` | pub | Create a new circuit breaker. |
 | [`with_on_state_change`](src/circuit.rs) | method | `CircuitBreaker` | pub | Attach an on-state-change callback (builder). |
@@ -204,9 +208,9 @@ No functions: this module only declares types, constants or child modules.
 | [`record_failure`](src/circuit.rs) | method | `CircuitBreaker` | pub | Record a failed request. |
 | [`state_value`](src/circuit.rs) | method | `CircuitBreaker` | pub | Current state as a numeric value. |
 | [`is_closed`](src/circuit.rs) | method | `CircuitBreaker` | pub | Returns `true` if the circuit is currently closed (healthy). |
-| [`close`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Closed state, resetting all counters. |
-| [`trip`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Open state, recording the current timestamp. |
-| [`try_half_open`](src/circuit.rs) | method | `CircuitBreaker` | private | Attempt to transition from Open → HalfOpen if cooldown elapsed. |
+| [`trip`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Open state from any state, recording the current timestamp and clearing the HalfOpen counters. |
+| [`stamp_opened_at`](src/circuit.rs) | method | `CircuitBreaker` | private | Record now as the start of the Open window. |
+| [`cooldown_elapsed`](src/circuit.rs) | method | `CircuitBreaker` | private | Whether the Open window's cooldown has elapsed. |
 
 </details>
 

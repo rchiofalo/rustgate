@@ -22,7 +22,7 @@
 
 use std::fmt;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -50,28 +50,65 @@ rustgate_core::on_callback!(
     u8
 );
 
+// The state and both HalfOpen counters share one atomic word so that a
+// transition and the counter reset it implies happen in a single atomic
+// step. With separate atomics, the thread that moved Open → HalfOpen
+// reset the probe counter *after* publishing the new state, which
+// erased slots already claimed by racing requests and admitted more
+// probes than the limit.
+//
+// Layout: bits 0-1 state, bits 2-32 probes taken in the current
+// HalfOpen window, bits 33-63 successes in that window.
+const STATE_BITS: u32 = 2;
+const COUNT_BITS: u32 = 31;
+const STATE_MASK: u64 = (1 << STATE_BITS) - 1;
+const PROBES_SHIFT: u32 = STATE_BITS;
+const SUCCESSES_SHIFT: u32 = STATE_BITS + COUNT_BITS;
+const COUNT_MAX: u32 = (1 << COUNT_BITS) - 1;
+const COUNT_MASK: u64 = COUNT_MAX as u64;
+
+/// Pack a state and its HalfOpen counters into one word.
+const fn pack(state: u8, probes: u32, successes: u32) -> u64 {
+    (state as u64 & STATE_MASK)
+        | ((probes as u64 & COUNT_MASK) << PROBES_SHIFT)
+        | ((successes as u64 & COUNT_MASK) << SUCCESSES_SHIFT)
+}
+
+/// The state (`STATE_*`) held in a packed word.
+const fn unpack_state(word: u64) -> u8 {
+    (word & STATE_MASK) as u8
+}
+
+/// Probes taken in the current HalfOpen window.
+const fn unpack_probes(word: u64) -> u32 {
+    ((word >> PROBES_SHIFT) & COUNT_MASK) as u32
+}
+
+/// Successes recorded in the current HalfOpen window.
+const fn unpack_successes(word: u64) -> u32 {
+    ((word >> SUCCESSES_SHIFT) & COUNT_MASK) as u32
+}
+
 /// Per-target circuit breaker.
 ///
-/// Uses atomics for the state and failure counter so the hot path
-/// (`allow_request`) requires no locking. The `opened_at` timestamp
-/// is protected by the state machine invariant: only one thread
-/// transitions Open → HalfOpen via compare-exchange.
+/// The state and the HalfOpen probe and success counters live in one
+/// atomic word, so the hot path (`allow_request`) requires no locking
+/// and every transition resets the counters in the same compare-exchange
+/// that publishes the new state. The `opened_at` timestamp is written
+/// before the state becomes Open, so any thread that observes Open also
+/// observes that window's timestamp.
 pub struct CircuitBreaker {
-    state: AtomicU8,
+    /// State plus HalfOpen probe and success counters; see `pack`.
+    /// Counters are zero outside HalfOpen.
+    cell: AtomicU64,
     consecutive_failures: AtomicU32,
     threshold: u32,
     cooldown: Duration,
     /// Timestamp when the circuit transitioned to Open.
-    /// Only meaningful when `state == STATE_OPEN`.
+    /// Only meaningful when the state is Open.
     opened_at: std::sync::Mutex<Option<Instant>>,
-    /// Number of probe requests sent in the current HalfOpen window.
-    /// Reset when transitioning into HalfOpen or back to Open/Closed.
-    half_open_probes: AtomicU32,
     /// Maximum probes allowed in HalfOpen before blocking further requests.
     max_half_open_probes: u32,
-    /// Consecutive successes recorded in the current HalfOpen window.
-    /// Must reach `success_threshold` to close the circuit.
-    half_open_successes: AtomicU32,
     /// Successful probes needed to transition HalfOpen → Closed.
     success_threshold: u32,
     /// Optional callback fired on every state transition.
@@ -91,23 +128,18 @@ pub struct CircuitBreaker {
 // never participates in synchronization.
 impl fmt::Debug for CircuitBreaker {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let cell = self.cell.load(Ordering::Relaxed);
         f.debug_struct("CircuitBreaker")
-            .field("state", &self.state.load(Ordering::Relaxed))
+            .field("state", &unpack_state(cell))
             .field(
                 "consecutive_failures",
                 &self.consecutive_failures.load(Ordering::Relaxed),
             )
             .field("threshold", &self.threshold)
             .field("cooldown", &self.cooldown)
-            .field(
-                "half_open_probes",
-                &self.half_open_probes.load(Ordering::Relaxed),
-            )
+            .field("half_open_probes", &unpack_probes(cell))
             .field("max_half_open_probes", &self.max_half_open_probes)
-            .field(
-                "half_open_successes",
-                &self.half_open_successes.load(Ordering::Relaxed),
-            )
+            .field("half_open_successes", &unpack_successes(cell))
             .field("success_threshold", &self.success_threshold)
             .field("on_state_change", &self.on_state_change.get().is_some())
             .finish_non_exhaustive()
@@ -121,6 +153,10 @@ impl CircuitBreaker {
     /// - `cooldown`: duration to wait in Open before probing.
     /// - `max_half_open_probes`: max concurrent probes in HalfOpen (default 3).
     /// - `success_threshold`: consecutive successes to close from HalfOpen (default 2).
+    ///
+    /// A `max_half_open_probes` of 0 is treated as 1: the request that
+    /// moves the circuit to HalfOpen is always a probe, and a circuit
+    /// that could never probe would never recover.
     pub fn new(
         threshold: u32,
         cooldown: Duration,
@@ -128,15 +164,15 @@ impl CircuitBreaker {
         success_threshold: u32,
     ) -> Self {
         Self {
-            state: AtomicU8::new(STATE_CLOSED),
+            cell: AtomicU64::new(pack(STATE_CLOSED, 0, 0)),
             consecutive_failures: AtomicU32::new(0),
             threshold,
             cooldown,
             opened_at: std::sync::Mutex::new(None),
-            half_open_probes: AtomicU32::new(0),
-            max_half_open_probes,
-            half_open_successes: AtomicU32::new(0),
-            success_threshold,
+            // The counters hold 31 bits; limits above that are
+            // indistinguishable from "unlimited" in practice.
+            max_half_open_probes: max_half_open_probes.clamp(1, COUNT_MAX),
+            success_threshold: success_threshold.min(COUNT_MAX),
             on_state_change: OnceLock::new(),
         }
     }
@@ -177,21 +213,52 @@ impl CircuitBreaker {
     /// - **HalfOpen**: allows up to `max_half_open_probes` concurrent probes,
     ///   then rejects further requests until a probe completes.
     pub fn allow_request(&self) -> bool {
-        match self.state.load(Ordering::Acquire) {
-            STATE_CLOSED => true,
-            STATE_OPEN => self.try_half_open(),
-            STATE_HALF_OPEN => {
-                // Gate: only allow up to max_half_open_probes
-                let prev = self.half_open_probes.fetch_add(1, Ordering::AcqRel);
-                if prev < self.max_half_open_probes {
-                    true
-                } else {
-                    // Roll back — we exceeded the limit
-                    let _ = self.half_open_probes.fetch_sub(1, Ordering::AcqRel);
-                    false
+        let mut cell = self.cell.load(Ordering::Acquire);
+        loop {
+            let next = match unpack_state(cell) {
+                STATE_CLOSED => return true,
+                STATE_OPEN => {
+                    if !self.cooldown_elapsed() {
+                        return false;
+                    }
+                    // Open a fresh HalfOpen window with this request
+                    // already holding its first probe slot. Because the
+                    // reset and the slot are part of the same word that
+                    // publishes HalfOpen, no racing request can claim a
+                    // slot in this window before the reset, and the
+                    // transitioning request counts against the limit
+                    // like any other probe.
+                    pack(STATE_HALF_OPEN, 1, 0)
                 }
+                STATE_HALF_OPEN => {
+                    let probes = unpack_probes(cell);
+                    if probes >= self.max_half_open_probes {
+                        return false;
+                    }
+                    pack(STATE_HALF_OPEN, probes + 1, unpack_successes(cell))
+                }
+                _ => return false,
+            };
+            match self
+                .cell
+                .compare_exchange_weak(cell, next, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(prev) => {
+                    if unpack_state(prev) == STATE_OPEN {
+                        self.consecutive_failures.store(0, Ordering::Release);
+                        // Fire observer — this is the load-bearing
+                        // transition the DLQ auto-drain hook watches for.
+                        // Only the compare-exchange winner gets here, so it
+                        // fires once per window. The callback must be short;
+                        // heavy work is spawned from inside.
+                        self.notify_state_change(STATE_OPEN, STATE_HALF_OPEN);
+                    }
+                    return true;
+                }
+                // Lost a race (or a spurious failure): re-evaluate against
+                // whatever state the circuit is in now.
+                Err(current) => cell = current,
             }
-            _ => false,
         }
     }
 
@@ -203,17 +270,37 @@ impl CircuitBreaker {
     ///
     /// Returns `true` if the circuit recovered (HalfOpen → Closed).
     pub fn record_success(&self) -> bool {
-        let current = self.state.load(Ordering::Acquire);
         self.consecutive_failures.store(0, Ordering::Release);
 
-        if current == STATE_HALF_OPEN {
-            let count = self.half_open_successes.fetch_add(1, Ordering::AcqRel) + 1;
-            if count >= self.success_threshold {
-                self.close();
-                return true;
+        let mut cell = self.cell.load(Ordering::Acquire);
+        loop {
+            // A success reported while Open (a request admitted before
+            // the circuit tripped) has nothing to count: the next
+            // HalfOpen window starts from zero regardless.
+            if unpack_state(cell) != STATE_HALF_OPEN {
+                return false;
+            }
+            let count = unpack_successes(cell).saturating_add(1).min(COUNT_MAX);
+            let closing = count >= self.success_threshold;
+            let next = if closing {
+                pack(STATE_CLOSED, 0, 0)
+            } else {
+                pack(STATE_HALF_OPEN, unpack_probes(cell), count)
+            };
+            match self
+                .cell
+                .compare_exchange_weak(cell, next, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => {
+                    if closing {
+                        tracing::info!("circuit breaker recovered to closed");
+                        self.notify_state_change(STATE_HALF_OPEN, STATE_CLOSED);
+                    }
+                    return closing;
+                }
+                Err(current) => cell = current,
             }
         }
-        false
     }
 
     /// Record a failed request. May trip the circuit to Open.
@@ -224,12 +311,28 @@ impl CircuitBreaker {
     ///
     /// Returns `true` if the circuit tripped (Closed/HalfOpen → Open).
     pub fn record_failure(&self) -> bool {
-        let current_state = self.state.load(Ordering::Acquire);
-
-        // HalfOpen probe failed — immediately re-open
-        if current_state == STATE_HALF_OPEN {
-            self.trip();
-            return true;
+        let mut cell = self.cell.load(Ordering::Acquire);
+        while unpack_state(cell) == STATE_HALF_OPEN {
+            // HalfOpen probe failed — immediately re-open. The timestamp
+            // goes in first so the new Open window is never seen with the
+            // previous window's (long elapsed) timestamp.
+            self.stamp_opened_at();
+            match self.cell.compare_exchange_weak(
+                cell,
+                pack(STATE_OPEN, 0, 0),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    tracing::warn!("circuit breaker tripped to open");
+                    self.notify_state_change(STATE_HALF_OPEN, STATE_OPEN);
+                    return true;
+                }
+                // Another probe took a slot or reported a result first.
+                // If the circuit is still HalfOpen, retry; otherwise count
+                // this failure against the state it is in now.
+                Err(current) => cell = current,
+            }
         }
 
         let prev = self.consecutive_failures.fetch_add(1, Ordering::AcqRel);
@@ -250,80 +353,41 @@ impl CircuitBreaker {
     /// crate-local state enum (e.g. federation `PeerStatus`) can read
     /// the numeric value without the `metrics` feature flag.
     pub fn state_value(&self) -> u8 {
-        self.state.load(Ordering::Acquire)
+        unpack_state(self.cell.load(Ordering::Acquire))
     }
 
     /// Returns `true` if the circuit is currently closed (healthy).
     pub fn is_closed(&self) -> bool {
-        self.state.load(Ordering::Acquire) == STATE_CLOSED
+        self.state_value() == STATE_CLOSED
     }
 
-    /// Transition to Closed state, resetting all counters.
-    fn close(&self) {
-        self.half_open_probes.store(0, Ordering::Release);
-        self.half_open_successes.store(0, Ordering::Release);
-        self.consecutive_failures.store(0, Ordering::Release);
-        let prev = self.state.swap(STATE_CLOSED, Ordering::AcqRel);
-        if prev != STATE_CLOSED {
-            tracing::info!("circuit breaker recovered to closed");
-            self.notify_state_change(prev, STATE_CLOSED);
-        }
-    }
-
-    /// Transition to Open state, recording the current timestamp.
+    /// Transition to Open state from any state, recording the current
+    /// timestamp and clearing the HalfOpen counters.
     fn trip(&self) {
-        self.half_open_probes.store(0, Ordering::Release);
-        self.half_open_successes.store(0, Ordering::Release);
-        let prev = self.state.swap(STATE_OPEN, Ordering::AcqRel);
-        if let Ok(mut guard) = self.opened_at.lock() {
-            *guard = Some(Instant::now());
-        }
+        // Timestamp before the state: a thread that observes Open must
+        // not read the previous window's timestamp and skip the cooldown.
+        self.stamp_opened_at();
+        let prev = unpack_state(self.cell.swap(pack(STATE_OPEN, 0, 0), Ordering::AcqRel));
         if prev != STATE_OPEN {
             tracing::warn!("circuit breaker tripped to open");
             self.notify_state_change(prev, STATE_OPEN);
         }
     }
 
-    /// Attempt to transition from Open → HalfOpen if cooldown elapsed.
-    ///
-    /// Uses compare-exchange so only one thread wins the transition.
-    /// Resets probe and success counters for the new HalfOpen window.
-    fn try_half_open(&self) -> bool {
-        let cooldown_elapsed = self
-            .opened_at
+    /// Record now as the start of the Open window.
+    fn stamp_opened_at(&self) {
+        if let Ok(mut guard) = self.opened_at.lock() {
+            *guard = Some(Instant::now());
+        }
+    }
+
+    /// Whether the Open window's cooldown has elapsed.
+    fn cooldown_elapsed(&self) -> bool {
+        self.opened_at
             .lock()
             .ok()
             .and_then(|guard| *guard)
-            .is_some_and(|t| t.elapsed() >= self.cooldown);
-
-        if cooldown_elapsed {
-            // CAS: only one thread transitions to HalfOpen
-            let transitioned = self
-                .state
-                .compare_exchange(
-                    STATE_OPEN,
-                    STATE_HALF_OPEN,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                )
-                .is_ok();
-
-            if transitioned {
-                self.consecutive_failures.store(0, Ordering::Release);
-                // Reset probe counters for the new HalfOpen window.
-                // Start at 1 — this request is the first probe.
-                self.half_open_probes.store(1, Ordering::Release);
-                self.half_open_successes.store(0, Ordering::Release);
-                // Fire observer — this is the load-bearing transition
-                // the DLQ auto-drain hook watches for. The callback
-                // must be short; heavy work is spawned from inside.
-                self.notify_state_change(STATE_OPEN, STATE_HALF_OPEN);
-            }
-
-            transitioned
-        } else {
-            false
-        }
+            .is_some_and(|t| t.elapsed() >= self.cooldown)
     }
 }
 
@@ -808,5 +872,129 @@ mod tests {
         cb.record_success();
         assert!(cb.is_closed());
         assert_eq!(log.lock().unwrap().len(), 0);
+    }
+    // -----------------------------------------------------------------------
+    // HalfOpen window accounting
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn transition_request_holds_a_probe_slot_before_observers_run() {
+        // The Open → HalfOpen observer runs after the transition is
+        // published. Requests it makes must find the window already
+        // reset with the transitioning request's slot taken, so only
+        // `max - 1` more are admitted. This is the ordering a racing
+        // request relies on; with the old reset-after-publish code a
+        // request arriving between the two steps had its slot erased.
+        let cb = Arc::new(breaker_full(1, 0, 3, 2));
+        let weak: Arc<OnceLock<std::sync::Weak<CircuitBreaker>>> = Arc::new(OnceLock::new());
+        let admitted_in_observer = Arc::new(AtomicU32::new(0));
+        let observer: OnStateChange = {
+            let weak = Arc::clone(&weak);
+            let admitted = Arc::clone(&admitted_in_observer);
+            Arc::new(move |old, new| {
+                if (old, new) != (STATE_OPEN, STATE_HALF_OPEN) {
+                    return;
+                }
+                let cb = weak.get().and_then(std::sync::Weak::upgrade).unwrap();
+                for _ in 0..10 {
+                    if cb.allow_request() {
+                        admitted.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+            })
+        };
+        let cb = Arc::new(Arc::into_inner(cb).unwrap().with_on_state_change(observer));
+        weak.set(Arc::downgrade(&cb)).unwrap();
+
+        cb.record_failure();
+        assert!(cb.allow_request(), "the transitioning request is a probe");
+        assert_eq!(admitted_in_observer.load(Ordering::SeqCst), 2);
+        assert!(!cb.allow_request(), "window is full");
+    }
+
+    #[test]
+    fn zero_probe_limit_still_admits_the_transition_probe() {
+        // A limit of 0 would leave the circuit HalfOpen with no way to
+        // probe, so it is treated as 1 (the old behavior: the
+        // transitioning request was always admitted).
+        let cb = breaker_full(1, 0, 0, 1);
+        cb.record_failure();
+        assert!(cb.allow_request());
+        assert_eq!(cb.state_value(), STATE_HALF_OPEN);
+        assert!(!cb.allow_request());
+        assert!(cb.record_success());
+        assert!(cb.is_closed());
+    }
+
+    #[test]
+    fn late_success_from_previous_window_does_not_count_in_next_window() {
+        // A probe admitted in one HalfOpen window may report success
+        // after another probe reopened the circuit. That success must not
+        // carry into the next window.
+        let cb = breaker_full(1, 0, 3, 2);
+        cb.record_failure();
+        assert!(cb.allow_request()); // probe A
+        assert!(cb.allow_request()); // probe B
+        assert!(cb.record_failure()); // B fails → Open
+        assert!(!cb.record_success()); // A reports late, while Open
+
+        assert!(cb.allow_request()); // new window
+        assert!(!cb.record_success(), "one success of two needed");
+        assert_eq!(cb.state_value(), STATE_HALF_OPEN);
+        assert!(cb.record_success());
+        assert!(cb.is_closed());
+    }
+
+    #[test]
+    fn close_and_trip_clear_window_counters() {
+        let cb = breaker_full(1, 0, 2, 1);
+        cb.record_failure();
+        assert!(cb.allow_request());
+        assert!(cb.allow_request());
+        assert!(cb.record_success()); // → Closed
+        let dbg = format!("{cb:?}");
+        assert!(dbg.contains("half_open_probes: 0"), "{dbg}");
+        assert!(dbg.contains("half_open_successes: 0"), "{dbg}");
+
+        cb.record_failure(); // → Open
+        assert!(cb.allow_request());
+        assert!(cb.allow_request());
+        assert!(cb.record_failure()); // → Open again
+        let dbg = format!("{cb:?}");
+        assert!(dbg.contains("half_open_probes: 0"), "{dbg}");
+    }
+
+    #[test]
+    fn observer_fires_once_per_transition_under_contention() {
+        // Many threads race through Open → HalfOpen; the DLQ drain hook
+        // must see exactly one Open → HalfOpen event per window.
+        let (cb_fn, log) = capture_transitions();
+        let cb = Arc::new(breaker_full(1, 0, 4, 2).with_on_state_change(cb_fn));
+        for _ in 0..50 {
+            cb.record_failure();
+            let barrier = Arc::new(std::sync::Barrier::new(16));
+            let handles: Vec<_> = (0..16)
+                .map(|_| {
+                    let cb = Arc::clone(&cb);
+                    let barrier = Arc::clone(&barrier);
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        cb.allow_request()
+                    })
+                })
+                .collect();
+            let admitted = handles
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .filter(|ok| *ok)
+                .count();
+            assert_eq!(admitted, 4);
+        }
+        let got = log.lock().unwrap().clone();
+        let to_half_open = got
+            .iter()
+            .filter(|t| **t == (STATE_OPEN, STATE_HALF_OPEN))
+            .count();
+        assert_eq!(to_half_open, 50, "{got:?}");
     }
 }
