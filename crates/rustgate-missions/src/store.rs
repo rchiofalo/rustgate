@@ -817,6 +817,17 @@ mod tests {
             size: 42,
             upload_time: 1_700_000_000,
         };
+        // The bytes the tag covers are pinned too: changing their layout
+        // would make every stored sidecar fail to verify.
+        assert_eq!(
+            hex::encode(canonical_tag_input(&meta)),
+            format!(
+                "{}{}",
+                "30".repeat(64),
+                "00000000000000002a00612e7a6970007569642d3100000000006553f100"
+            )
+        );
+
         // A per-run key: the format is what is pinned, not one key's tag.
         let key = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
