@@ -394,3 +394,81 @@ fn backoff_with_jitter_envelope_per_attempt() {
         }
     }
 }
+
+/// Stress version of the probe-limit test that targets the
+/// Open → HalfOpen transition itself rather than an already-open
+/// window. Every iteration re-opens the breaker and releases all
+/// racers from a barrier at once, so the request that wins the
+/// transition and the requests that see HalfOpen a moment later
+/// overlap as often as the scheduler allows. A zero cooldown lets each
+/// iteration start the next window immediately.
+///
+/// Two invariants are checked per window: exactly
+/// `max_half_open_probes` racers are admitted, and a request arriving
+/// after the race is still rejected (an undercounted window would admit
+/// it). Failures are tallied rather than asserted one by one so a
+/// regression reports how often it happens.
+#[test]
+fn circuit_breaker_half_open_transition_admits_exactly_probe_limit_stress() {
+    const RACERS: usize = 64;
+    const ITERATIONS: usize = 500;
+    const MAX_PROBES: u32 = 4;
+
+    let breaker = Arc::new(CircuitBreaker::new(1, Duration::ZERO, MAX_PROBES, 2));
+    let start = Arc::new(std::sync::Barrier::new(RACERS + 1));
+    let done = Arc::new(std::sync::Barrier::new(RACERS + 1));
+    let admitted = Arc::new(AtomicUsize::new(0));
+
+    let handles: Vec<_> = (0..RACERS)
+        .map(|_| {
+            let breaker = Arc::clone(&breaker);
+            let start = Arc::clone(&start);
+            let done = Arc::clone(&done);
+            let admitted = Arc::clone(&admitted);
+            thread::spawn(move || {
+                for _ in 0..ITERATIONS {
+                    let _ = start.wait();
+                    if breaker.allow_request() {
+                        let _ = admitted.fetch_add(1, Ordering::SeqCst);
+                    }
+                    let _ = done.wait();
+                }
+            })
+        })
+        .collect();
+
+    let mut over_admitted = 0usize;
+    let mut under_admitted = 0usize;
+    let mut late_admitted = 0usize;
+    for _ in 0..ITERATIONS {
+        // A failure trips the breaker from any state, so every
+        // iteration starts from a freshly opened circuit.
+        let _ = breaker.record_failure();
+        assert!(!breaker.is_closed(), "breaker must be open before the race");
+        admitted.store(0, Ordering::SeqCst);
+
+        let _ = start.wait();
+        let _ = done.wait();
+
+        let count = admitted.load(Ordering::SeqCst);
+        match count.cmp(&(MAX_PROBES as usize)) {
+            std::cmp::Ordering::Greater => over_admitted += 1,
+            std::cmp::Ordering::Less => under_admitted += 1,
+            std::cmp::Ordering::Equal => {}
+        }
+        if breaker.allow_request() {
+            late_admitted += 1;
+        }
+    }
+    for h in handles {
+        h.join().expect("half-open transition racer");
+    }
+
+    assert_eq!(
+        (over_admitted, under_admitted, late_admitted),
+        (0, 0, 0),
+        "over {ITERATIONS} half-open windows with {RACERS} racers and a limit of {MAX_PROBES}: \
+         {over_admitted} admitted too many, {under_admitted} admitted too few, \
+         {late_admitted} admitted a request after the window was full",
+    );
+}
