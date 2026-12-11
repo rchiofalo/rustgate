@@ -153,7 +153,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-58 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+67 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -191,22 +191,31 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>circuit</code> (<code>src/circuit.rs</code>): 12 functions</summary>
+<summary><code>circuit</code> (<code>src/circuit.rs</code>): 21 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`pack`](src/circuit.rs) | const fn |  | private | Pack a state and its HalfOpen counters into one word. |
+| [`unpack_state`](src/circuit.rs) | const fn |  | private | The state (`STATE_*`) held in a packed word. |
+| [`unpack_probes`](src/circuit.rs) | const fn |  | private | Probe slots held in the current HalfOpen window (the generation while Open). |
+| [`unpack_successes`](src/circuit.rs) | const fn |  | private | Successes recorded since the circuit went HalfOpen. |
 | [`fmt`](src/circuit.rs) | trait impl method | `Debug for CircuitBreaker` | trait |  |
 | [`new`](src/circuit.rs) | method | `CircuitBreaker` | pub | Create a new circuit breaker. |
 | [`with_on_state_change`](src/circuit.rs) | method | `CircuitBreaker` | pub | Attach an on-state-change callback (builder). |
 | [`notify_state_change`](src/circuit.rs) | method | `CircuitBreaker` | private | Fire the on-state-change callback if one is configured. |
 | [`allow_request`](src/circuit.rs) | method | `CircuitBreaker` | pub | Returns `true` if the request should be allowed through. |
+| [`would_allow`](src/circuit.rs) | method | `CircuitBreaker` | pub | Returns `true` if `allow_request` would allow a request right now, without admitting one. |
 | [`record_success`](src/circuit.rs) | method | `CircuitBreaker` | pub | Record a successful request. |
 | [`record_failure`](src/circuit.rs) | method | `CircuitBreaker` | pub | Record a failed request. |
+| [`release_probe`](src/circuit.rs) | method | `CircuitBreaker` | pub | Report that an allowed request ended with no verdict on the endpoint's health: neither a success nor a failure. |
 | [`state_value`](src/circuit.rs) | method | `CircuitBreaker` | pub | Current state as a numeric value. |
 | [`is_closed`](src/circuit.rs) | method | `CircuitBreaker` | pub | Returns `true` if the circuit is currently closed (healthy). |
-| [`close`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Closed state, resetting all counters. |
-| [`trip`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Open state, recording the current timestamp. |
-| [`try_half_open`](src/circuit.rs) | method | `CircuitBreaker` | private | Attempt to transition from Open → HalfOpen if cooldown elapsed. |
+| [`trip`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Open state from any state, recording the current timestamp and clearing the HalfOpen counters. |
+| [`start_probe_window`](src/circuit.rs) | method | `CircuitBreaker` | private | Start a HalfOpen probe window from `cell`, an Open word or a HalfOpen word with every slot taken, if a cooldown has passed since the window it describes started. |
+| [`publish_open`](src/circuit.rs) | method | `CircuitBreaker` | private | Publish a new Open window and timestamp it, in one `window_started_at` critical section. |
+| [`next_open_word`](src/circuit.rs) | method | `CircuitBreaker` | private | The word for a new Open window, tagged with a fresh generation. |
+| [`lock_window_start`](src/circuit.rs) | method | `CircuitBreaker` | private | Lock the window-start timestamp. |
+| [`cooldown_elapsed`](src/circuit.rs) | method | `CircuitBreaker` | private | Whether a window that started at `started_at` is a cooldown old. |
 
 </details>
 
