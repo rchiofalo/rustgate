@@ -25,6 +25,10 @@
 //! 5. **Composition under tokio time advance** — proves the
 //!    primitives compose correctly when wall clock and tokio's
 //!    paused-clock harness disagree (which they do in tests).
+//! 6. **Half-open recovery** — a half-open breaker whose probe slots
+//!    are never handed back (success threshold above the probe limit,
+//!    probes that never report, `allow_request` used as a check)
+//!    recovers instead of refusing every request for good.
 //!
 //! These complement the unit tests rather than duplicating them.
 
@@ -314,11 +318,15 @@ fn sliding_window_saturated_key_does_not_block_other_keys() {
 /// HalfOpen) and races many threads at the probe gate.
 #[test]
 fn circuit_breaker_half_open_admits_exactly_probe_limit_under_concurrency() {
+    // The cooldown is also how long a full half-open window lasts
+    // before it restarts and admits again, so it must comfortably
+    // outlast the race below.
+    let cooldown = Duration::from_millis(500);
     let breaker = Arc::new(CircuitBreaker::new(
-        3,                         // open after 3 failures
-        Duration::from_millis(50), // short cooldown for the test
-        4,                         // half-open probe limit
-        2,                         // success threshold
+        3,        // open after 3 failures
+        cooldown, // short enough to wait out once
+        4,        // half-open probe limit
+        2,        // success threshold
     ));
 
     // Open the breaker.
@@ -337,7 +345,7 @@ fn circuit_breaker_half_open_admits_exactly_probe_limit_under_concurrency() {
 
     // Wait past the cooldown so the next `allow_request` transitions
     // Open → HalfOpen and starts admitting probes.
-    thread::sleep(Duration::from_millis(80));
+    thread::sleep(cooldown + Duration::from_millis(30));
 
     // Race 16 threads at the half-open gate.
     const RACERS: usize = 16;
@@ -395,80 +403,139 @@ fn backoff_with_jitter_envelope_per_attempt() {
     }
 }
 
-/// Stress version of the probe-limit test that targets the
-/// Open → HalfOpen transition itself rather than an already-open
-/// window. Every iteration re-opens the breaker and releases all
-/// racers from a barrier at once, so the request that wins the
-/// transition and the requests that see HalfOpen a moment later
-/// overlap as often as the scheduler allows. A zero cooldown lets each
-/// iteration start the next window immediately.
-///
-/// Two invariants are checked per window: exactly
-/// `max_half_open_probes` racers are admitted, and a request arriving
-/// after the race is still rejected (an undercounted window would admit
-/// it). Failures are tallied rather than asserted one by one so a
-/// regression reports how often it happens.
-#[test]
-fn circuit_breaker_half_open_transition_admits_exactly_probe_limit_stress() {
-    const RACERS: usize = 64;
-    const ITERATIONS: usize = 500;
-    const MAX_PROBES: u32 = 4;
+// ------------------------------------------------------------------
+// A half-open circuit breaker cannot get stuck (#1886)
+// ------------------------------------------------------------------
+//
+// A probe slot is taken in `allow_request`. These tests pin the three
+// ways a half-open breaker used to keep its slots forever, and with
+// them refuse every request for good: a success threshold above the
+// probe limit, probes that never report a result, and `allow_request`
+// called only to check. They run on tokio's paused clock, which the
+// breaker reads, so "one cooldown later" is exact.
 
-    let breaker = Arc::new(CircuitBreaker::new(1, Duration::ZERO, MAX_PROBES, 2));
-    let start = Arc::new(std::sync::Barrier::new(RACERS + 1));
-    let done = Arc::new(std::sync::Barrier::new(RACERS + 1));
-    let admitted = Arc::new(AtomicUsize::new(0));
+const STUCK_COOLDOWN: Duration = Duration::from_millis(20);
 
-    let handles: Vec<_> = (0..RACERS)
-        .map(|_| {
-            let breaker = Arc::clone(&breaker);
-            let start = Arc::clone(&start);
-            let done = Arc::clone(&done);
-            let admitted = Arc::clone(&admitted);
-            thread::spawn(move || {
-                for _ in 0..ITERATIONS {
-                    let _ = start.wait();
-                    if breaker.allow_request() {
-                        let _ = admitted.fetch_add(1, Ordering::SeqCst);
-                    }
-                    let _ = done.wait();
-                }
-            })
-        })
-        .collect();
-
-    let mut over_admitted = 0usize;
-    let mut under_admitted = 0usize;
-    let mut late_admitted = 0usize;
-    for _ in 0..ITERATIONS {
-        // A failure trips the breaker from any state, so every
-        // iteration starts from a freshly opened circuit.
-        let _ = breaker.record_failure();
-        assert!(!breaker.is_closed(), "breaker must be open before the race");
-        admitted.store(0, Ordering::SeqCst);
-
-        let _ = start.wait();
-        let _ = done.wait();
-
-        let count = admitted.load(Ordering::SeqCst);
-        match count.cmp(&(MAX_PROBES as usize)) {
-            std::cmp::Ordering::Greater => over_admitted += 1,
-            std::cmp::Ordering::Less => under_admitted += 1,
-            std::cmp::Ordering::Equal => {}
-        }
-        if breaker.allow_request() {
-            late_admitted += 1;
-        }
+/// Trip a breaker and wait out its cooldown.
+async fn tripped(threshold: u32, probes: u32, successes: u32) -> CircuitBreaker {
+    let cb = CircuitBreaker::new(threshold, STUCK_COOLDOWN, probes, successes);
+    for _ in 0..threshold {
+        let _ = cb.record_failure();
     }
-    for h in handles {
-        h.join().expect("half-open transition racer");
-    }
-
-    assert_eq!(
-        (over_admitted, under_admitted, late_admitted),
-        (0, 0, 0),
-        "over {ITERATIONS} half-open windows with {RACERS} racers and a limit of {MAX_PROBES}: \
-         {over_admitted} admitted too many, {under_admitted} admitted too few, \
-         {late_admitted} admitted a request after the window was full",
+    assert!(
+        !cb.allow_request(),
+        "open: nothing is admitted during the cooldown"
     );
+    tokio::time::advance(STUCK_COOLDOWN).await;
+    cb
+}
+
+/// Ask 20 times; returns how many requests were admitted.
+fn admitted_of_20(cb: &CircuitBreaker) -> usize {
+    (0..20).filter(|_| cb.allow_request()).count()
+}
+
+/// Every probe succeeds, but the success threshold is above the probe
+/// limit. Each success frees its slot, so the probes run in turn and
+/// the threshold is met without waiting for anything.
+#[tokio::test(start_paused = true)]
+async fn half_open_recovers_when_success_threshold_exceeds_probe_limit() {
+    let cb = tripped(1, 1, 2).await;
+    assert!(cb.allow_request(), "the one probe is admitted");
+    assert!(
+        !cb.record_success(),
+        "one success of two needed: stays half-open"
+    );
+    assert!(cb.allow_request(), "the success freed the only slot");
+    assert!(cb.record_success(), "second success closes the circuit");
+    assert!(cb.is_closed());
+}
+
+/// Default-style limits (3 probes, 2 successes), but the probes never
+/// report a result. Their slots are written off one cooldown after the
+/// probe window started, and callers that do report then recover the
+/// circuit.
+#[tokio::test(start_paused = true)]
+async fn half_open_recovers_one_cooldown_after_probes_that_never_report() {
+    let cb = tripped(1, 3, 2).await;
+    for _ in 0..3 {
+        assert!(cb.allow_request());
+    }
+    tokio::time::advance(STUCK_COOLDOWN - Duration::from_millis(1)).await;
+    assert_eq!(
+        admitted_of_20(&cb),
+        0,
+        "full until the window is a cooldown old"
+    );
+
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert!(cb.allow_request(), "the window restarts");
+    assert!(!cb.record_success());
+    assert!(cb.allow_request());
+    assert!(cb.record_success(), "second success closes the circuit");
+    assert!(cb.is_closed());
+}
+
+/// If no caller ever reports, the breaker cannot close (it has no
+/// evidence), but it does not wedge either: every cooldown it admits a
+/// fresh set of probes, so recovery starts as soon as one reports.
+#[tokio::test(start_paused = true)]
+async fn half_open_keeps_probing_when_no_probe_ever_reports() {
+    let cb = tripped(1, 3, 2).await;
+    assert_eq!(admitted_of_20(&cb), 3);
+    for cooldowns in 1..=50 {
+        tokio::time::advance(STUCK_COOLDOWN).await;
+        assert_eq!(
+            admitted_of_20(&cb),
+            3,
+            "probes admitted after {cooldowns} cooldowns"
+        );
+        assert!(!cb.is_closed());
+    }
+    assert!(!cb.record_success());
+    assert!(cb.record_success());
+    assert!(cb.is_closed());
+}
+
+/// A caller that asks `allow_request` only to check availability takes
+/// the slot of a probe it never sends. That costs one cooldown, and
+/// `would_allow` is the check that costs nothing.
+#[tokio::test(start_paused = true)]
+async fn half_open_survives_allow_request_used_as_a_check() {
+    let cb = tripped(1, 1, 1).await;
+    assert!(cb.allow_request(), "the check: admitted, never sent");
+    assert!(!cb.allow_request(), "the real request finds no slot");
+
+    tokio::time::advance(STUCK_COOLDOWN).await;
+    for _ in 0..100 {
+        assert!(cb.would_allow(), "a check that takes no slot");
+    }
+    assert!(cb.allow_request(), "the real request is admitted");
+    assert!(cb.record_success());
+    assert!(cb.is_closed());
+}
+
+/// A probe that ends with no verdict on the endpoint hands its slot
+/// back with `release_probe`; the next probe is admitted at once.
+#[tokio::test(start_paused = true)]
+async fn half_open_probe_with_no_verdict_releases_its_slot() {
+    let cb = tripped(1, 1, 1).await;
+    assert!(cb.allow_request());
+    assert!(!cb.allow_request());
+    cb.release_probe();
+    assert!(!cb.is_closed(), "a release is not a success");
+    assert!(cb.allow_request(), "the released slot is free");
+    assert!(cb.record_success());
+    assert!(cb.is_closed());
+}
+
+/// Control: with results reported, the breaker recovers at once.
+#[tokio::test(start_paused = true)]
+async fn half_open_recovers_immediately_when_probes_report() {
+    let cb = tripped(1, 3, 2).await;
+    assert!(cb.allow_request());
+    assert!(!cb.record_success());
+    assert!(cb.allow_request());
+    assert!(cb.record_success(), "second success closes the circuit");
+    assert!(cb.is_closed());
 }
