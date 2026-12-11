@@ -1133,7 +1133,120 @@ async fn fan_out(
     let _ = futures::future::join_all(futures).await;
 }
 
+/// One request's admission by a target's circuit breaker, and the duty
+/// to tell the breaker how that request ended.
+///
+/// A request admitted while the circuit is half-open holds a probe slot
+/// until the breaker hears its result, so every exit after admission has
+/// to end in exactly one of `record_success`, `record_failure` or
+/// `release_probe`. A missed exit leaves the slot taken until the probe
+/// window expires, and the target dead-letters traffic as `circuit_open`
+/// in the meantime (#1888). This guard makes the rule structural:
+///
+/// - [`success`](Self::success) and [`failure`](Self::failure) report a
+///   verdict on the endpoint's health;
+/// - [`release`](Self::release) reports that the request ended without
+///   one (it was never sent, or the answer says nothing about health);
+/// - dropping the guard any other way (an early return, a cancelled or
+///   aborted future, a panic) releases the slot as well.
+///
+/// All three are harmless for a request admitted while the circuit was
+/// closed, so callers need not know which state admitted them.
+#[must_use = "an admission must end in a success, a failure or a release"]
+struct Admission<'a> {
+    circuit: &'a CircuitBreaker,
+    /// True while the breaker has not heard how the request ended.
+    /// Cleared by `success`, `failure` and `release`; `Drop` releases
+    /// the slot if it is still set.
+    owes_outcome: bool,
+}
+
+impl<'a> Admission<'a> {
+    /// Ask the breaker to admit one request. `None` means the circuit
+    /// refused it (open, or half-open with every probe slot taken).
+    fn admit(circuit: &'a CircuitBreaker) -> Option<Self> {
+        // Built only for an admitted request: a guard constructed for a
+        // refused one would release, on drop, a slot it never held.
+        circuit.allow_request().then(|| Self {
+            circuit,
+            owes_outcome: true,
+        })
+    }
+
+    /// A request that is sent without asking the breaker: the trailing
+    /// batch flushed at shutdown, which goes out whatever the circuit
+    /// state. Its success or failure still feeds the breaker, but it
+    /// holds no probe slot, so ending without a verdict frees none.
+    fn unadmitted(circuit: &'a CircuitBreaker) -> Self {
+        Self {
+            circuit,
+            owes_outcome: false,
+        }
+    }
+
+    /// The endpoint answered with a success. Returns `true` if this
+    /// closed the circuit (`HalfOpen → Closed`).
+    fn success(mut self) -> bool {
+        self.owes_outcome = false;
+        self.circuit.record_success()
+    }
+
+    /// The request failed in a way that counts against the endpoint's
+    /// health. Returns `true` if this tripped the circuit.
+    fn failure(mut self) -> bool {
+        self.owes_outcome = false;
+        self.circuit.record_failure()
+    }
+
+    /// The request ended with no verdict on the endpoint's health: hand
+    /// the probe slot back without counting a success or a failure.
+    fn release(mut self) {
+        if self.owes_outcome {
+            self.owes_outcome = false;
+            self.circuit.release_probe();
+        }
+    }
+}
+
+impl Drop for Admission<'_> {
+    /// Hand the probe slot back if no outcome was reported.
+    fn drop(&mut self) {
+        if self.owes_outcome {
+            self.circuit.release_probe();
+        }
+    }
+}
+
+/// Shed a message the target's circuit breaker refused: dead-letter it
+/// (when a DLQ is configured) under reason `circuit_open`.
+fn shed_circuit_open(target: &TargetState, msg: &RoutableMessage, dlq: Option<&DeadLetterQueue>) {
+    tracing::warn!(
+        target = %target.name,
+        source_cn = %sanitize_for_log(&msg.source.cn),
+        message_type = %msg.metadata.message_type,
+        payload_size = msg.payload.len(),
+        "circuit open, dead-lettering message"
+    );
+    if let Some(dlq) = dlq {
+        dlq.dead_letter(&target.name, msg, "circuit_open");
+    }
+    #[cfg(feature = "metrics")]
+    crate::metrics::errors()
+        .with_label_values(&[target.name.as_str(), "circuit_open"])
+        .inc();
+}
+
 /// Dispatch a single message to a target with retry and circuit breaking.
+///
+/// # Circuit breaker accounting
+///
+/// The breaker is asked twice. A read-only `would_allow` look comes
+/// first, so a message that arrives while the circuit refuses traffic is
+/// dead-lettered as `circuit_open` before any other work, exactly as it
+/// always was. The request is admitted (`allow_request`, which takes a
+/// probe slot while the circuit is half-open) only after the size check
+/// and serialization, so a message that is dropped by either never holds
+/// a slot. From admission on, the [`Admission`] guard owns the outcome.
 async fn dispatch_to_target(
     target: &TargetState,
     msg: &RoutableMessage,
@@ -1157,22 +1270,14 @@ async fn dispatch_to_target(
         return;
     }
 
-    // Circuit breaker check — persist to DLQ if configured
-    if !target.circuit.allow_request() {
-        tracing::warn!(
-            target = %target.name,
-            source_cn = %sanitize_for_log(&msg.source.cn),
-            message_type = %msg.metadata.message_type,
-            payload_size = msg.payload.len(),
-            "circuit open, dead-lettering message"
-        );
-        if let Some(dlq) = dlq {
-            dlq.dead_letter(&target.name, msg, "circuit_open");
-        }
-        #[cfg(feature = "metrics")]
-        crate::metrics::errors()
-            .with_label_values(&[target.name.as_str(), "circuit_open"])
-            .inc();
+    // Circuit breaker look — persist to DLQ if configured. Read-only on
+    // purpose: `would_allow` takes no probe slot and makes no transition,
+    // so the oversize and serialization drops below cannot leak a slot.
+    // It keeps the drop reason and its order for a circuit that refuses
+    // traffic: such a message is dead-lettered as `circuit_open` without
+    // being size-checked or serialized.
+    if !target.circuit.would_allow() {
+        shed_circuit_open(target, msg, dlq);
         return;
     }
 
@@ -1210,6 +1315,16 @@ async fn dispatch_to_target(
         }
     };
 
+    // Admission. The message is now certain to be handed to the batcher
+    // or sent, so ask the breaker for real. `would_allow` above was a
+    // snapshot: the DLQ replay worker shares this breaker and may have
+    // taken the last probe slot since, in which case the message is shed
+    // exactly as if it had arrived a moment later.
+    let Some(admission) = Admission::admit(&target.circuit) else {
+        shed_circuit_open(target, msg, dlq);
+        return;
+    };
+
     // Batching branch: when the operator opted into `batch-enabled`, push
     // the serialized single-message body into the per-target batcher and
     // return early unless a count/bytes threshold fires. When a flush
@@ -1217,6 +1332,17 @@ async fn dispatch_to_target(
     // loop on it. The rate-limit / circuit / oversize checks above still
     // run per-message (they govern admission into the batcher, not the
     // outbound request cadence).
+    //
+    // Breaker accounting: one HTTP request, one outcome. A message that
+    // is buffered without a flush is not a request, so it hands its
+    // admission straight back and holds no probe slot while it waits.
+    // The message whose push fires the flush keeps its admission, and
+    // that one admission stands for the flush request: N buffered
+    // messages cost at most one probe slot, settled exactly once by
+    // `publish_with_retry`. A half-open target therefore keeps buffering
+    // (each push is admitted and released) until a batch fills, however
+    // far the batch size exceeds `half-open-max-probes`, and the flush
+    // is its probe.
     if let Some(ref batcher_lock) = target.batcher {
         // Hand the permit's `Arc` to the batcher so the gate keeps
         // accounting for these buffered bytes until they are flushed and
@@ -1229,6 +1355,7 @@ async fn dispatch_to_target(
             batcher.push(body.clone(), permit.cloned())
         };
         let Some(flush) = flush else {
+            admission.release();
             return;
         };
         #[cfg(feature = "metrics")]
@@ -1238,22 +1365,32 @@ async fn dispatch_to_target(
         let bodies = flush.bodies();
         let (batch_body, batch_ct) =
             payload::render_batch(&bodies, target.format, target.batch_format);
-        publish_with_retry(target, batch_body, batch_ct, Some(flush.len())).await;
+        publish_with_retry(target, batch_body, batch_ct, Some(flush.len()), admission).await;
         return;
     }
 
-    publish_with_retry(target, body, content_type, None).await;
+    publish_with_retry(target, body, content_type, None, admission).await;
 }
 
 /// Retry loop for a single outbound request — shared by the solo-message
 /// path and the batched path. `batch_size = Some(n)` adds `batch_size`
 /// fields to every structured log line so operators can tell a batched
 /// request apart from a solo send in the access log.
+///
+/// `admission` is the request's standing with the circuit breaker. The
+/// whole loop reports exactly one outcome for it, however many attempts
+/// it makes: a success on the first 2xx, a failure when the final
+/// attempt ends in a 5xx, a 429 or a network error, and a release when
+/// it ends in anything else (see the terminal branch below). An attempt
+/// that will be retried reports nothing. If the future is dropped
+/// mid-flight (the worker task is aborted while an attempt or a backoff
+/// sleep is pending) the guard releases the slot.
 async fn publish_with_retry(
     target: &TargetState,
     body: bytes::Bytes,
     content_type: &'static str,
     batch_size: Option<usize>,
+    admission: Admission<'_>,
 ) {
     // Stable delivery ID: generated once per request (solo or batch) so
     // retries carry the same ID, enabling receiver-side deduplication.
@@ -1292,7 +1429,7 @@ async fn publish_with_retry(
                 #[cfg(feature = "metrics")]
                 crate::metrics::request_duration().observe(request_start.elapsed().as_secs_f64());
 
-                if target.circuit.record_success() {
+                if admission.success() {
                     rustgate_core::audit::http_circuit_recovered(&target.name);
                     #[cfg(feature = "metrics")]
                     crate::metrics::circuit_state()
@@ -1350,7 +1487,31 @@ async fn publish_with_retry(
                     // health problems — tripping on them would mask the real fix.
                     let affects_circuit =
                         status.is_none_or(|s| s == 429 || (500..600).contains(&s));
-                    if affects_circuit && target.circuit.record_failure() {
+                    let tripped = if affects_circuit {
+                        admission.failure()
+                    } else {
+                        // The endpoint answered, but a client error (or
+                        // an unfollowed redirect) is no verdict on its
+                        // health: count neither a success nor a failure
+                        // and hand the probe slot back, so the next
+                        // request can probe at once.
+                        //
+                        // If EVERY probe is answered this way the target
+                        // stays half-open: it never closes (no success)
+                        // and never reopens (no failure). That is
+                        // accepted. Traffic is not shed meanwhile: each
+                        // message is sent, at most `half-open-max-probes`
+                        // in flight, and fails as `status_4xx`, which is
+                        // what the same misconfigured target does with a
+                        // closed circuit. The health check and the
+                        // `circuit_state` gauge keep reporting half-open
+                        // until a request succeeds, and no DLQ drain is
+                        // triggered, because nothing has shown that the
+                        // endpoint accepts messages.
+                        admission.release();
+                        false
+                    };
+                    if tripped {
                         rustgate_core::audit::http_circuit_tripped(&target.name);
                         #[cfg(feature = "metrics")]
                         crate::metrics::circuit_state()
@@ -1613,7 +1774,12 @@ async fn replay_entry(
     // without this gate the loop would keep firing one request per remaining
     // entry at the unhealthy target. Re-DLQ the entry (Failed) so the next
     // recovery cycle retries it, rather than hammering a flapping target.
-    if !target.circuit.allow_request() {
+    //
+    // This is a read-only look (`would_allow` takes no probe slot): the
+    // entry can still be dropped or requeued below without a request
+    // being sent, and none of those exits may hold a slot. The request
+    // is admitted for real just before it is sent.
+    if !target.circuit.would_allow() {
         return ReplayOutcome::Failed;
     }
 
@@ -1704,8 +1870,29 @@ async fn replay_entry(
     };
     let content_digest = compute_content_digest(&body);
 
+    // Admission: the entry decoded, fits and serialized, so a request
+    // will be sent. Live traffic shares this breaker and may have taken
+    // the last probe slot since the look above; the entry is then
+    // requeued, as it would have been a moment later. From here the
+    // guard owns the outcome, including a drain worker aborted
+    // mid-request.
+    let Some(admission) = Admission::admit(&target.circuit) else {
+        return ReplayOutcome::Failed;
+    };
+
     match send_request(target, body, content_type, &delivery_id, &content_digest).await {
         Ok(_) => {
+            // A replayed delivery is as good a health verdict as a live
+            // one: count it, so a probe slot taken by the replay is
+            // freed and a half-open target can recover on replays alone
+            // (a manual drain while there is no live traffic).
+            if admission.success() {
+                rustgate_core::audit::http_circuit_recovered(&target.name);
+                #[cfg(feature = "metrics")]
+                crate::metrics::circuit_state()
+                    .with_label_values(&[target.name.as_str()])
+                    .set(0);
+            }
             tracing::debug!(
                 target = %target.name,
                 delivery_id = %delivery_id,
@@ -1726,9 +1913,16 @@ async fn replay_entry(
             // worker from burning through the backlog against an
             // endpoint that is still down. 4xx client errors do NOT
             // affect the circuit (consistent with the live dispatch
-            // path's classification).
+            // path's classification): they hand the probe slot back
+            // without a verdict.
             let affects_circuit = status.is_none_or(|s| s == 429 || (500..600).contains(&s));
-            if affects_circuit && target.circuit.record_failure() {
+            let tripped = if affects_circuit {
+                admission.failure()
+            } else {
+                admission.release();
+                false
+            };
+            if tripped {
                 rustgate_core::audit::http_circuit_tripped(&target.name);
                 #[cfg(feature = "metrics")]
                 crate::metrics::circuit_state()
@@ -1820,7 +2014,10 @@ fn parse_message_type(s: &str) -> rustgate_core::message::MessageType {
 /// If a target's circuit is open at drain time the retry loop will
 /// still fire its attempts — that is consistent with the single-message
 /// shutdown path, which also runs its normal circuit / retry logic on
-/// the trailing messages.
+/// the trailing messages. The trailing flush therefore does not ask the
+/// breaker for admission. Its success or failure is reported to the
+/// breaker as before; since it was never admitted it holds no half-open
+/// probe slot and frees none (see [`Admission::unadmitted`]).
 async fn drain_batchers(targets: &[TargetState]) {
     for target in targets {
         let Some(ref batcher_lock) = target.batcher else {
@@ -1845,7 +2042,14 @@ async fn drain_batchers(targets: &[TargetState]) {
             batch_size = flush.len(),
             "flushing trailing batch on shutdown"
         );
-        publish_with_retry(target, batch_body, batch_ct, Some(flush.len())).await;
+        publish_with_retry(
+            target,
+            batch_body,
+            batch_ct,
+            Some(flush.len()),
+            Admission::unadmitted(&target.circuit),
+        )
+        .await;
     }
 }
 
@@ -3116,5 +3320,398 @@ mod tests {
             ]
         );
         publisher.shutdown().await;
+    }
+
+    // ── circuit breaker accounting (#1888) ─────────────────────────
+    //
+    // Every request the breaker admits must end in exactly one of
+    // `record_success`, `record_failure` or `release_probe`. These tests
+    // put a target in half-open with ONE probe slot and a cooldown far
+    // longer than any test, so a slot that leaks stays taken: nothing
+    // but the code under test can free it.
+
+    /// Cooldown for the accounting tests. tokio's clock is advanced past
+    /// it to reach half-open; no probe window can expire in a test.
+    const ACCOUNTING_COOLDOWN_SECS: u64 = 3600;
+
+    /// A target with one half-open probe slot that trips on the first
+    /// failure, makes one attempt per request, and posts to `url`.
+    fn accounting_target(url: &str, success_threshold: u32) -> crate::config::TargetConfig {
+        let mut tc = trigger_drain_test_target("probed");
+        tc.url = url.to_string();
+        tc.timeout_secs = Some(120);
+        tc.retry = Some(crate::config::RetryConfig {
+            max_attempts: Some(1),
+            backoff_base_secs: Some(0),
+            circuit_breaker_threshold: Some(1),
+            circuit_breaker_cooldown_secs: Some(ACCOUNTING_COOLDOWN_SECS),
+            half_open_max_probes: Some(1),
+            half_open_success_threshold: Some(success_threshold),
+        });
+        tc
+    }
+
+    fn accounting_build(tc: &crate::config::TargetConfig) -> TargetState {
+        let resolver = Arc::new(SsrfSafeResolver::new(true));
+        build_target(tc, "instance-1", resolver, None).expect("build target")
+    }
+
+    /// Trip the target's circuit and leave it Open with the cooldown
+    /// elapsed: the next admitted request moves it to half-open. The
+    /// clock is paused only for the jump, so real I/O works afterwards.
+    async fn cooled_down(target: &TargetState) {
+        tokio::time::pause();
+        assert!(target.circuit.record_failure(), "threshold 1 trips");
+        tokio::time::advance(Duration::from_secs(ACCOUNTING_COOLDOWN_SECS + 1)).await;
+        tokio::time::resume();
+    }
+
+    /// Put the target's circuit in half-open with its one probe slot
+    /// free.
+    async fn half_open_with_free_slot(target: &TargetState) {
+        cooled_down(target).await;
+        assert!(target.circuit.allow_request(), "cooldown elapsed");
+        assert_eq!(target.circuit.state_value(), STATE_HALF_OPEN);
+        target.circuit.release_probe();
+    }
+
+    /// Assert the circuit is half-open and its single probe slot is
+    /// free. Takes the slot to prove it, and proves the limit binds.
+    fn assert_slot_free(target: &TargetState, why: &str) {
+        assert_eq!(target.circuit.state_value(), STATE_HALF_OPEN, "{why}");
+        assert!(target.circuit.would_allow(), "{why}: slot is free");
+        assert!(target.circuit.allow_request(), "{why}: slot can be taken");
+        assert!(
+            !target.circuit.allow_request(),
+            "{why}: one slot only, so a leak would have been visible"
+        );
+        target.circuit.release_probe();
+    }
+
+    fn accounting_entry(payload_b64: String) -> crate::dlq_reader::OwnedDlqEntry {
+        crate::dlq_reader::OwnedDlqEntry {
+            timestamp: "2026-06-26T00:00:00Z".to_string(),
+            target: "probed".to_string(),
+            reason: "circuit_open".to_string(),
+            delivery_id: "0000000000000000ffffffffffffffff".to_string(),
+            source_cn: "alice".to_string(),
+            source_groups: vec!["alpha".to_string()],
+            destination: "broadcast".to_string(),
+            message_type: "position".to_string(),
+            source_protocol: "tcp".to_string(),
+            payload_b64,
+            payload_size: 5,
+        }
+    }
+
+    async fn accounting_endpoint(response: wiremock::ResponseTemplate) -> wiremock::MockServer {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .respond_with(response)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    /// The guard reports a no-verdict ending however it ends, and a
+    /// success or failure exactly once (not again on drop).
+    #[tokio::test]
+    async fn admission_guard_settles_exactly_once() {
+        let target = accounting_build(&accounting_target("http://127.0.0.1:1/never", 3));
+        half_open_with_free_slot(&target).await;
+
+        // Dropped without a verdict (early return, cancelled future).
+        let admission = Admission::admit(&target.circuit).expect("slot free");
+        assert!(
+            !target.circuit.would_allow(),
+            "the admission holds the slot"
+        );
+        drop(admission);
+        assert_slot_free(&target, "dropped admission");
+
+        // Explicit release.
+        Admission::admit(&target.circuit)
+            .expect("slot free")
+            .release();
+        assert_slot_free(&target, "released admission");
+
+        // A success frees the slot once: the drop that follows must not
+        // free a second one, which here would belong to `held`.
+        let first = Admission::admit(&target.circuit).expect("slot free");
+        assert!(!first.success(), "one success of three does not close");
+        let held = Admission::admit(&target.circuit).expect("slot free again");
+        assert!(
+            Admission::admit(&target.circuit).is_none(),
+            "the slot `held` took is still taken after the earlier success was dropped"
+        );
+        held.release();
+
+        // A refused request gets no guard.
+        assert!(target.circuit.allow_request());
+        assert!(Admission::admit(&target.circuit).is_none());
+
+        // An unadmitted request (the shutdown flush) holds no slot, so
+        // ending without a verdict must not free the one taken above.
+        Admission::unadmitted(&target.circuit).release();
+        drop(Admission::unadmitted(&target.circuit));
+        assert!(
+            !target.circuit.would_allow(),
+            "an unadmitted request frees no slot"
+        );
+
+        // A failure reopens the circuit.
+        target.circuit.release_probe();
+        let admission = Admission::admit(&target.circuit).expect("slot free");
+        assert!(admission.failure());
+        assert_eq!(target.circuit.state_value(), STATE_OPEN);
+    }
+
+    /// A message that cannot be serialized is dropped before admission.
+    /// `protobuf` cannot encode this payload with the `proto` feature and
+    /// cannot encode anything without it (config validation normally
+    /// rejects that combination; `build_target` does not validate).
+    #[tokio::test]
+    async fn unserializable_message_takes_no_probe_slot() {
+        let mut tc = accounting_target("http://127.0.0.1:1/never", 1);
+        tc.format = Some(PayloadFormat::Protobuf);
+        let target = accounting_build(&tc);
+        let msg = admission_test_msg("alice");
+        assert!(
+            payload::serialize(&msg, target.format, &target.instance_id).is_err(),
+            "test premise: this message does not serialize"
+        );
+
+        // In a half-open window.
+        half_open_with_free_slot(&target).await;
+        dispatch_to_target(&target, &msg, None, None).await;
+        assert_slot_free(&target, "unserializable message in half-open");
+
+        // As the first message after the cooldown: it must not even
+        // start the probe window.
+        let target = accounting_build(&tc);
+        cooled_down(&target).await;
+        dispatch_to_target(&target, &msg, None, None).await;
+        assert_eq!(target.circuit.state_value(), STATE_OPEN);
+        assert!(target.circuit.would_allow());
+    }
+
+    /// Same for a payload above `max-payload-bytes`.
+    #[tokio::test]
+    async fn oversized_message_takes_no_probe_slot() {
+        let mut tc = accounting_target("http://127.0.0.1:1/never", 1);
+        tc.max_payload_bytes = Some(4);
+        let target = accounting_build(&tc);
+        half_open_with_free_slot(&target).await;
+
+        dispatch_to_target(&target, &admission_test_msg("alice"), None, None).await;
+        assert_slot_free(&target, "oversized message in half-open");
+    }
+
+    /// Checking size and serialization before admission must not change
+    /// what happens to a message the circuit refuses: it is still
+    /// dead-lettered as `circuit_open`, oversized or not, whether the
+    /// circuit is open or half-open with every probe slot taken.
+    #[tokio::test]
+    async fn refused_oversized_message_is_still_dead_lettered_as_circuit_open() {
+        let mut tc = accounting_target("http://127.0.0.1:1/never", 1);
+        tc.max_payload_bytes = Some(4);
+        let target = accounting_build(&tc);
+        let dir = tempfile::tempdir().unwrap();
+        let dlq = DeadLetterQueue::new(
+            dir.path().to_path_buf(),
+            admission_test_key_ring(),
+            None,
+            None,
+        );
+        let msg = admission_test_msg("alice");
+        assert!(msg.payload.len() > target.max_payload_bytes);
+
+        // Open.
+        assert!(target.circuit.record_failure());
+        dispatch_to_target(&target, &msg, None, Some(&dlq)).await;
+
+        // Half-open, the one slot taken by a probe in flight.
+        let target = accounting_build(&tc);
+        cooled_down(&target).await;
+        assert!(target.circuit.allow_request());
+        dispatch_to_target(&target, &msg, None, Some(&dlq)).await;
+
+        let _ = dlq.rotate_active_segment("probed");
+        let reasons: Vec<String> = dlq
+            .list_sealed_segments("probed")
+            .iter()
+            .flat_map(|segment| dlq.read_segment(segment).unwrap())
+            .map(|entry| entry.reason)
+            .collect();
+        assert_eq!(reasons, ["circuit_open", "circuit_open"]);
+    }
+
+    /// A message buffered into a batch without a flush is not a request
+    /// and holds no slot; the message that fills the batch carries the
+    /// flush's one admission.
+    #[tokio::test]
+    async fn buffered_message_holds_no_probe_slot_and_the_flush_is_the_probe() {
+        let server = accounting_endpoint(wiremock::ResponseTemplate::new(200)).await;
+        let mut tc = accounting_target(&server.uri(), 2);
+        tc.batch_enabled = Some(true);
+        tc.batch_max_messages = Some(3);
+        let target = accounting_build(&tc);
+        half_open_with_free_slot(&target).await;
+        let msg = admission_test_msg("alice");
+
+        for buffered in 1..=2 {
+            dispatch_to_target(&target, &msg, None, None).await;
+            assert_slot_free(&target, &format!("{buffered} buffered"));
+        }
+        assert!(server.received_requests().await.unwrap().is_empty());
+
+        // The third message fills the batch: one request, one success,
+        // slot free again (two successes are needed to close).
+        dispatch_to_target(&target, &msg, None, None).await;
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        assert_slot_free(&target, "after the flush succeeded");
+
+        // The next full batch is the second success and closes it.
+        for _ in 0..3 {
+            dispatch_to_target(&target, &msg, None, None).await;
+        }
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+        assert!(target.circuit.is_closed());
+    }
+
+    /// A dispatch whose future is dropped mid-request (the worker task
+    /// is aborted) hands its probe slot back.
+    #[tokio::test]
+    async fn cancelled_dispatch_releases_its_probe_slot() {
+        let server = accounting_endpoint(
+            wiremock::ResponseTemplate::new(200).set_delay(Duration::from_secs(60)),
+        )
+        .await;
+        let target = accounting_build(&accounting_target(&server.uri(), 1));
+        half_open_with_free_slot(&target).await;
+        let msg = admission_test_msg("alice");
+
+        let mut in_flight = Box::pin(dispatch_to_target(&target, &msg, None, None));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), &mut in_flight)
+                .await
+                .is_err(),
+            "the endpoint has not answered yet"
+        );
+        assert!(
+            !target.circuit.would_allow(),
+            "the request in flight holds the probe slot"
+        );
+        drop(in_flight);
+        assert_slot_free(&target, "cancelled dispatch");
+    }
+
+    /// A replay entry whose payload does not decode is dropped before
+    /// admission.
+    #[tokio::test]
+    async fn replay_decode_failure_takes_no_probe_slot() {
+        let target = accounting_build(&accounting_target("http://127.0.0.1:1/never", 1));
+        let entry = accounting_entry("%%% not base64 %%%".to_string());
+        assert!(entry.decode_payload().is_err(), "test premise");
+
+        half_open_with_free_slot(&target).await;
+        let outcome = replay_entry(&target, &entry).await;
+        assert!(matches!(outcome, ReplayOutcome::Dropped));
+        assert_slot_free(&target, "undecodable replay entry");
+
+        // As the first request after the cooldown it must not start the
+        // probe window either.
+        let target = accounting_build(&accounting_target("http://127.0.0.1:1/never", 1));
+        cooled_down(&target).await;
+        let outcome = replay_entry(&target, &entry).await;
+        assert!(matches!(outcome, ReplayOutcome::Dropped));
+        assert_eq!(target.circuit.state_value(), STATE_OPEN);
+    }
+
+    /// Replay entries that are oversized, unserializable or rate-limited
+    /// end before admission as well.
+    #[tokio::test]
+    async fn replay_entry_not_sent_takes_no_probe_slot() {
+        let entry = accounting_entry(rustgate_core::b64::encode(b"hello"));
+
+        let mut tc = accounting_target("http://127.0.0.1:1/never", 1);
+        tc.max_payload_bytes = Some(4);
+        let target = accounting_build(&tc);
+        half_open_with_free_slot(&target).await;
+        let outcome = replay_entry(&target, &entry).await;
+        assert!(matches!(outcome, ReplayOutcome::Dropped));
+        assert_slot_free(&target, "oversized replay entry");
+
+        // Not serializable (see `unserializable_message_takes_no_probe_slot`).
+        let mut tc = accounting_target("http://127.0.0.1:1/never", 1);
+        tc.format = Some(PayloadFormat::Protobuf);
+        let target = accounting_build(&tc);
+        half_open_with_free_slot(&target).await;
+        let outcome = replay_entry(&target, &entry).await;
+        assert!(matches!(outcome, ReplayOutcome::Dropped));
+        assert_slot_free(&target, "unserializable replay entry");
+
+        let mut tc = accounting_target("http://127.0.0.1:1/never", 1);
+        tc.rate_limit_per_sec = Some(1.0);
+        let target = accounting_build(&tc);
+        half_open_with_free_slot(&target).await;
+        let limiter = target.rate_limiter.as_ref().expect("rate limiter");
+        let mut spent = 0;
+        while limiter.try_acquire() && spent < 10_000 {
+            spent += 1;
+        }
+        let outcome = replay_entry(&target, &entry).await;
+        assert!(matches!(outcome, ReplayOutcome::Failed));
+        assert_slot_free(&target, "rate-limited replay entry");
+    }
+
+    /// A replayed entry the endpoint rejects with a 4xx is requeued and
+    /// hands its probe slot back: no verdict, as on the live path.
+    #[tokio::test]
+    async fn replay_4xx_releases_its_probe_slot() {
+        let server = accounting_endpoint(wiremock::ResponseTemplate::new(404)).await;
+        let target = accounting_build(&accounting_target(&server.uri(), 1));
+        half_open_with_free_slot(&target).await;
+        let entry = accounting_entry(rustgate_core::b64::encode(b"hello"));
+
+        let outcome = replay_entry(&target, &entry).await;
+        assert!(matches!(outcome, ReplayOutcome::Failed));
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        assert_slot_free(&target, "replay answered 404");
+    }
+
+    /// A replayed entry the endpoint accepts counts as a success: it
+    /// frees its probe slot, and enough of them close the circuit.
+    #[tokio::test]
+    async fn replay_success_counts_toward_recovery() {
+        let server = accounting_endpoint(wiremock::ResponseTemplate::new(200)).await;
+        let target = accounting_build(&accounting_target(&server.uri(), 2));
+        half_open_with_free_slot(&target).await;
+        let entry = accounting_entry(rustgate_core::b64::encode(b"hello"));
+
+        let outcome = replay_entry(&target, &entry).await;
+        assert!(matches!(outcome, ReplayOutcome::Delivered));
+        assert_slot_free(&target, "first replayed delivery");
+
+        let outcome = replay_entry(&target, &entry).await;
+        assert!(matches!(outcome, ReplayOutcome::Delivered));
+        assert!(
+            target.circuit.is_closed(),
+            "two successes close the circuit"
+        );
+    }
+
+    /// A replayed entry that ends in a 5xx counts as a failure and
+    /// reopens the circuit (unchanged; pinned alongside the rest).
+    #[tokio::test]
+    async fn replay_5xx_reopens_the_circuit() {
+        let server = accounting_endpoint(wiremock::ResponseTemplate::new(503)).await;
+        let target = accounting_build(&accounting_target(&server.uri(), 1));
+        half_open_with_free_slot(&target).await;
+        let entry = accounting_entry(rustgate_core::b64::encode(b"hello"));
+
+        let outcome = replay_entry(&target, &entry).await;
+        assert!(matches!(outcome, ReplayOutcome::Failed));
+        assert_eq!(target.circuit.state_value(), STATE_OPEN);
     }
 }

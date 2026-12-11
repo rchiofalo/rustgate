@@ -60,7 +60,7 @@ rustix = { workspace = true }
 ignored = ["prost", "rustls-pki-types"]
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "test-util"] }
 wiremock = { workspace = true }
 rustgate-test-utils = { workspace = true }
 toml = { workspace = true }
