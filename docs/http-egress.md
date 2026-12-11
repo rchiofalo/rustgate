@@ -215,8 +215,9 @@ half-open-success-threshold = 2        # successes needed to close from half-ope
 **Circuit breaker:**
 - Three states: **Closed** (normal) → **Open** (after threshold consecutive failures) → **Half-Open** (after cooldown) → **Closed** (after success threshold met) or back to **Open** (on any probe failure).
 - Only server errors (5xx), rate limits (429), and network failures count toward the circuit breaker. 4xx client errors do not trip the breaker.
-- In Half-Open state, at most `half-open-max-probes` concurrent requests are allowed. Additional requests are rejected until probes complete.
-- Recovery requires `half-open-success-threshold` consecutive successful probes (default 2) to prevent flapping on a single lucky request.
+- In Half-Open state, at most `half-open-max-probes` probe requests are in flight at once. Additional requests are rejected until a slot is free. A probe that succeeds frees its slot, and a probe that fails reopens the circuit.
+- A Half-Open target cannot get stuck. If every probe slot is still taken one cooldown (`circuit-breaker-cooldown-secs`) after the probe window started, the probes holding them are written off and the next request starts a fresh window as its first probe. The target stays Half-Open and keeps the successes it has recorded. A probe that never reports a result can so delay recovery by one cooldown, not forever.
+- Recovery requires `half-open-success-threshold` consecutive successful probes (default 2) to prevent flapping on a single lucky request. The threshold may be higher than `half-open-max-probes`: the probes then run in turn.
 
 When the circuit is open, messages to that target are logged at WARN level with structured fields for forensic analysis.
 

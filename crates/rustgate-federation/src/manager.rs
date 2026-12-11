@@ -89,6 +89,54 @@ enum FederationClient {
     V2(crate::v2::client::V2Client),
 }
 
+/// One send admitted by a peer's circuit breaker.
+///
+/// [`PeerHandle::is_available`] is an admission, not a query: on a
+/// HalfOpen circuit it takes the peer's only probe slot, and that slot
+/// has to come back through exactly one of `record_success`,
+/// `record_failure` or `release_probe`. This guard is the only caller of
+/// `is_available` on the forwarding path and makes that outcome
+/// structural: [`succeeded`](Self::succeeded) and
+/// [`failed`](Self::failed) consume it, and dropping it unreported (the
+/// forwarding future was cancelled while the send was parked on a full
+/// outbound queue) releases the slot.
+struct AdmittedSend<'a> {
+    peer: &'a PeerHandle,
+    reported: bool,
+}
+
+impl<'a> AdmittedSend<'a> {
+    /// Admit one send to `peer`, or return `None` if the peer is
+    /// disconnected or its breaker refuses. Nothing is held on `None`.
+    fn admit(peer: &'a PeerHandle) -> Option<Self> {
+        peer.is_available().then_some(Self {
+            peer,
+            reported: false,
+        })
+    }
+
+    /// The send was accepted. Returns `true` if the circuit recovered.
+    fn succeeded(mut self) -> bool {
+        self.reported = true;
+        self.peer.record_success()
+    }
+
+    /// The send failed. Returns `true` if the circuit tripped.
+    fn failed(mut self) -> bool {
+        self.reported = true;
+        self.peer.record_failure()
+    }
+}
+
+impl Drop for AdmittedSend<'_> {
+    /// Release the admission if the send never reported an outcome.
+    fn drop(&mut self) {
+        if !self.reported {
+            self.peer.release_probe();
+        }
+    }
+}
+
 impl std::fmt::Debug for FederationClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -1036,6 +1084,13 @@ impl FederationManager {
     /// `#[tracing::instrument]` boundary stays small. The span attached
     /// to [`Self::forward_with_metadata`] is automatically inherited by
     /// this future.
+    ///
+    /// Each peer passes, in order: tenant scope, standby hold-back,
+    /// outbound groups, a read-only availability check, the V2
+    /// conversion, and only then the circuit breaker admission
+    /// (`AdmittedSend::admit`), which the send follows at once. Every
+    /// gate that can skip a peer comes before the admission, so an
+    /// admitted send always ends in exactly one recorded outcome.
     async fn forward_inner(
         &self,
         payload: Bytes,
@@ -1086,21 +1141,48 @@ impl FederationManager {
         // candidates — Standbys are held back unless every Active peer
         // in scope is currently unavailable, in which case they are
         // promoted for this forwarding pass.
+        //
+        // The scan asks `would_be_available`, which changes no breaker
+        // state. It must never ask `is_available`: that admits a send,
+        // and on a peer whose cooldown has elapsed it would take the
+        // only HalfOpen probe slot, so the send loop below would find
+        // the peer refused and it would never be probed (#1887).
+        //
+        // A recovering Active peer (Open with its cooldown elapsed, or
+        // HalfOpen with a free probe slot) therefore counts as
+        // available here: the message that finds it in that state is
+        // its probe, and Standbys are held back for that one message.
+        // If the probe fails the circuit re-opens with a fresh cooldown,
+        // the scan reports the peer unavailable from the next message
+        // on, and Standbys are promoted until the cooldown elapses
+        // again. The probe message itself is not re-sent to Standbys in
+        // the same pass (it stays in the replay buffer). While another
+        // forward holds the probe slot the scan reports the peer
+        // unavailable, so Standbys carry the traffic meanwhile. The
+        // scan is a snapshot: if a concurrent forward takes the probe
+        // slot between the scan and the admission below, this pass
+        // skips the Active peer with the Standbys already held back.
         let tenant_id = metadata.and_then(|m| m.tenant_id.as_deref());
         let any_active_in_scope = snapshot.iter().any(|(_, _, peer)| {
             peer.config.serves_tenant(tenant_id)
                 && peer.config.topology_role == crate::config::TopologyRole::Active
-                && peer.is_available()
+                && peer.would_be_available()
         });
 
+        // Every gate that can skip a peer runs before the admission
+        // (`AdmittedSend::admit`), and the admission is immediately
+        // followed by the send, whose result settles it. Keep it that
+        // way: a `continue` between admission and send would hand the
+        // probe slot back unused at best, and anything that held it
+        // without reporting would stall the peer's recovery.
         for (id, client, peer) in &snapshot {
-            // Tenant scope: pinned peers never see traffic outside
-            // their tenant list; shared peers see everything.
+            // Gate 1, tenant scope: pinned peers never see traffic
+            // outside their tenant list; shared peers see everything.
             if !peer.config.serves_tenant(tenant_id) {
                 continue;
             }
 
-            // Standby promotion: hold standbys back unless every
+            // Gate 2, standby promotion: hold standbys back unless every
             // matching Active peer is currently unavailable. Inline
             // re-check of the same rule encoded in
             // `topology::select_peers_for_tenant` — the spec module
@@ -1112,12 +1194,9 @@ impl FederationManager {
                 continue;
             }
 
-            if !peer.is_available() {
-                continue;
-            }
-
-            // Group-aware filtering: forward only if source groups overlap
-            // with this peer's outbound groups (directional filtering).
+            // Gate 3, group-aware filtering: forward only if source
+            // groups overlap with this peer's outbound groups
+            // (directional filtering).
             let outbound = peer.config.effective_outbound_groups();
             if !source_groups.is_empty() && !outbound.is_empty() {
                 let has_overlap = source_groups.iter().any(|g| outbound.contains(g));
@@ -1126,41 +1205,37 @@ impl FederationManager {
                 }
             }
 
-            let result = match client.as_ref() {
-                FederationClient::V1(v1) => v1.send(payload.clone()).await,
+            // Gate 4, read-only availability: skip a disconnected or
+            // circuit-open peer before doing any per-peer work (the V2
+            // conversion below). Takes no probe slot.
+            if !peer.would_be_available() {
+                continue;
+            }
+
+            let (admitted, result) = match client.as_ref() {
+                FederationClient::V1(v1) => {
+                    // Gate 6, admission: last gate before the send.
+                    let Some(admitted) = AdmittedSend::admit(peer) else {
+                        continue;
+                    };
+                    let result = v1.send(payload.clone()).await;
+                    (admitted, result)
+                }
                 #[cfg(feature = "v2")]
                 FederationClient::V2(v2) => {
-                    // Convert XML payload to FederatedEvent on first V2 peer
-                    let event = match &v2_event {
-                        Some(e) => e.clone(),
-                        None => {
-                            let mut prov_metadata =
-                                crate::provenance::FederationMetadata::new(self.config.max_hops);
-                            // F-113: convert the configured `federate_id` (still a
-                            // bare `String` on disk for wire compatibility) into the
-                            // typed wrappers at the federation API boundary.
-                            let self_peer =
-                                rustgate_core::PeerId::new(self.config.federate_id.as_str());
-                            let self_name =
-                                rustgate_core::ServerName::new(self.config.federate_id.as_str());
-                            prov_metadata.add_hop(&self_peer, &self_name);
-                            match crate::v2::convert::xml_to_federated_event(
-                                &payload,
-                                &prov_metadata,
-                            ) {
-                                Ok(e) => {
-                                    v2_event = Some(e.clone());
-                                    e
-                                }
-                                Err(e) => {
-                                    warn!(
-                                        peer_id = %id,
-                                        error = %e,
-                                        "failed to convert XML to FederatedEvent for V2 peer"
-                                    );
-                                    continue;
-                                }
-                            }
+                    // Gate 5, V2 wire form: convert the XML payload to a
+                    // FederatedEvent (once, on the first V2 peer) before
+                    // admitting, so a payload that does not convert
+                    // cannot hold a probe slot.
+                    let event = match self.v2_event_for_forward(&payload, &mut v2_event) {
+                        Ok(event) => event,
+                        Err(e) => {
+                            warn!(
+                                peer_id = %id,
+                                error = %e,
+                                "failed to convert XML to FederatedEvent for V2 peer"
+                            );
+                            continue;
                         }
                     };
                     // PR-C of #852: extract the explicit trace context
@@ -1170,15 +1245,21 @@ impl FederationManager {
                     // the upstream trace rather than spawning a new
                     // one. `metadata` here is the upstream
                     // `Metadata` from the routing layer, NOT the
-                    // V2 federation provenance metadata above.
+                    // V2 federation provenance metadata built for the
+                    // event.
                     let trace_ctx = metadata.and_then(|m| m.trace_context.clone());
-                    v2.send_with_trace(event, trace_ctx).await
+                    // Gate 6, admission: last gate before the send.
+                    let Some(admitted) = AdmittedSend::admit(peer) else {
+                        continue;
+                    };
+                    let result = v2.send_with_trace(event, trace_ctx).await;
+                    (admitted, result)
                 }
             };
 
             match result {
                 Ok(()) => {
-                    if peer.record_success() {
+                    if admitted.succeeded() {
                         info!(
                             peer_id = %hash_cn(id.as_str()),
                             "circuit breaker recovered — peer is healthy again"
@@ -1197,7 +1278,7 @@ impl FederationManager {
                     sent += 1;
                 }
                 Err(e) => {
-                    if peer.record_failure() {
+                    if admitted.failed() {
                         let trips = peer.circuit_trip_count();
                         warn!(
                             peer_id = %id,
@@ -1217,6 +1298,37 @@ impl FederationManager {
             }
         }
         sent
+    }
+
+    /// Return `payload` as a V2 `FederatedEvent`, converting it on the
+    /// first call of a forwarding pass and reusing the cached event for
+    /// every later V2 peer.
+    ///
+    /// The event carries this server as its first provenance hop. A
+    /// failed conversion is not cached: each V2 peer of the pass retries
+    /// and logs it.
+    #[cfg(feature = "v2")]
+    fn v2_event_for_forward(
+        &self,
+        payload: &Bytes,
+        cache: &mut Option<crate::v2::proto::figpb::FederatedEvent>,
+    ) -> std::result::Result<
+        crate::v2::proto::figpb::FederatedEvent,
+        crate::v2::convert::ConvertError,
+    > {
+        if let Some(event) = cache {
+            return Ok(event.clone());
+        }
+        let mut prov_metadata = crate::provenance::FederationMetadata::new(self.config.max_hops);
+        // F-113: convert the configured `federate_id` (still a bare
+        // `String` on disk for wire compatibility) into the typed
+        // wrappers at the federation API boundary.
+        let self_peer = rustgate_core::PeerId::new(self.config.federate_id.as_str());
+        let self_name = rustgate_core::ServerName::new(self.config.federate_id.as_str());
+        prov_metadata.add_hop(&self_peer, &self_name);
+        let event = crate::v2::convert::xml_to_federated_event(payload, &prov_metadata)?;
+        *cache = Some(event.clone());
+        Ok(event)
     }
 
     /// Store a message in the replay buffer for all configured peers.
@@ -3840,5 +3952,469 @@ mod tests {
         handler(event, "trusted-peer".into(), None);
         let entries = forwarded.lock().expect("lock").clone();
         assert_eq!(entries.len(), 1);
+    }
+
+    // ── Circuit breaker recovery on the forwarding path (#1887) ─────
+
+    /// A CoT event that both the V1 path (raw XML) and the V2 path
+    /// (XML → `FederatedEvent`) accept.
+    const COT_EVENT: &str = "<event version=\"2.0\" uid=\"ALPHA-1\" type=\"a-f-G-U-C\" how=\"m-g\" \
+         time=\"2021-02-27T20:32:24.000Z\" start=\"2021-02-27T20:32:24.000Z\" \
+         stale=\"2021-02-27T20:37:24.000Z\">\
+         <point lat=\"38.8977\" lon=\"-77.0365\" hae=\"10.5\" ce=\"50.0\" le=\"30.0\"/>\
+         <detail/></event>";
+
+    /// A started manager whose outbound peers have no remote.
+    ///
+    /// Every peer dials a port nothing listens on, so its client parks
+    /// in the reconnect backoff (an hour) with its outbound queue open:
+    /// a forwarded message is accepted into the queue and the send
+    /// reports success. The peers are then marked connected by hand,
+    /// which is all the forwarding path looks at. Nothing drains the
+    /// queues, so a test may send a peer at most 64 messages (the V1
+    /// queue depth) before a send parks.
+    ///
+    /// The breaker cooldown is configured in whole seconds and runs on
+    /// the wall clock, so the recovery tests really wait for it. A
+    /// cooldown of zero would not do: a zero-length probe window expires
+    /// at once, which hides a leaked probe slot.
+    struct ForwardHarness {
+        manager: FederationManager,
+        cooldown: Duration,
+        _certs: tempfile::TempDir,
+    }
+
+    impl ForwardHarness {
+        async fn start(mut peers: Vec<PeerConfig>, cooldown: Duration) -> Self {
+            use rustgate_test_utils::certs::TestCa;
+
+            use crate::peer::PeerState;
+
+            let ca = TestCa::new("Test CA");
+            let client_cert = ca.issue_client_cert("federation-client", &["Alpha"]);
+            let certs = tempfile::tempdir().expect("tempdir");
+            let cert_path = certs.path().join("cert.pem");
+            let key_path = certs.path().join("key.pem");
+            let ca_path = certs.path().join("ca.pem");
+            std::fs::write(&cert_path, &client_cert.cert_pem).expect("write cert");
+            write_secret_pem(&key_path, &client_cert.key_pem);
+            std::fs::write(&ca_path, &ca.cert_pem).expect("write ca");
+
+            for peer in &mut peers {
+                // Port 1 (tcpmux) has no listener: the dial is refused
+                // at once.
+                peer.address = "127.0.0.1:1".into();
+            }
+            let ids: Vec<PeerId> = peers.iter().map(|p| p.id.clone()).collect();
+
+            let config = FederationConfig {
+                federate_id: "recovery-test".into(),
+                peers,
+                cert_file: cert_path,
+                key_file: key_path,
+                ca_file: ca_path,
+                reconnect_delay: Duration::from_secs(3600),
+                // Unlimited: a client that gives up closes its queue.
+                max_reconnects: -1,
+                circuit_breaker_threshold: 1,
+                circuit_breaker_timeout: cooldown,
+                ..test_config()
+            };
+            let mut manager = FederationManager::new(config);
+            let on_inbound: OnInbound = Arc::new(|_cn, _data, _trace| {});
+            manager.start(on_inbound).await.expect("start");
+
+            // Wait for each client's first dial to fail. From then on
+            // the client sleeps and no longer writes the peer state, so
+            // the hand-set `Connected` below stays put.
+            for id in &ids {
+                let peer = manager.peers.get(id).expect("peer handle");
+                let deadline = std::time::Instant::now() + Duration::from_secs(20);
+                while peer.state() != PeerState::Reconnecting {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "peer {id} never reached the reconnect backoff"
+                    );
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                peer.mark_connected();
+            }
+
+            Self {
+                manager,
+                cooldown,
+                _certs: certs,
+            }
+        }
+
+        fn peer(&self, id: &str) -> Arc<PeerHandle> {
+            Arc::clone(self.manager.peers.get(id).expect("peer handle"))
+        }
+
+        /// Forward one CoT event from `groups`; returns the peers sent to.
+        async fn forward(&self, groups: &[&str]) -> usize {
+            self.forward_payload(COT_EVENT, groups).await
+        }
+
+        async fn forward_payload(&self, payload: &'static str, groups: &[&str]) -> usize {
+            let groups: Vec<String> = groups.iter().map(|g| (*g).to_string()).collect();
+            self.manager.forward(Bytes::from(payload), &groups).await
+        }
+
+        /// Sleep until a breaker tripped before this call is due a probe.
+        async fn wait_out_cooldown(&self) {
+            tokio::time::sleep(self.cooldown + Duration::from_millis(100)).await;
+        }
+
+        /// Stop a V1 peer's client so every later send to it fails
+        /// (closed queue), while the peer still reads as connected.
+        async fn break_sends(&mut self, id: &str) {
+            let client = self.manager.clients.get_mut(id).expect("client");
+            match Arc::get_mut(client).expect("no forward in flight") {
+                FederationClient::V1(v1) => v1.shutdown().await,
+                #[cfg(feature = "v2")]
+                FederationClient::V2(_) => panic!("break_sends supports V1 peers only"),
+            }
+            self.peer(id).mark_connected();
+        }
+    }
+
+    /// #1887: the first message after the cooldown is the probe, it is
+    /// actually sent, and its success closes the circuit. Before the fix
+    /// the any-active scan took the probe slot, the send loop was then
+    /// refused, and the peer never left HalfOpen.
+    #[tokio::test]
+    async fn tripped_peer_recovers_on_the_first_message_after_the_cooldown() {
+        use crate::peer::CircuitState;
+
+        let h = ForwardHarness::start(
+            vec![test_peer_config("peer-0", vec!["Alpha".into()])],
+            Duration::from_secs(1),
+        )
+        .await;
+        let peer = h.peer("peer-0");
+
+        assert_eq!(h.forward(&["Alpha"]).await, 1, "a healthy peer is sent to");
+        assert_eq!(peer.circuit_state(), CircuitState::Closed);
+
+        assert!(peer.record_failure(), "one failure trips the breaker");
+        assert_eq!(peer.circuit_state(), CircuitState::Open);
+        assert_eq!(h.forward(&["Alpha"]).await, 0, "open: skipped");
+        assert_eq!(peer.circuit_state(), CircuitState::Open);
+
+        h.wait_out_cooldown().await;
+        assert_eq!(
+            h.forward(&["Alpha"]).await,
+            1,
+            "the first message after the cooldown is sent as the probe"
+        );
+        assert_eq!(peer.circuit_state(), CircuitState::Closed);
+        assert_eq!(peer.circuit_trip_count(), 1, "the probe did not fail");
+        assert_eq!(h.forward(&["Alpha"]).await, 1, "and the peer stays in use");
+    }
+
+    /// #1887 with two Active peers: whichever one tripped, it recovers
+    /// on the first message after the cooldown and both receive it. The
+    /// preferred peer is the one the scan reaches first, so it was the
+    /// one that used to get stuck.
+    #[tokio::test]
+    async fn tripped_preferred_peer_recovers_and_both_active_peers_receive() {
+        use crate::peer::CircuitState;
+
+        let mut first = test_peer_config("first", vec!["Alpha".into()]);
+        first.priority = 10;
+        let mut second = test_peer_config("second", vec!["Alpha".into()]);
+        second.priority = 200;
+        let h = ForwardHarness::start(vec![first, second], Duration::from_secs(1)).await;
+        let first = h.peer("first");
+        let second = h.peer("second");
+        assert_eq!(h.forward(&["Alpha"]).await, 2, "both healthy");
+
+        for victim in [&first, &second] {
+            assert!(victim.record_failure());
+            assert_eq!(h.forward(&["Alpha"]).await, 1, "only the healthy peer");
+
+            h.wait_out_cooldown().await;
+            assert_eq!(
+                h.forward(&["Alpha"]).await,
+                2,
+                "{}: the tripped peer is probed and both receive",
+                victim.id
+            );
+            assert_eq!(first.circuit_state(), CircuitState::Closed);
+            assert_eq!(second.circuit_state(), CircuitState::Closed);
+            assert_eq!(victim.circuit_trip_count(), 1);
+        }
+    }
+
+    /// A message the outbound-group filter drops never reaches the
+    /// admission, however many of them arrive: the breaker is not
+    /// touched at all, and the next matching message is the probe. The
+    /// cooldown is several seconds so that an expired probe window
+    /// cannot hide a slot leaked by the filtered messages.
+    #[tokio::test]
+    async fn message_filtered_by_outbound_groups_does_not_take_the_probe() {
+        use crate::peer::CircuitState;
+
+        let h = ForwardHarness::start(
+            vec![test_peer_config("peer-0", vec!["Alpha".into()])],
+            Duration::from_secs(3),
+        )
+        .await;
+        let peer = h.peer("peer-0");
+        assert_eq!(h.forward(&["Alpha"]).await, 1);
+        assert!(peer.record_failure());
+        h.wait_out_cooldown().await;
+
+        // Each of these runs the any-active scan and the read-only gate
+        // against a breaker that is due a probe.
+        for _ in 0..50 {
+            assert_eq!(h.forward(&["Bravo"]).await, 0, "no group overlap");
+        }
+        assert_eq!(
+            peer.circuit_state(),
+            CircuitState::Open,
+            "a filtered message admits nothing: no HalfOpen transition"
+        );
+        assert_eq!(peer.circuit_trip_count(), 1);
+
+        assert_eq!(
+            h.forward(&["Alpha"]).await,
+            1,
+            "the next matching message is sent at once as the probe"
+        );
+        assert_eq!(peer.circuit_state(), CircuitState::Closed);
+        assert_eq!(peer.circuit_trip_count(), 1);
+    }
+
+    /// The tenant-scope and standby hold-back gates also run before the
+    /// admission: a peer skipped by either keeps an untouched breaker.
+    /// With a zero cooldown a tripped breaker is due a probe at once, so
+    /// any admission would show as a HalfOpen transition.
+    #[tokio::test]
+    async fn peers_skipped_by_tenant_or_standby_gates_are_never_admitted() {
+        use crate::config::TopologyRole;
+        use crate::peer::CircuitState;
+
+        let active = test_peer_config("active", vec!["Alpha".into()]);
+        let mut standby = test_peer_config("standby", vec!["Alpha".into()]);
+        standby.topology_role = TopologyRole::Standby;
+        let mut pinned = test_peer_config("pinned", vec!["Alpha".into()]);
+        pinned.tenants = ["other-tenant".to_string()].into_iter().collect();
+        let h = ForwardHarness::start(vec![active, standby, pinned], Duration::ZERO).await;
+        let standby = h.peer("standby");
+        let pinned = h.peer("pinned");
+        assert!(standby.record_failure());
+        assert!(pinned.record_failure());
+
+        for _ in 0..10 {
+            assert_eq!(h.forward(&["Alpha"]).await, 1, "the Active peer only");
+        }
+        assert_eq!(
+            standby.circuit_state(),
+            CircuitState::Open,
+            "held back: not admitted"
+        );
+        assert_eq!(
+            pinned.circuit_state(),
+            CircuitState::Open,
+            "out of tenant scope: not admitted"
+        );
+    }
+
+    /// A payload that does not convert to a V2 `FederatedEvent` is
+    /// dropped before the admission: the breaker is not touched and the
+    /// next convertible message is the probe. The cooldown is several
+    /// seconds so that an expired probe window cannot hide a leak.
+    #[cfg(feature = "v2")]
+    #[tokio::test]
+    async fn v2_conversion_failure_does_not_take_the_probe() {
+        use crate::peer::CircuitState;
+
+        const NOT_COT: &str = "this is not a CoT event";
+        let prov = crate::provenance::FederationMetadata::new(10);
+        assert!(
+            crate::v2::convert::xml_to_federated_event(NOT_COT.as_bytes(), &prov).is_err(),
+            "precondition: the payload does not convert"
+        );
+        assert!(
+            crate::v2::convert::xml_to_federated_event(COT_EVENT.as_bytes(), &prov).is_ok(),
+            "precondition: the control payload converts"
+        );
+
+        let mut v2_peer = test_peer_config("v2-peer", vec!["Alpha".into()]);
+        v2_peer.protocol_version = 2;
+        let h = ForwardHarness::start(vec![v2_peer], Duration::from_secs(3)).await;
+        let peer = h.peer("v2-peer");
+        assert_eq!(
+            h.forward(&["Alpha"]).await,
+            1,
+            "a healthy V2 peer is sent to"
+        );
+        assert!(peer.record_failure());
+        h.wait_out_cooldown().await;
+
+        for _ in 0..5 {
+            assert_eq!(h.forward_payload(NOT_COT, &["Alpha"]).await, 0);
+        }
+        assert_eq!(
+            peer.circuit_state(),
+            CircuitState::Open,
+            "a payload that does not convert admits nothing"
+        );
+
+        assert_eq!(
+            h.forward(&["Alpha"]).await,
+            1,
+            "the next convertible message is sent at once as the probe"
+        );
+        assert_eq!(peer.circuit_state(), CircuitState::Closed);
+        assert_eq!(peer.circuit_trip_count(), 1);
+    }
+
+    /// Standby promotion around a recovering Active peer whose probe
+    /// succeeds: while the Active peer is open the Standby carries the
+    /// traffic; the first message after the cooldown is the Active
+    /// peer's probe and the Standby is held back for it; the probe
+    /// closes the circuit and the Standby stays held back.
+    #[tokio::test]
+    async fn standby_is_held_back_while_a_recovering_active_peer_is_probed() {
+        use crate::config::TopologyRole;
+        use crate::peer::CircuitState;
+
+        let active = test_peer_config("active", vec!["Alpha".into()]);
+        let mut standby = test_peer_config("standby", vec!["Alpha".into()]);
+        standby.topology_role = TopologyRole::Standby;
+        let h = ForwardHarness::start(vec![active, standby], Duration::from_secs(1)).await;
+        let active = h.peer("active");
+        let standby = h.peer("standby");
+
+        assert_eq!(h.forward(&["Alpha"]).await, 1);
+        let active_queued = active.queue_bytes();
+        assert!(active_queued > 0, "the Active peer got it");
+        assert_eq!(standby.queue_bytes(), 0, "the Standby was held back");
+
+        // The Active peer trips: the Standby is promoted.
+        assert!(active.record_failure());
+        assert_eq!(h.forward(&["Alpha"]).await, 1);
+        assert_eq!(active.queue_bytes(), active_queued, "open: skipped");
+        let standby_queued = standby.queue_bytes();
+        assert!(standby_queued > 0, "the Standby was promoted");
+
+        // Cooldown over: the scan reports the Active peer available
+        // without probing it, so this message goes to it as the probe.
+        h.wait_out_cooldown().await;
+        assert_eq!(h.forward(&["Alpha"]).await, 1);
+        assert!(active.queue_bytes() > active_queued, "the probe was sent");
+        assert_eq!(standby.queue_bytes(), standby_queued, "held back again");
+        assert_eq!(active.circuit_state(), CircuitState::Closed);
+        assert_eq!(active.circuit_trip_count(), 1);
+
+        assert_eq!(h.forward(&["Alpha"]).await, 1);
+        assert_eq!(standby.queue_bytes(), standby_queued, "still held back");
+    }
+
+    /// Standby promotion around a recovering Active peer whose probe
+    /// fails. The message that is the probe goes to the Active peer
+    /// only; when it fails the circuit re-opens, and the Standby is
+    /// promoted from the very next message. The same holds while another
+    /// forward has the probe in flight.
+    #[tokio::test]
+    async fn standby_is_promoted_from_the_message_after_a_failed_probe() {
+        use crate::config::TopologyRole;
+        use crate::peer::CircuitState;
+
+        let active = test_peer_config("active", vec!["Alpha".into()]);
+        let mut standby = test_peer_config("standby", vec!["Alpha".into()]);
+        standby.topology_role = TopologyRole::Standby;
+        let mut h = ForwardHarness::start(vec![active, standby], Duration::from_secs(1)).await;
+        h.break_sends("active").await;
+        let active = h.peer("active");
+        let standby = h.peer("standby");
+
+        // The message that discovers the failure trips the breaker. The
+        // Standby was held back for it (the Active peer looked healthy).
+        assert_eq!(h.forward(&["Alpha"]).await, 0);
+        assert_eq!(active.circuit_state(), CircuitState::Open);
+        assert_eq!(active.circuit_trip_count(), 1);
+        assert_eq!(standby.queue_bytes(), 0);
+
+        // Open: the Standby is promoted.
+        assert_eq!(h.forward(&["Alpha"]).await, 1);
+        let promoted_once = standby.queue_bytes();
+        assert!(promoted_once > 0);
+
+        // Cooldown over: this message is the Active peer's probe, and
+        // the Standby is held back for it. The probe fails.
+        h.wait_out_cooldown().await;
+        assert_eq!(h.forward(&["Alpha"]).await, 0, "the probe failed");
+        assert_eq!(active.circuit_state(), CircuitState::Open, "re-opened");
+        assert_eq!(active.circuit_trip_count(), 2, "the probe was attempted");
+        assert_eq!(standby.queue_bytes(), promoted_once, "held back for it");
+
+        // The very next message: the Standby is promoted again.
+        assert_eq!(h.forward(&["Alpha"]).await, 1);
+        let promoted_twice = standby.queue_bytes();
+        assert!(promoted_twice > promoted_once);
+        assert_eq!(active.circuit_trip_count(), 2, "open: not attempted");
+
+        // A probe in flight elsewhere (the slot is taken): the scan
+        // reports the Active peer unavailable, so the Standby carries
+        // the traffic and the in-flight probe is left alone.
+        h.wait_out_cooldown().await;
+        assert!(active.is_available(), "another forward admits the probe");
+        assert_eq!(active.circuit_state(), CircuitState::HalfOpen);
+        assert_eq!(h.forward(&["Alpha"]).await, 1);
+        assert!(standby.queue_bytes() > promoted_twice);
+        assert_eq!(active.circuit_state(), CircuitState::HalfOpen);
+        assert_eq!(active.circuit_trip_count(), 2);
+        active.release_probe();
+    }
+
+    /// A forward that is dropped while its admitted send is parked on a
+    /// full outbound queue reports no verdict, so the probe slot is
+    /// handed back rather than held until the probe window expires. The
+    /// cooldown is several seconds so that expiry cannot hide a leak.
+    #[tokio::test]
+    async fn cancelled_forward_hands_the_probe_back() {
+        use crate::peer::CircuitState;
+
+        let h = ForwardHarness::start(
+            vec![test_peer_config("peer-0", vec!["Alpha".into()])],
+            Duration::from_secs(3),
+        )
+        .await;
+        let peer = h.peer("peer-0");
+
+        // Fill the outbound queue: nothing drains it, so once it is full
+        // a send parks until the forward is dropped.
+        let mut accepted = 0;
+        while tokio::time::timeout(Duration::from_millis(500), h.forward(&["Alpha"]))
+            .await
+            .is_ok()
+        {
+            accepted += 1;
+            assert!(accepted < 10_000, "the outbound queue never filled");
+        }
+        assert!(accepted > 0, "the queue accepted messages before filling");
+        assert_eq!(peer.circuit_state(), CircuitState::Closed);
+
+        assert!(peer.record_failure());
+        h.wait_out_cooldown().await;
+
+        let parked = tokio::time::timeout(Duration::from_millis(500), h.forward(&["Alpha"])).await;
+        assert!(parked.is_err(), "the probe send parks on the full queue");
+        assert_eq!(
+            peer.circuit_state(),
+            CircuitState::HalfOpen,
+            "the probe was admitted, and cancelled without a verdict"
+        );
+        assert_eq!(peer.circuit_trip_count(), 1);
+        assert!(
+            peer.would_be_available(),
+            "the cancelled probe gave its slot back"
+        );
+        assert!(peer.is_available(), "so the next send is admitted at once");
+        peer.release_probe();
     }
 }
