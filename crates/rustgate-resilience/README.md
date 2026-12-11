@@ -209,8 +209,8 @@ No functions: this module only declares types, constants or child modules.
 | [`state_value`](src/circuit.rs) | method | `CircuitBreaker` | pub | Current state as a numeric value. |
 | [`is_closed`](src/circuit.rs) | method | `CircuitBreaker` | pub | Returns `true` if the circuit is currently closed (healthy). |
 | [`trip`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Open state from any state, recording the current timestamp and clearing the HalfOpen counters. |
+| [`publish_open`](src/circuit.rs) | method | `CircuitBreaker` | private | Publish a new Open window and timestamp it, in one `opened_at` critical section. |
 | [`next_open_word`](src/circuit.rs) | method | `CircuitBreaker` | private | The word for a new Open window, tagged with a fresh generation. |
-| [`stamp_opened_at`](src/circuit.rs) | method | `CircuitBreaker` | private | Record now as the start of the Open window. |
 | [`cooldown_elapsed`](src/circuit.rs) | method | `CircuitBreaker` | private | Whether the Open window's cooldown has elapsed. |
 
 </details>

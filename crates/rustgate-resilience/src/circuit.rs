@@ -101,11 +101,14 @@ const fn unpack_successes(word: u64) -> u32 {
 /// The state and the HalfOpen probe and success counters live in one
 /// atomic word, so the hot path (`allow_request`) requires no locking
 /// and every transition resets the counters in the same compare-exchange
-/// that publishes the new state. The `opened_at` timestamp is written
-/// before the state becomes Open, so any thread that observes Open also
-/// observes that window's timestamp, and each Open window carries its
-/// own generation, so a cooldown check made against one window cannot
-/// move a later window to HalfOpen.
+/// that publishes the new state. A new Open window is published and
+/// then timestamped inside one `opened_at` critical section, and the
+/// cooldown check reads the timestamp under the same lock, so a thread
+/// that observes an Open window reads that window's timestamp (or a
+/// later one), never an earlier one, and the cooldown is counted from a
+/// moment at or after the window became visible. Each Open window
+/// carries its own generation, so a cooldown check made against one
+/// window cannot move a later window to HalfOpen.
 pub struct CircuitBreaker {
     /// State plus HalfOpen probe and success counters, or the Open
     /// window's generation; see `pack`. All zero while Closed.
@@ -116,7 +119,8 @@ pub struct CircuitBreaker {
     threshold: u32,
     cooldown: Duration,
     /// Timestamp when the circuit transitioned to Open.
-    /// Only meaningful when the state is Open.
+    /// Only meaningful when the state is Open. The lock is also held
+    /// while a new Open window is published; see `publish_open`.
     opened_at: std::sync::Mutex<Option<Instant>>,
     /// Maximum probes allowed in HalfOpen before blocking further requests.
     max_half_open_probes: u32,
@@ -326,21 +330,21 @@ impl CircuitBreaker {
     ///
     /// In HalfOpen state, any failure immediately re-opens the circuit
     /// (the probe failed). In Closed state, the circuit trips after
-    /// `threshold` consecutive failures.
+    /// `threshold` consecutive failures. In Open state (a request
+    /// admitted before the circuit tripped fails late), the failure is
+    /// counted like one in Closed state, and once the count is at or
+    /// above `threshold` it starts a new Open window: the circuit stays
+    /// Open and the cooldown restarts from this failure.
     ///
-    /// Returns `true` if the circuit tripped (Closed/HalfOpen → Open).
+    /// Returns `true` if the circuit tripped (Closed/HalfOpen → Open)
+    /// and also when the failure restarted the cooldown of a circuit
+    /// that was already Open. Observers are notified only in the first
+    /// case, since Open → Open is not a state transition.
     pub fn record_failure(&self) -> bool {
         let mut cell = self.cell.load(Ordering::Acquire);
         while unpack_state(cell) == STATE_HALF_OPEN {
-            // HalfOpen probe failed — immediately re-open. The timestamp
-            // goes in first so the new Open window is never seen with the
-            // previous window's (long elapsed) timestamp.
-            let open = self.next_open_word();
-            self.stamp_opened_at();
-            match self
-                .cell
-                .compare_exchange_weak(cell, open, Ordering::AcqRel, Ordering::Acquire)
-            {
+            // HalfOpen probe failed — immediately re-open.
+            match self.publish_open(Some(cell)) {
                 Ok(_) => {
                     tracing::warn!("circuit breaker tripped to open");
                     self.notify_state_change(STATE_HALF_OPEN, STATE_OPEN);
@@ -380,27 +384,70 @@ impl CircuitBreaker {
     }
 
     /// Transition to Open state from any state, recording the current
-    /// timestamp and clearing the HalfOpen counters.
+    /// timestamp and clearing the HalfOpen counters. From Open it starts
+    /// a new Open window (restarting the cooldown) without notifying.
     fn trip(&self) {
-        // Timestamp before the state: a thread that observes Open must
-        // not read the previous window's timestamp and skip the cooldown.
-        let open = self.next_open_word();
-        self.stamp_opened_at();
-        let prev = unpack_state(self.cell.swap(open, Ordering::AcqRel));
+        // With no expected word the publish is a swap and cannot fail;
+        // both arms carry the word it replaced.
+        let (Ok(prev) | Err(prev)) = self.publish_open(None);
+        let prev = unpack_state(prev);
         if prev != STATE_OPEN {
             tracing::warn!("circuit breaker tripped to open");
             self.notify_state_change(prev, STATE_OPEN);
         }
     }
 
+    /// Publish a new Open window and timestamp it, in one `opened_at`
+    /// critical section.
+    ///
+    /// With `expected`, the window is published only if the cell still
+    /// holds that word (`Err` carries the word found instead, and the
+    /// timestamp is left alone); with `None` it replaces whatever is
+    /// there. `Ok` carries the word that was replaced.
+    ///
+    /// `cooldown_elapsed` reads the timestamp under the same lock, so a
+    /// request that has seen this window waits for its timestamp rather
+    /// than reading the previous window's long-elapsed one. The clock is
+    /// read after the window is visible: if this thread stalls anywhere
+    /// in here, the cooldown starts late, never early. A timestamp taken
+    /// before a stalled publish would instead let the next request find
+    /// the cooldown already spent. Callers notify observers after this
+    /// returns, never under the lock.
+    fn publish_open(&self, expected: Option<u64>) -> Result<u64, u64> {
+        let open = self.next_open_word();
+        // Nothing in the critical sections can panic, so the lock cannot
+        // really be poisoned; if it ever is, the timestamp is still a
+        // plain value that the next publish overwrites.
+        let mut opened_at = self
+            .opened_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A strong exchange: a spurious failure here would send the
+        // caller round its loop to take the lock again for nothing.
+        let prev = match expected {
+            Some(current) => {
+                self.cell
+                    .compare_exchange(current, open, Ordering::AcqRel, Ordering::Acquire)?
+            }
+            None => self.cell.swap(open, Ordering::AcqRel),
+        };
+        *opened_at = Some(Instant::now());
+        Ok(prev)
+    }
+
     /// The word for a new Open window, tagged with a fresh generation.
     ///
     /// `allow_request` checks the cooldown and then compare-exchanges the
     /// exact Open word it loaded, so the exchange fails if the circuit
-    /// reopened in between. The generation wraps at 2^31; a request would
-    /// have to stall across 2^31 reopenings to be fooled. `Relaxed` is
-    /// enough: only the uniqueness of each value matters, and the word is
-    /// published by the `AcqRel` swap or compare-exchange that follows.
+    /// reopened in between. Every call takes a generation, whether or
+    /// not its word is ever published: each trip, each re-trip of a
+    /// circuit that is already Open, and each failed attempt to reopen
+    /// a HalfOpen circuit. The generation wraps after 2^31 calls, so a
+    /// request would have to stall between its cooldown check and its
+    /// compare-exchange across a whole multiple of 2^31 of them (not 2^31
+    /// visible reopenings) to be fooled. `Relaxed` is enough: only the uniqueness
+    /// of each value matters, and the word is published by the `AcqRel`
+    /// swap or compare-exchange that follows.
     fn next_open_word(&self) -> u64 {
         let generation = self
             .open_generation
@@ -409,20 +456,13 @@ impl CircuitBreaker {
         pack(STATE_OPEN, generation, 0)
     }
 
-    /// Record now as the start of the Open window.
-    fn stamp_opened_at(&self) {
-        if let Ok(mut guard) = self.opened_at.lock() {
-            *guard = Some(Instant::now());
-        }
-    }
-
     /// Whether the Open window's cooldown has elapsed.
     fn cooldown_elapsed(&self) -> bool {
-        self.opened_at
+        let opened_at = *self
+            .opened_at
             .lock()
-            .ok()
-            .and_then(|guard| *guard)
-            .is_some_and(|t| t.elapsed() >= self.cooldown)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        opened_at.is_some_and(|t| t.elapsed() >= self.cooldown)
     }
 }
 
@@ -675,7 +715,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(20)).await;
 
         // Enter half-open, use up probes
-        assert!(cb.allow_request()); // probe 1 (from try_half_open)
+        assert!(cb.allow_request()); // probe 1 (the Open → HalfOpen request)
         assert!(cb.allow_request()); // probe 2
         assert!(!cb.allow_request()); // rejected
 
@@ -892,14 +932,14 @@ mod tests {
 
     #[test]
     fn on_state_change_does_not_fire_on_identical_state_writes() {
-        // `close()` is called internally whenever HalfOpen accumulates
-        // enough successes, but it's also invoked defensively on some
-        // paths. The prev != STATE_CLOSED guard in close() means
-        // redundant closes do not fire the callback. Same for trip().
-        // Pin this so a future refactor that hoists the callback out
-        // of the guard does not spam observers with false transitions.
+        // The callback fires only when the state actually changes:
+        // `record_success` notifies only from the compare-exchange that
+        // moves HalfOpen → Closed, and `trip()` only when the word it
+        // replaced was not already Open. Pin this so a future refactor
+        // that hoists the callback out of those guards does not spam
+        // observers with false transitions.
         let (cb_fn, log) = capture_transitions();
-        let cb = breaker(3, 1000).with_on_state_change(cb_fn);
+        let cb = breaker(1, 60_000).with_on_state_change(cb_fn);
 
         // Two successes in the Closed state — no transition, callback
         // must not fire.
@@ -907,7 +947,17 @@ mod tests {
         cb.record_success();
         assert!(cb.is_closed());
         assert_eq!(log.lock().unwrap().len(), 0);
+
+        // A failure that lands while the circuit is already Open starts
+        // a new Open window and reports `true`, but Open → Open is not
+        // a transition.
+        assert!(cb.record_failure());
+        assert_eq!(*log.lock().unwrap(), vec![(STATE_CLOSED, STATE_OPEN)]);
+        assert!(cb.record_failure(), "an Open → Open re-trip returns true");
+        assert_eq!(cb.state_value(), STATE_OPEN);
+        assert_eq!(*log.lock().unwrap(), vec![(STATE_CLOSED, STATE_OPEN)]);
     }
+
     // -----------------------------------------------------------------------
     // HalfOpen window accounting
     // -----------------------------------------------------------------------
@@ -1038,38 +1088,178 @@ mod tests {
         assert_eq!(to_half_open, 50, "{got:?}");
     }
 
-    #[test]
-    fn open_is_never_visible_before_its_timestamp() {
-        // Every path into Open must write `opened_at` before publishing
-        // Open; otherwise a request that sees Open can read the previous
-        // window's (elapsed) timestamp and skip the cooldown. Holding the
-        // timestamp lock blocks the tripping thread at the stamp, so Open
-        // must not appear until the lock is released.
-        for from_half_open in [false, true] {
-            let cb = Arc::new(breaker_full(1, 0, 3, 2));
-            if from_half_open {
-                cb.record_failure();
+    /// The three ways into a new Open window: a trip from Closed, a
+    /// failed probe in HalfOpen, and a late failure that re-trips a
+    /// circuit that is already Open.
+    #[derive(Clone, Copy, Debug)]
+    enum IntoOpen {
+        FromClosed,
+        FromHalfOpen,
+        Retrip,
+    }
+
+    const INTO_OPEN: [IntoOpen; 3] = [
+        IntoOpen::FromClosed,
+        IntoOpen::FromHalfOpen,
+        IntoOpen::Retrip,
+    ];
+
+    /// A zero-cooldown breaker one `record_failure` away from `path`.
+    fn poised(path: IntoOpen) -> Arc<CircuitBreaker> {
+        let cb = Arc::new(breaker_full(1, 0, 3, 2));
+        match path {
+            IntoOpen::FromClosed => assert_eq!(cb.state_value(), STATE_CLOSED),
+            IntoOpen::FromHalfOpen => {
+                assert!(cb.record_failure());
                 assert!(cb.allow_request());
                 assert_eq!(cb.state_value(), STATE_HALF_OPEN);
             }
+            IntoOpen::Retrip => {
+                assert!(cb.record_failure());
+                assert_eq!(cb.state_value(), STATE_OPEN);
+            }
+        }
+        cb
+    }
+
+    #[test]
+    fn every_path_into_open_publishes_a_distinct_open_word() {
+        // `allow_request` compare-exchanges the exact Open word whose
+        // cooldown it checked, so two Open windows must never share a
+        // word, whichever path opened them.
+        let cb = breaker_full(1, 0, 3, 2);
+        let mut words = Vec::new();
+        let mut open_word = |cb: &CircuitBreaker| {
+            let word = cb.cell.load(Ordering::SeqCst);
+            assert_eq!(unpack_state(word), STATE_OPEN);
+            assert_eq!(unpack_successes(word), 0);
+            assert!(
+                !words.contains(&word),
+                "Open word {word:#x} repeats one of {words:x?}"
+            );
+            words.push(word);
+        };
+
+        assert!(cb.record_failure()); // Closed → Open
+        open_word(&cb);
+        assert!(cb.record_failure()); // Open → Open re-trip
+        open_word(&cb);
+        assert!(cb.allow_request()); // → HalfOpen
+        assert_eq!(cb.state_value(), STATE_HALF_OPEN);
+        assert!(cb.record_failure()); // HalfOpen → Open
+        open_word(&cb);
+        assert!(cb.record_failure()); // Open → Open re-trip, again
+        open_word(&cb);
+        assert!(cb.allow_request());
+        assert!(!cb.record_success());
+        assert!(cb.record_success()); // → Closed
+        assert!(cb.is_closed());
+        assert!(cb.record_failure()); // Closed → Open, a later cycle
+        open_word(&cb);
+    }
+
+    #[test]
+    fn open_is_never_visible_before_its_timestamp() {
+        // Every path into a new Open window publishes the window and
+        // writes its timestamp inside one `opened_at` critical section;
+        // otherwise a request that sees the window can read the previous
+        // window's (elapsed) timestamp and skip the cooldown. Holding the
+        // lock here blocks the tripping thread before it publishes, so
+        // the cell must not change until the lock is released.
+        for path in INTO_OPEN {
+            let cb = poised(path);
+            let before = cb.cell.load(Ordering::SeqCst);
+            let generation = cb.open_generation.load(Ordering::SeqCst);
             let guard = cb.opened_at.lock().unwrap();
             let tripper = {
                 let cb = Arc::clone(&cb);
                 std::thread::spawn(move || cb.record_failure())
             };
+            // The tripper takes its generation just before it needs the
+            // lock. Without this wait the check below could finish before
+            // the thread is even scheduled, and prove nothing.
+            let deadline = std::time::Instant::now() + Duration::from_secs(30);
+            while cb.open_generation.load(Ordering::SeqCst) == generation {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the tripping thread never reached the publish ({path:?})"
+                );
+                std::thread::yield_now();
+            }
             let deadline = std::time::Instant::now() + Duration::from_millis(50);
             while std::time::Instant::now() < deadline {
-                assert_ne!(
-                    cb.state_value(),
-                    STATE_OPEN,
-                    "Open published before its timestamp (from_half_open = {from_half_open})"
+                assert_eq!(
+                    cb.cell.load(Ordering::SeqCst),
+                    before,
+                    "a new Open window was published before its timestamp ({path:?})"
                 );
                 std::thread::yield_now();
             }
             drop(guard);
             assert!(tripper.join().unwrap());
-            assert_eq!(cb.state_value(), STATE_OPEN);
+            let after = cb.cell.load(Ordering::SeqCst);
+            assert_eq!(unpack_state(after), STATE_OPEN);
+            assert_ne!(after, before, "{path:?}");
         }
+    }
+
+    #[test]
+    fn open_windows_are_published_only_under_the_timestamp_lock() {
+        // The cooldown is counted from the timestamp, so the timestamp
+        // must not be older than the moment the window became visible: a
+        // thread that stamped, stalled for a cooldown and only then
+        // published would hand the next request an already-spent
+        // cooldown. The publish therefore happens inside the `opened_at`
+        // critical section. Here every write to the cell is such a
+        // publish (late failures re-tripping an Open circuit), so the
+        // cell must never change while this thread holds the lock.
+        const TRIPPERS: usize = 4;
+        let cb = Arc::new(breaker_full(1, 60_000, 3, 2));
+        assert!(cb.record_failure());
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let trippers: Vec<_> = (0..TRIPPERS)
+            .map(|_| {
+                let cb = Arc::clone(&cb);
+                let stop = Arc::clone(&stop);
+                std::thread::spawn(move || {
+                    while !stop.load(Ordering::SeqCst) {
+                        assert!(cb.record_failure());
+                    }
+                })
+            })
+            .collect();
+
+        let mut moved_under_lock = 0usize;
+        let mut windows_seen = 0usize;
+        let mut last = cb.cell.load(Ordering::SeqCst);
+        let deadline = std::time::Instant::now() + Duration::from_millis(300);
+        while std::time::Instant::now() < deadline {
+            let guard = cb.opened_at.lock().unwrap();
+            let held = cb.cell.load(Ordering::SeqCst);
+            for _ in 0..200 {
+                std::hint::spin_loop();
+                if cb.cell.load(Ordering::SeqCst) != held {
+                    moved_under_lock += 1;
+                    break;
+                }
+            }
+            drop(guard);
+            if held != last {
+                windows_seen += 1;
+                last = held;
+            }
+            std::thread::yield_now();
+        }
+        stop.store(true, Ordering::SeqCst);
+        for tripper in trippers {
+            tripper.join().unwrap();
+        }
+        assert!(windows_seen > 0, "the trippers never published a window");
+        assert_eq!(
+            moved_under_lock, 0,
+            "an Open window was published outside the timestamp lock \
+             ({windows_seen} windows seen)"
+        );
     }
 
     #[test]
@@ -1080,7 +1270,8 @@ mod tests {
         // fresh timestamp and a cooldown far longer than the round. A
         // racer that checked the elapsed cooldown before the reopen must
         // not then move the new window to HalfOpen, so a second
-        // transition in the same round is a skipped cooldown.
+        // transition in the same round is a skipped cooldown, and a
+        // round with none means the owed transition was lost.
         const RACERS: usize = 16;
         const ROUNDS: usize = 2000;
         let cooldown = Duration::from_secs(5);
@@ -1115,7 +1306,11 @@ mod tests {
             })
             .collect();
 
+        // Tallied and asserted after the racers are joined, so a failure
+        // reports how often it happens instead of leaving them parked on
+        // a barrier.
         let mut skipped = 0usize;
+        let mut missed = 0usize;
         for _ in 0..ROUNDS {
             cb.record_failure();
             assert_eq!(cb.state_value(), STATE_OPEN);
@@ -1127,16 +1322,20 @@ mod tests {
             to_half_open.store(0, Ordering::SeqCst);
             start.wait();
             done.wait();
-            if to_half_open.load(Ordering::SeqCst) > 1 {
-                skipped += 1;
+            match to_half_open.load(Ordering::SeqCst) {
+                0 => missed += 1,
+                1 => {}
+                _ => skipped += 1,
             }
         }
         for racer in racers {
             racer.join().unwrap();
         }
         assert_eq!(
-            skipped, 0,
-            "{skipped} of {ROUNDS} rounds skipped a cooldown"
+            (skipped, missed),
+            (0, 0),
+            "of {ROUNDS} rounds, {skipped} skipped a cooldown (more than one \
+             Open → HalfOpen) and {missed} never left Open; each owes exactly one"
         );
     }
 }
