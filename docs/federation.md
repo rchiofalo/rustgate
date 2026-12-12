@@ -174,9 +174,12 @@ curl -X POST http://localhost:9090/api/federation/certificates \
   -H "Content-Type: application/x-pem-file" \
   --data-binary @new-ca.pem
 
-# Remove a certificate by CN
+# Remove a certificate by CN, or by its SHA-256 fingerprint
 curl -X DELETE http://localhost:9090/api/federation/certificates/my-ca-cn
+curl -X DELETE http://localhost:9090/api/federation/certificates/3a:5f:...:c2
 ```
+
+Certificates are keyed by fingerprint, so CAs that share a common name, such as an old and a new CA during a rollover, are all trusted. Address one by its fingerprint: a common name that several certificates share answers `409` listing their fingerprints. An upload must hold one certificate. Every certificate in a `.pem` or `.crt` file in the trust store directory is trusted, and removing a certificate also removes it from those files (a file holding other certificates is rewritten without it), so it is not trusted again after a restart.
 
 ### Peer Management
 
