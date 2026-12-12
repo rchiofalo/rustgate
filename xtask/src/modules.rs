@@ -18,7 +18,7 @@
 //! crate's macro expands to is not seen, since only this crate's source
 //! files are read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -66,6 +66,66 @@ pub struct Function {
 }
 
 /// Read a target's module tree, starting at its root file.
+/// Groups of modules that use each other in a loop: each group is a set
+/// of two or more module paths, every one reachable from every other
+/// through `uses`. The crate root is left out (it re-exports from its
+/// modules, and they name items through it), and so is a use between a
+/// module and one of its ancestors, since the two are one unit. Modules
+/// that `cfg` alternatives give the same path count as one.
+pub fn cycles(mods: &[Module]) -> Vec<Vec<String>> {
+    let related = |a: &str, b: &str| {
+        a == b || b.starts_with(&format!("{a}::")) || a.starts_with(&format!("{b}::"))
+    };
+    let nodes: BTreeSet<&str> = mods
+        .iter()
+        .map(|m| m.path.as_str())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let mut edges: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for m in mods.iter().filter(|m| !m.path.is_empty()) {
+        for u in &m.uses {
+            if let Some(&to) = nodes.get(u.as_str())
+                && !related(&m.path, to)
+            {
+                let _ = edges.entry(m.path.as_str()).or_default().insert(to);
+            }
+        }
+    }
+    let reach = |from: &str| {
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut stack = vec![from];
+        while let Some(n) = stack.pop() {
+            for &next in edges.get(n).into_iter().flatten() {
+                if seen.insert(next) {
+                    stack.push(next);
+                }
+            }
+        }
+        seen
+    };
+    let reachable: BTreeMap<&str, BTreeSet<&str>> = nodes.iter().map(|&n| (n, reach(n))).collect();
+    let mut grouped: BTreeSet<&str> = BTreeSet::new();
+    let mut out = Vec::new();
+    for &n in &nodes {
+        if grouped.contains(n) || !reachable[n].contains(n) {
+            continue;
+        }
+        let group: Vec<String> = nodes
+            .iter()
+            .filter(|&&m| reachable[n].contains(m) && reachable[m].contains(n))
+            .map(|m| (*m).to_string())
+            .collect();
+        grouped.extend(
+            nodes
+                .iter()
+                .copied()
+                .filter(|m| group.iter().any(|g| g == m)),
+        );
+        out.push(group);
+    }
+    out
+}
+
 pub fn read(crate_dir: &Path, root_file: &Path) -> Result<Vec<Module>> {
     let text = read_source(root_file)?;
     let file =
@@ -983,6 +1043,48 @@ fn use_tree(tree: &syn::UseTree, prefix: &mut Vec<String>, out: &mut Vec<Vec<Str
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    fn module(path: &str, uses: &[&str]) -> Module {
+        Module {
+            path: path.to_string(),
+            parent: None,
+            file: PathBuf::new(),
+            cfg: Vec::new(),
+            uses: uses.iter().map(|u| (*u).to_string()).collect(),
+            functions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn cycles_finds_each_loop_once() {
+        let mods = [
+            module("", &["a", "b"]),
+            module("a", &["b", ""]),
+            module("b", &["c"]),
+            module("c", &["a"]),
+            module("d", &["e"]),
+            module("e", &["d"]),
+            module("f", &["a"]),
+        ];
+        assert_eq!(
+            cycles(&mods),
+            vec![
+                vec!["a".to_string(), "b".to_string(), "c".to_string()],
+                vec!["d".to_string(), "e".to_string()],
+            ]
+        );
+    }
+
+    #[test]
+    fn cycles_ignores_the_root_and_ancestors() {
+        let mods = [
+            module("", &["a"]),
+            module("a", &["a::inner", ""]),
+            module("a::inner", &["a"]),
+            module("b", &["a::inner"]),
+        ];
+        assert!(cycles(&mods).is_empty());
+    }
 
     fn functions(src: &str) -> Vec<Function> {
         let file = syn::parse_file(src).unwrap();

@@ -52,6 +52,7 @@
 pub(crate) mod auth;
 pub(crate) mod batch;
 pub mod config;
+pub(crate) mod destination;
 pub(crate) mod dlq;
 pub mod dlq_reader;
 pub mod error;

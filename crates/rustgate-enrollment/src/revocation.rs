@@ -624,30 +624,8 @@ struct ClassicalCrlSigner {
     /// The key is wrapped in [`ZeroizingKeyPair`] so rcgen's serialized-DER
     /// copy is wiped on drop (issue #766 / F-39).
     issuer: Issuer<'static, ZeroizingKeyPair>,
-    /// See [`ca_key_identifier`].
+    /// See [`crate::ca_cert::ca_key_identifier`].
     key_id: KeyIdMethod,
-}
-
-/// The key identifier a CA's CRLs must carry: its certificate's own subject
-/// key identifier.
-///
-/// RFC 5280 requires the CRL's authority key identifier to identify the CA's
-/// key, and OpenSSL matches a CRL to its CA by it. rcgen otherwise derives a
-/// fresh SHA-256 identifier, which does not match a CA made by OpenSSL
-/// (SHA-1), so OpenSSL could not use the CRL. Falls back to rcgen's SHA-256
-/// derivation when the certificate has no subject key identifier.
-pub(crate) fn ca_key_identifier(
-    cert: &x509_parser::certificate::X509Certificate<'_>,
-) -> KeyIdMethod {
-    cert.extensions()
-        .iter()
-        .find_map(|ext| match ext.parsed_extension() {
-            x509_parser::extensions::ParsedExtension::SubjectKeyIdentifier(id) => {
-                Some(KeyIdMethod::PreSpecified(id.0.to_vec()))
-            }
-            _ => None,
-        })
-        .unwrap_or(KeyIdMethod::Sha256)
 }
 
 /// Build the CRL signer from CA PEM.
@@ -665,11 +643,11 @@ fn build_crl_issuer(
 
     let key_pair = KeyPair::try_from(&key_der)
         .map_err(|e| EnrollmentError::Config(format!("failed to load CA key: {e}")))?;
-    let ca_cert_der = crate::signing::ca_cert_for_key(ca_cert_pem, &key_pair)?;
+    let ca_cert_der = crate::ca_cert::ca_cert_for_key(ca_cert_pem, &key_pair)?;
 
     let (_, cert) = x509_parser::parse_x509_certificate(&ca_cert_der)
         .map_err(|e| EnrollmentError::Config(format!("failed to parse CA certificate: {e}")))?;
-    let key_id = ca_key_identifier(&cert);
+    let key_id = crate::ca_cert::ca_key_identifier(&cert);
 
     let issuer = Issuer::from_ca_cert_der(&ca_cert_der, ZeroizingKeyPair::new(key_pair))
         .map_err(|e| EnrollmentError::Config(format!("failed to build CRL issuer: {e}")))?;

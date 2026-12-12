@@ -25,8 +25,8 @@ use bytes::Bytes;
 use rustgate_core::message::RoutableMessage;
 use serde_json::{Map, Value, json};
 
+use crate::destination::format_destination;
 use crate::error::HttpError;
-use crate::payload::format_destination;
 
 /// Content-Type for GeoJSON output, per RFC 7946 §12 (IANA registration).
 pub(crate) const GEOJSON_CONTENT_TYPE: &str = "application/geo+json";

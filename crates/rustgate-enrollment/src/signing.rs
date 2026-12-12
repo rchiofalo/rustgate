@@ -90,7 +90,7 @@ impl CsrSigner {
         // Load CA key — supports PKCS#8, PKCS#1 (RSA), and SEC1 (EC) PEM formats.
         let key_pair = load_private_key(ca_key_pem)?;
         // The certificate for this key, kept for enrollment responses.
-        let ca_cert_der = ca_cert_for_key(ca_cert_pem, &key_pair)?.to_vec();
+        let ca_cert_der = crate::ca_cert::ca_cert_for_key(ca_cert_pem, &key_pair)?.to_vec();
         // Wrapped in ZeroizingKeyPair so the serialized-DER copy rcgen retains
         // is wiped on Drop (issue #766 / F-39).
         let ca_key = ZeroizingKeyPair::new(key_pair);
@@ -341,37 +341,6 @@ pub fn issue_mldsa_unavailable(alg: CaAlgorithm) -> EnrollmentError {
          certificates (ADR 0019) are not implemented. Configure an ML-DSA-87 CA or select \
          a classical algorithm (ecdsa-p384, ecdsa-p256, rsa-2048)."
     ))
-}
-
-/// The certificate in `ca_cert_pem` whose public key is `key`'s.
-///
-/// `--ca` can hold several CAs (the CA rotation runbook concatenates the old
-/// and the new one), and the CA has to issue certificates and CRLs under the
-/// certificate it holds the key for: another certificate's name and key
-/// identifier over this key's signature verify nowhere.
-///
-/// # Errors
-///
-/// Returns [`EnrollmentError::Config`] if the PEM holds no certificates or
-/// none of them carries `key`'s public key.
-pub(crate) fn ca_cert_for_key(
-    ca_cert_pem: &str,
-    key: &impl PublicKeyData,
-) -> Result<CertificateDer<'static>, EnrollmentError> {
-    let certs = rustgate_core::pem::parse_certs(ca_cert_pem.as_bytes())
-        .map_err(|e| EnrollmentError::Config(format!("failed to parse CA cert PEM: {e}")))?;
-    certs
-        .into_iter()
-        .find(|der| {
-            x509_parser::parse_x509_certificate(der).is_ok_and(|(_, cert)| {
-                cert.public_key().subject_public_key.data.as_ref() == key.der_bytes()
-            })
-        })
-        .ok_or_else(|| {
-            EnrollmentError::Config(
-                "no certificate in the CA file matches the CA private key".to_string(),
-            )
-        })
 }
 
 /// The ML-DSA parameter set of a CSR's public key, or `None` for any other
