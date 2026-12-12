@@ -1010,7 +1010,7 @@ mod tests {
                 want.sort_by(|x, y| x.fingerprint.cmp(&y.fingerprint));
                 assert_eq!(matches, want);
             }
-            other => panic!("expected Ambiguous, got {other:?}"),
+            other => panic!("expected Ambiguous, got {}", variant(&other)),
         }
         assert_eq!(store.count().unwrap(), 2);
         assert_eq!(
@@ -1119,8 +1119,23 @@ mod tests {
         if pem_files(&trust).is_empty() {
             return;
         }
-        assert!(matches!(removal, Removal::NotPersisted(..)), "{removal:?}");
+        assert!(
+            matches!(removal, Removal::NotPersisted(..)),
+            "expected NotPersisted, got {}",
+            variant(&removal)
+        );
         assert!(!store.is_trusted("Pinned CA").unwrap());
+    }
+
+    /// The variant name alone, for assertion messages that must not print
+    /// certificate details.
+    fn variant(removal: &Removal) -> &'static str {
+        match removal {
+            Removal::Removed(_) => "Removed",
+            Removal::NotPersisted(..) => "NotPersisted",
+            Removal::NotFound => "NotFound",
+            Removal::Ambiguous(_) => "Ambiguous",
+        }
     }
 
     /// Names of the `.pem` and `.crt` files in `dir`, sorted.
