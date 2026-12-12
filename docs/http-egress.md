@@ -218,6 +218,10 @@ half-open-success-threshold = 2        # successes needed to close from half-ope
 - In Half-Open state, at most `half-open-max-probes` probe requests are in flight at once. Additional requests are rejected until a slot is free. A probe that succeeds frees its slot, and a probe that fails reopens the circuit.
 - A Half-Open target cannot get stuck. If every probe slot is still taken one cooldown (`circuit-breaker-cooldown-secs`) after the probe window started, the probes holding them are written off and the next request starts a fresh window as its first probe. The target stays Half-Open and keeps the successes it has recorded. A probe that never reports a result can so delay recovery by one cooldown, not forever.
 - Recovery requires `half-open-success-threshold` consecutive successful probes (default 2) to prevent flapping on a single lucky request. The threshold may be higher than `half-open-max-probes`: the probes then run in turn.
+- Every request the breaker admits reports back exactly once, so a probe slot is never held longer than its request. A 2xx is a success. A 5xx, a 429 or a network error on the final attempt is a failure; a request that is retried reports once, after its last attempt, not once per attempt. Any other answer (a 4xx, an unfollowed redirect) is no verdict on the endpoint's health: the slot is handed back, the success count is neither raised nor reset, and the next request can probe at once. A request that is abandoned before it finishes also hands its slot back. Requests replayed from the dead-letter queue report the same way, and a replayed delivery counts as a success.
+- A message that is dropped before a request is made (above `max-payload-bytes`, or not serializable) is not admitted and takes no probe slot. While the circuit refuses traffic, such a message is still dead-lettered as `circuit_open` like any other.
+- With batching (`batch-enabled`), the flush request is the probe. A message that is buffered without triggering a flush holds no probe slot, so a Half-Open target keeps buffering until a batch fills, even when the batch size is above `half-open-max-probes`, and the whole batch counts as one success or one failure.
+- If every probe is answered with a 4xx, the target stays Half-Open: nothing has shown that the endpoint accepts messages, so the circuit does not close, and a client error is not a failure, so it does not reopen. Messages are not dead-lettered meanwhile. Each one is sent (at most `half-open-max-probes` in flight) and fails with reason `status_4xx`, as it would with a closed circuit. `rustgate_http_circuit_state` stays at 2 and the target reports unhealthy until `half-open-success-threshold` requests succeed, which closes the circuit and starts the dead-letter drain. Fix the cause of the 4xx (credentials, URL, payload format); no restart is needed.
 
 When the circuit is open, messages to that target are logged at WARN level with structured fields for forensic analysis.
 
@@ -401,6 +405,8 @@ If a target's circuit breaker remains open, check:
 3. The target is returning 2xx responses (not 5xx)
 
 The circuit breaker will automatically probe after the cooldown period. Restarting rustgate resets all circuit breakers.
+
+A target whose `rustgate_http_circuit_state` stays at 2 (half-open) while `rustgate_http_errors_total{reason="status_4xx"}` keeps rising is reachable but rejecting every message as a client error. Messages are still being sent; the circuit closes as soon as requests succeed.
 
 ### Messages not forwarded
 

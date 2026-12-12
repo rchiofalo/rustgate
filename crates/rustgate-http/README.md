@@ -180,7 +180,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-123 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+130 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -366,7 +366,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>publisher</code> (<code>src/publisher.rs</code>): 32 functions</summary>
+<summary><code>publisher</code> (<code>src/publisher.rs</code>): 39 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -386,6 +386,13 @@ No functions: this module only declares types, constants or child modules.
 | [`build_pinned_client`](src/publisher.rs) | fn |  | private | Build a reqwest client with certificate pinning via a custom rustls verifier. |
 | [`dispatch_worker`](src/publisher.rs) | async fn |  | private | Background worker that drains the channel and fans out to targets. |
 | [`fan_out`](src/publisher.rs) | async fn |  | private | Fan out a message to all matching targets concurrently. |
+| [`admit`](src/publisher.rs) | method | `Admission` | private | Ask the breaker to admit one request. |
+| [`unadmitted`](src/publisher.rs) | method | `Admission` | private | A request that is sent without asking the breaker: the trailing batch flushed at shutdown, which goes out whatever the circuit state. |
+| [`success`](src/publisher.rs) | method | `Admission` | private | The endpoint answered with a success. |
+| [`failure`](src/publisher.rs) | method | `Admission` | private | The request failed in a way that counts against the endpoint's health. |
+| [`release`](src/publisher.rs) | method | `Admission` | private | The request ended with no verdict on the endpoint's health: hand the probe slot back without counting a success or a failure. |
+| [`drop`](src/publisher.rs) | trait impl method | `Drop for Admission` | trait | Hand the probe slot back if no outcome was reported. |
+| [`shed_circuit_open`](src/publisher.rs) | fn |  | private | Shed a message the target's circuit breaker refused: dead-letter it (when a DLQ is configured) under reason `circuit_open`. |
 | [`dispatch_to_target`](src/publisher.rs) | async fn |  | private | Dispatch a single message to a target with retry and circuit breaking. |
 | [`publish_with_retry`](src/publisher.rs) | async fn |  | private | Retry loop for a single outbound request — shared by the solo-message path and the batched path. |
 | [`drain_worker`](src/publisher.rs) | async fn |  | private | Background task that replays sealed DLQ segments when a target's circuit breaker recovers (`HalfOpen → Closed`). |
