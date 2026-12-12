@@ -211,7 +211,11 @@ lru = "0.19.0"
 # O(log N) per submit instead of scanning the whole fused-entity map.
 rstar = "0.14"
 zeroize = { version = "1", features = ["derive"] }
-ocsp-stapler = { version = "0.4", default-features = false, features = ["prometheus", "aws-lc-rs"] }
+# Without its `prometheus` feature: that feature turns on prometheus's
+# `protobuf` feature, which swaps the metric model for protobuf types, so
+# `get_counter().get_value()` no longer compiles in an `ocsp` + `metrics`
+# build. `Stapler::new` registers no metrics either way.
+ocsp-stapler = { version = "0.4", default-features = false, features = ["aws-lc-rs"] }
 # Direct edge on the OCSP ASN.1 crate so the client-OCSP verifier can match
 # `CertStatus` variants directly instead of via a Debug-string comparison.
 # Must stay version-unified with ocsp-stapler's transitive rasn-ocsp (0.28.x).

@@ -321,9 +321,8 @@ fn deny_unless_authorized(
     authorization: Option<&str>,
     state: &MartiCompatState,
 ) -> Option<Response<Full<Bytes>>> {
-    let Some(ref expected) = state.auth_token else {
-        return None;
-    };
+    // No token configured: the route is open.
+    let expected = state.auth_token.as_ref()?;
     if bearer_ok(authorization, expected) {
         None
     } else {
@@ -1241,7 +1240,7 @@ mod tests {
         assert!(
             bytes.len() > 4 && bytes[0] == 0x30 && bytes[1] == 0x82,
             "expected PKCS#12 SEQUENCE header, got {:?}",
-            &bytes.iter().take(8).collect::<Vec<_>>()
+            bytes.iter().take(8).collect::<Vec<_>>()
         );
     }
 

@@ -708,11 +708,11 @@ mod tests {
     fn cached_status_is_copy_clone_debug() {
         fn assert_bounds<T: Copy + Clone + std::fmt::Debug>() {}
         assert_bounds::<CachedStatus>();
-        // `Copy` is exercised implicitly via the bounds assertion above; use
-        // the explicit `Clone::clone` form so clippy does not flag this as
-        // `clone_on_copy` (we genuinely want to exercise the `Clone` derive).
+        // `Copy` is exercised implicitly via the bounds assertion above; the
+        // explicit clone exercises the `Clone` derive.
         let g = CachedStatus::Good { cached_at_secs: 0 };
-        let cloned = Clone::clone(&g);
+        #[allow(clippy::clone_on_copy)]
+        let cloned = g.clone();
         assert!(matches!(cloned, CachedStatus::Good { .. }));
         assert!(format!("{g:?}").contains("Good"));
         assert!(format!("{:?}", CachedStatus::Revoked).contains("Revoked"));
