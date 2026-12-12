@@ -17,7 +17,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::Request;
 use hyper_util::rt::TokioIo;
 use rustgate_core::b64;
-use rustgate_enrollment::{Credentials, CsrSigner, EnrollmentServer};
+use rustgate_enrollment::{Credentials, CsrSigner, DataPackageStore, EnrollmentServer};
 use rustgate_test_utils::certs::TestCa;
 use rustls_pki_types::pem::PemObject;
 use tokio::net::TcpStream;
@@ -88,7 +88,12 @@ impl TestEnv {
 
     /// Spawn the enrollment server with a custom CSR rate limit (per minute).
     fn spawn_server_with_rate_limit(&self, max_per_minute: usize) -> tokio::task::JoinHandle<()> {
-        self.spawn_server_with(max_per_minute, None)
+        self.spawn_server_with(max_per_minute, None, None)
+    }
+
+    /// Spawn the server with a data package store behind `/Marti/sync/*`.
+    fn spawn_server_with_packages(&self, store: DataPackageStore) -> tokio::task::JoinHandle<()> {
+        self.spawn_server_with(10, None, Some(store))
     }
 
     /// Spawn the server with a rate limit and optional callback fired on
@@ -97,6 +102,7 @@ impl TestEnv {
         &self,
         max_per_minute: usize,
         on_rate_limit: Option<rustgate_enrollment::RateLimitCallback>,
+        packages: Option<DataPackageStore>,
     ) -> tokio::task::JoinHandle<()> {
         let signer = CsrSigner::from_pem(&self.ca_cert_pem, &self.ca_key_pem, "TestOrg")
             .expect("build signer for server");
@@ -108,6 +114,9 @@ impl TestEnv {
             .with_rate_limit(max_per_minute, std::time::Duration::from_secs(60));
         if let Some(cb) = on_rate_limit {
             server = server.with_rate_limit_callback(cb);
+        }
+        if let Some(store) = packages {
+            server = server.with_packages(store);
         }
 
         let addr = self.addr;
@@ -208,6 +217,263 @@ async fn sign_client_valid_csr() {
         serde_json::from_slice(&body).expect("response should be valid JSON");
     assert!(json.get("signedCert").is_some(), "missing signedCert key");
     assert!(json.get("ca0").is_some(), "missing ca0 key");
+}
+
+/// POST a CSR to signClient/v2 with the given query string.
+async fn sign_v2_with_query(env: &TestEnv, query: &str) -> hyper::Response<hyper::body::Incoming> {
+    let req = Request::builder()
+        .method("POST")
+        .uri(format!(
+            "https://localhost:{}/Marti/api/tls/signClient/v2?{query}",
+            env.addr.port()
+        ))
+        .header("Authorization", encode_basic_auth("admin", "secret"))
+        .header("Host", "localhost")
+        .body(Full::new(Bytes::from(generate_csr("test-client"))))
+        .expect("build request");
+    env.send_request(req).await
+}
+
+/// A percent-encoded UTF-8 `clientUID` is accepted and the CSR is signed.
+#[tokio::test]
+async fn sign_client_accepts_utf8_client_uid() {
+    let env = TestEnv::new();
+    let _server = env.spawn_server();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let resp = sign_v2_with_query(&env, "clientUID=caf%C3%A9+unit").await;
+    assert_eq!(resp.status(), 200);
+}
+
+/// A `clientUID` with a malformed or truncated escape, or one that does
+/// not decode to UTF-8, is a 400; the CSR is not signed, so no audit
+/// record carries a garbled or empty UID.
+#[tokio::test]
+async fn sign_client_rejects_malformed_client_uid() {
+    let env = TestEnv::new();
+    let _server = env.spawn_server();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    for query in ["clientUID=%GG", "clientUID=abc%", "clientUid=%FF"] {
+        let resp = sign_v2_with_query(&env, query).await;
+        assert_eq!(resp.status(), 400, "{query:?} must be rejected");
+        let body = resp.collect().await.expect("collect body").to_bytes();
+        assert_eq!(body.as_ref(), b"malformed clientUID parameter");
+    }
+}
+
+/// `syncSecago` keeps its lenient default for a missing or non-numeric
+/// value, but a malformed percent-escape is a 400.
+#[tokio::test]
+async fn device_profile_rejects_malformed_sync_param() {
+    let env = TestEnv::new();
+    let _server = env.spawn_server();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    for (query, expected) in [
+        ("", 200),
+        ("?syncSecago=60", 200),
+        ("?syncSecago=soon", 200),
+        ("?syncSecago=%ZZ", 400),
+        ("?syncSecago=6%", 400),
+    ] {
+        let req = Request::builder()
+            .method("GET")
+            .uri(format!(
+                "https://localhost:{}/Marti/api/device/profile/connection{query}",
+                env.addr.port()
+            ))
+            .header("Host", "localhost")
+            .body(Full::new(Bytes::new()))
+            .expect("build request");
+        let resp = env.send_request(req).await;
+        assert_eq!(resp.status(), expected, "query {query:?}");
+    }
+}
+
+/// POST a CSR to signClient (v1) with the given query string.
+async fn sign_v1_with_query(env: &TestEnv, query: &str) -> hyper::Response<hyper::body::Incoming> {
+    let req = Request::builder()
+        .method("POST")
+        .uri(format!(
+            "https://localhost:{}/Marti/api/tls/signClient?{query}",
+            env.addr.port()
+        ))
+        .header("Authorization", encode_basic_auth("admin", "secret"))
+        .header("Host", "localhost")
+        .body(Full::new(Bytes::from(generate_csr("test-client"))))
+        .expect("build request");
+    env.send_request(req).await
+}
+
+/// The v1 endpoint rejects a malformed `clientUID` the same way v2 does.
+#[tokio::test]
+async fn sign_client_v1_rejects_malformed_client_uid() {
+    let env = TestEnv::new();
+    let _server = env.spawn_server();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    for query in ["clientUID=%GG", "clientUid=abc%", "clientUID=%FF"] {
+        let resp = sign_v1_with_query(&env, query).await;
+        assert_eq!(resp.status(), 400, "{query:?} must be rejected");
+        let body = resp.collect().await.expect("collect body").to_bytes();
+        assert_eq!(body.as_ref(), b"malformed clientUID parameter");
+    }
+}
+
+/// Authentication is checked before the query is decoded: a malformed
+/// `clientUID` without credentials is a 401 on both signing endpoints,
+/// so an unauthenticated caller learns nothing about parameter parsing.
+#[tokio::test]
+async fn sign_client_checks_auth_before_decoding_client_uid() {
+    let env = TestEnv::new();
+    let _server = env.spawn_server();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    for path in ["signClient", "signClient/v2"] {
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!(
+                "https://localhost:{}/Marti/api/tls/{path}?clientUID=%GG",
+                env.addr.port()
+            ))
+            .header("Host", "localhost")
+            .body(Full::new(Bytes::from(generate_csr("test-client"))))
+            .expect("build request");
+        let resp = env.send_request(req).await;
+        assert_eq!(resp.status(), 401, "{path}: auth must be checked first");
+    }
+}
+
+/// An empty, non-strict package store in a fresh temporary directory.
+async fn package_store() -> (tempfile::TempDir, DataPackageStore) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = DataPackageStore::new(dir.path().join("packages"))
+        .await
+        .expect("package store");
+    (dir, store)
+}
+
+/// Send a GET to the given path-and-query and return status and body.
+async fn get_body(env: &TestEnv, path_and_query: &str) -> (u16, Bytes) {
+    let req = Request::builder()
+        .method("GET")
+        .uri(format!(
+            "https://localhost:{}{path_and_query}",
+            env.addr.port()
+        ))
+        .header("Host", "localhost")
+        .body(Full::new(Bytes::new()))
+        .expect("build request");
+    let resp = env.send_request(req).await;
+    let status = resp.status().as_u16();
+    let body = resp.collect().await.expect("collect body").to_bytes();
+    (status, body)
+}
+
+/// Upload `data` to `/Marti/sync/upload` with the given query string.
+async fn upload_with_query(
+    env: &TestEnv,
+    query: &str,
+    data: &'static [u8],
+) -> hyper::Response<hyper::body::Incoming> {
+    let req = Request::builder()
+        .method("POST")
+        .uri(format!(
+            "https://localhost:{}/Marti/sync/upload{query}",
+            env.addr.port()
+        ))
+        .header("Authorization", encode_basic_auth("admin", "secret"))
+        .header("Host", "localhost")
+        .body(Full::new(Bytes::from_static(data)))
+        .expect("build request");
+    env.send_request(req).await
+}
+
+/// A malformed `sig` query value with no `X-Package-Signature` header is
+/// a 400 and nothing is stored. Treating it as "no signature" would store
+/// the upload unsigned on a non-strict store.
+#[tokio::test]
+async fn package_upload_rejects_malformed_sig_query() {
+    let env = TestEnv::new();
+    let (_dir, store) = package_store().await;
+    let _server = env.spawn_server_with_packages(store);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let resp = upload_with_query(&env, "?sig=%GG", b"PK\x03\x04malformed sig").await;
+    assert_eq!(resp.status(), 400);
+    let body = resp.collect().await.expect("collect body").to_bytes();
+    assert_eq!(body.as_ref(), b"malformed sig parameter");
+
+    let (status, body) = get_body(&env, "/Marti/sync/search").await;
+    assert_eq!(status, 200);
+    let listed: Vec<serde_json::Value> = serde_json::from_slice(&body).expect("search JSON");
+    assert!(listed.is_empty(), "nothing may be stored: {listed:?}");
+}
+
+/// A malformed `keyword` is a 400; it must not fall back to the missing
+/// keyword's "list everything".
+#[tokio::test]
+async fn package_search_rejects_malformed_keyword() {
+    let env = TestEnv::new();
+    let (_dir, store) = package_store().await;
+    let _server = env.spawn_server_with_packages(store);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let resp = upload_with_query(&env, "", b"PK\x03\x04listed package").await;
+    assert_eq!(resp.status(), 200, "seed upload");
+
+    let (status, body) = get_body(&env, "/Marti/sync/search").await;
+    assert_eq!(status, 200);
+    let listed: Vec<serde_json::Value> = serde_json::from_slice(&body).expect("search JSON");
+    assert_eq!(listed.len(), 1, "the seeded package is listed");
+
+    let (status, body) = get_body(&env, "/Marti/sync/search?keyword=%GG").await;
+    assert_eq!(status, 400);
+    assert_eq!(body.as_ref(), b"malformed keyword parameter");
+}
+
+/// A `syncSecago` at the top of the `u64` range means "everything": the
+/// window arithmetic must not overflow (a panic in debug builds, a wrapped
+/// and therefore empty window in release builds).
+#[tokio::test]
+async fn device_profile_accepts_a_huge_sync_window() {
+    let env = TestEnv::new();
+    let (_dir, store) = package_store().await;
+    let _server = env.spawn_server_with_packages(store);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let resp = upload_with_query(&env, "", b"PK\x03\x04windowed package").await;
+    assert_eq!(resp.status(), 200, "seed upload");
+
+    let (status, body) = get_body(
+        &env,
+        "/Marti/api/device/profile/connection?syncSecago=18446744073709551615",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let text = String::from_utf8_lossy(&body);
+    assert!(
+        text.contains("\"hash\""),
+        "the seeded package must be inside an unbounded window: {text}"
+    );
+}
+
+/// A malformed `hash` is reported as malformed, not as missing.
+#[tokio::test]
+async fn package_download_rejects_malformed_hash() {
+    let env = TestEnv::new();
+    let (_dir, store) = package_store().await;
+    let _server = env.spawn_server_with_packages(store);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let (status, body) = get_body(&env, "/Marti/sync/content?hash=%GG").await;
+    assert_eq!(status, 400);
+    assert_eq!(body.as_ref(), b"malformed hash parameter");
+
+    let (status, body) = get_body(&env, "/Marti/sync/content").await;
+    assert_eq!(status, 400);
+    assert_eq!(body.as_ref(), b"missing hash parameter");
 }
 
 #[tokio::test]
@@ -368,7 +634,7 @@ async fn csr_rate_limit_returns_429_and_fires_callback() {
     });
 
     // Allow only 2 requests per minute per IP, with a callback registered.
-    let _server = env.spawn_server_with(2, Some(cb));
+    let _server = env.spawn_server_with(2, Some(cb), None);
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
     let make_req = || {

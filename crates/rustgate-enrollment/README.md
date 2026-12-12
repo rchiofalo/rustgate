@@ -212,7 +212,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-191 functions in 21 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+190 functions in 21 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -379,10 +379,11 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>handlers::sign</code> (<code>src/handlers/sign.rs</code>): 3 functions</summary>
+<summary><code>handlers::sign</code> (<code>src/handlers/sign.rs</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`client_uid_param`](src/handlers/sign.rs) | fn |  | private | The `clientUID` query parameter (or the legacy `clientUid` spelling), truncated to 128 chars; empty when neither is present. |
 | [`handle_tls_config`](src/handlers/sign.rs) | fn |  | pub(crate) | Handle the `/Marti/api/tls/config` endpoint. |
 | [`handle_sign_client_v1`](src/handlers/sign.rs) | async fn |  | pub(crate) | signClient v1 — returns a PKCS#12 (.p12) bundle for legacy clients. |
 | [`handle_sign_client_v2`](src/handlers/sign.rs) | async fn |  | pub(crate) | signClient v2 — returns signed certificate as JSON or XML. |
@@ -390,7 +391,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>handlers::util</code> (<code>src/handlers/util.rs</code>): 7 functions</summary>
+<summary><code>handlers::util</code> (<code>src/handlers/util.rs</code>): 5 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -398,9 +399,7 @@ No functions: this module only declares types, constants or child modules.
 | [`utf8_char_len`](src/handlers/util.rs) | fn |  | private | Byte-length of the UTF-8 code point whose leading byte is `b`. |
 | [`build_response`](src/handlers/util.rs) | fn |  | pub(crate) | Build an HTTP response with the given status, content type, and body. |
 | [`extract_param`](src/handlers/util.rs) | fn |  | pub(crate) | Extract a named parameter from a URL query string. |
-| [`percent_decode`](src/handlers/util.rs) | fn |  | pub(crate) | Decode percent-encoded (URL-encoded) strings. |
-| [`decode_hex_pair`](src/handlers/util.rs) | fn |  | private |  |
-| [`hex_nibble`](src/handlers/util.rs) | fn |  | private |  |
+| [`malformed_param_response`](src/handlers/util.rs) | fn |  | pub(crate) | 400 response for a query parameter whose value is not valid percent-encoded UTF-8. |
 
 </details>
 

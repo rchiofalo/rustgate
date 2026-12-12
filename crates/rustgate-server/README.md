@@ -310,7 +310,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-427 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+428 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/main.rs</code>): 18 functions</summary>
@@ -738,7 +738,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>mgmt_api</code> (<code>src/mgmt_api.rs</code>, <code>cfg(feature = "metrics")</code>): 23 functions</summary>
+<summary><code>mgmt_api</code> (<code>src/mgmt_api.rs</code>, <code>cfg(feature = "metrics")</code>): 24 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -761,6 +761,7 @@ No functions: this module only declares types, constants or child modules.
 | [`v1_cert_status`](src/mgmt_api.rs) | fn |  | private | `GET /api/v1/cert-status` — return the server's own leaf certificate validity snapshot. |
 | [`build_v1_cert_status`](src/mgmt_api.rs) | fn |  | pub(crate) | Parse a DER-encoded leaf and build a `V1CertStatus`. |
 | [`v1_disconnect_client_handler`](src/mgmt_api.rs) | async fn |  | private | `POST /api/v1/clients/{cn}/disconnect` — force-close any active session for `cn` and emit a structured audit record. |
+| [`invalid_cn_response`](src/mgmt_api.rs) | fn |  | private | 400 response for a client CN path segment that is not valid percent-encoded UTF-8. |
 | [`disconnect_client_handler`](src/mgmt_api.rs) | async fn |  | private |  |
 | [`dlq_replay_handler`](src/mgmt_api.rs) | fn |  | private | (`cfg(feature = "http")`) |
 | [`reload_handler`](src/mgmt_api.rs) | async fn |  | private |  |

@@ -29,6 +29,10 @@
 //! - `GET    /api/federation/certificates/{cn}` -- get certificate info
 //! - `DELETE /api/federation/certificates/{cn}` -- remove certificate
 //!
+//! `{cn}` is a percent-encoded UTF-8 path segment: `%C3%A9` is `é` and
+//! `+` is a literal plus. A malformed escape or a segment that does not
+//! decode to UTF-8 gets `400 Bad Request`.
+//!
 //! ### Status
 //! - `GET /api/federation/stats`  -- aggregated statistics
 //! - `GET /api/federation/status` -- federation manager status
@@ -50,6 +54,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Method, Response, StatusCode};
+use rustgate_core::url::{UrlDecodeError, decode_path_segment};
 
 use self::handlers::{
     handle_add_certificate, handle_create_federate, handle_delete_certificate,
@@ -58,7 +63,7 @@ use self::handlers::{
     handle_list_federates, handle_set_routing_mode, handle_stats, handle_status,
     handle_update_federate,
 };
-use self::helpers::{json_error, percent_decode};
+use self::helpers::json_error;
 pub use self::types::{CreateFederateRequest, SetRoutingModeRequest, UpdateFederateRequest};
 use crate::jwks::JwkSet;
 use crate::manager::FederationStatus;
@@ -147,8 +152,10 @@ fn route<S: FederateStore>(
         // ── Connections ─────────────────────────────────────────
         (&Method::GET, "connections") => handle_list_connections(state),
         (&Method::GET, path) if path.starts_with("connections/") => {
-            let id = &path["connections/".len()..];
-            handle_get_connection(state, id)
+            match decode_path_segment(&path["connections/".len()..]) {
+                Ok(id) => handle_get_connection(state, &id),
+                Err(e) => invalid_segment_response("connection id", e),
+            }
         }
 
         // ── Federates ───────────────────────────────────────────
@@ -156,43 +163,53 @@ fn route<S: FederateStore>(
         (&Method::POST, "federates") => handle_create_federate(state, body),
         (&Method::PUT, path) if path.starts_with("federates/") => {
             let rest = &path["federates/".len()..];
-            if let Some(slash_pos) = rest.find('/') {
-                let id = &rest[..slash_pos];
-                let action = &rest[slash_pos + 1..];
-                match action {
-                    "enable" => handle_enable_federate(state, id, true),
-                    "disable" => handle_enable_federate(state, id, false),
-                    "routing-mode" => handle_set_routing_mode(state, id, body),
-                    _ => json_error(StatusCode::NOT_FOUND, "unknown action"),
-                }
-            } else {
-                let id = rest;
-                handle_update_federate(state, id, body)
+            // Split off the action before decoding, so an id holding an
+            // encoded `/` stays one segment.
+            let (raw_id, action) = match rest.split_once('/') {
+                Some((id, action)) => (id, Some(action)),
+                None => (rest, None),
+            };
+            let id = match decode_path_segment(raw_id) {
+                Ok(id) => id,
+                Err(e) => return invalid_segment_response("federate id", e),
+            };
+            match action {
+                Some("enable") => handle_enable_federate(state, &id, true),
+                Some("disable") => handle_enable_federate(state, &id, false),
+                Some("routing-mode") => handle_set_routing_mode(state, &id, body),
+                Some(_) => json_error(StatusCode::NOT_FOUND, "unknown action"),
+                None => handle_update_federate(state, &id, body),
             }
         }
         (&Method::DELETE, path) if path.starts_with("federates/") => {
             let rest = &path["federates/".len()..];
-            let id = rest.split('/').next().unwrap_or(rest);
-            handle_delete_federate(state, id)
+            match decode_path_segment(rest.split('/').next().unwrap_or(rest)) {
+                Ok(id) => handle_delete_federate(state, &id),
+                Err(e) => invalid_segment_response("federate id", e),
+            }
         }
         (&Method::GET, path) if path.starts_with("federates/") => {
             let rest = &path["federates/".len()..];
-            let id = rest.split('/').next().unwrap_or(rest);
-            handle_get_federate(state, id)
+            match decode_path_segment(rest.split('/').next().unwrap_or(rest)) {
+                Ok(id) => handle_get_federate(state, &id),
+                Err(e) => invalid_segment_response("federate id", e),
+            }
         }
 
         // ── Certificates ────────────────────────────────────────
         (&Method::GET, "certificates") => handle_list_certificates(state),
         (&Method::POST, "certificates") => handle_add_certificate(state, body),
         (&Method::GET, path) if path.starts_with("certificates/") => {
-            let cn = &path["certificates/".len()..];
-            let cn = percent_decode(cn);
-            handle_get_certificate(state, &cn)
+            match decode_path_segment(&path["certificates/".len()..]) {
+                Ok(cn) => handle_get_certificate(state, &cn),
+                Err(e) => invalid_segment_response("certificate CN", e),
+            }
         }
         (&Method::DELETE, path) if path.starts_with("certificates/") => {
-            let cn = &path["certificates/".len()..];
-            let cn = percent_decode(cn);
-            handle_delete_certificate(state, &cn)
+            match decode_path_segment(&path["certificates/".len()..]) {
+                Ok(cn) => handle_delete_certificate(state, &cn),
+                Err(e) => invalid_segment_response("certificate CN", e),
+            }
         }
 
         // ── Stats / Status ──────────────────────────────────────
@@ -204,9 +221,24 @@ fn route<S: FederateStore>(
     }
 }
 
+/// 400 response for a path segment (a certificate CN, federate id or
+/// connection id) that is not valid percent-encoded UTF-8.
+///
+/// Refusing the request beats looking the entry up under a mis-decoded
+/// name: a lenient decode could make a GET report "not found" for an
+/// entry that exists, or point a DELETE at the wrong one. The message
+/// carries only the decode error (an offset or "not UTF-8"), never the
+/// raw segment.
+fn invalid_segment_response(what: &str, err: UrlDecodeError) -> Response<Full<Bytes>> {
+    json_error(
+        StatusCode::BAD_REQUEST,
+        &format!("invalid {what} in path: {err}"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use self::helpers::{hex_byte, hex_nibble, internal_error_response, json_created, json_ok};
+    use self::helpers::{internal_error_response, json_created, json_ok};
     use super::*;
     use crate::manager::FederationStatus;
     use crate::peer::PeerStatus;
@@ -732,24 +764,251 @@ mod tests {
         assert!(body.contains("test error"));
     }
 
-    // ── Percent decode tests ────────────────────────────────────
+    // ── Certificate CN path-segment decoding ────────────────────
 
-    #[test]
-    fn percent_decode_simple() {
-        assert_eq!(percent_decode("hello"), "hello");
-        assert_eq!(percent_decode("hello%20world"), "hello world");
-        assert_eq!(percent_decode("a+b"), "a b");
-        assert_eq!(percent_decode("test%2Fpath"), "test/path");
+    /// `make_state()` with a self-signed CA named `cn` in its trust store.
+    fn state_with_ca(cn: &str) -> ApiState<FileStore> {
+        let state = make_state();
+        let ca = rustgate_test_utils::certs::TestCa::new(cn);
+        let _ = state
+            .trust_store
+            .add_certificate_from_pem(ca.cert_pem.as_bytes())
+            .expect("add CA");
+        state
     }
 
+    /// A percent-encoded multi-byte CN resolves to the stored entry. The
+    /// old decoder pushed each byte as a Latin-1 char (`Café` became
+    /// `CafÃ©`), so this lookup used to miss.
     #[test]
-    fn percent_decode_empty() {
-        assert_eq!(percent_decode(""), "");
+    fn route_certificate_cn_decodes_utf8() {
+        let state = state_with_ca("Café CA");
+        let resp = handle_request(
+            &Method::GET,
+            "/api/federation/certificates/Caf%C3%A9%20CA",
+            &[],
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(body_string(resp).contains("Café CA"));
+
+        let resp = handle_request(
+            &Method::DELETE,
+            "/api/federation/certificates/Caf%C3%A9%20CA",
+            &[],
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(!state.trust_store.is_trusted("Café CA").expect("lookup"));
     }
 
+    /// `+` in a path segment is a literal plus (RFC 3986), not a space.
     #[test]
-    fn percent_decode_all_encoded() {
-        assert_eq!(percent_decode("%48%65%6C%6C%6F"), "Hello");
+    fn route_certificate_cn_keeps_plus_literal() {
+        let state = state_with_ca("A+B CA");
+        let resp = handle_request(
+            &Method::GET,
+            "/api/federation/certificates/A+B%20CA",
+            &[],
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(body_string(resp).contains("A+B CA"));
+    }
+
+    /// A malformed escape or a non-UTF-8 decode is a 400 with the JSON
+    /// error envelope, on both GET and DELETE, and DELETE removes
+    /// nothing.
+    #[test]
+    fn route_certificate_cn_rejects_malformed_encoding() {
+        let state = state_with_ca("my-ca");
+        for method in [Method::GET, Method::DELETE] {
+            for segment in ["%GG", "my-ca%", "my%2", "%4Z", "%FF", "caf%C3"] {
+                let path = format!("/api/federation/certificates/{segment}");
+                let resp = handle_request(&method, &path, &[], &state).expect("h");
+                assert_eq!(
+                    resp.status(),
+                    StatusCode::BAD_REQUEST,
+                    "{method} {segment:?} must be rejected"
+                );
+                let body: serde_json::Value =
+                    serde_json::from_str(&body_string(resp)).expect("json");
+                assert!(
+                    body["error"]
+                        .as_str()
+                        .is_some_and(|e| e.starts_with("invalid certificate CN in path")),
+                    "unexpected body {body}"
+                );
+            }
+        }
+        assert!(state.trust_store.is_trusted("my-ca").expect("lookup"));
+    }
+
+    /// Federate ids are free-form and often CNs with spaces; every
+    /// federate route decodes the id, so such a peer can be read,
+    /// toggled, updated and deleted.
+    #[test]
+    fn route_federate_id_is_percent_decoded() {
+        let state = make_state();
+        let resp = handle_request(
+            &Method::POST,
+            "/api/federation/federates",
+            br#"{"id":"Field Server 1","address":"10.0.0.9:9000"}"#,
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::CREATED);
+
+        let path = "/api/federation/federates/Field%20Server%201";
+        let resp = handle_request(&Method::GET, path, &[], &state).expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(body_string(resp).contains("Field Server 1"));
+
+        let resp =
+            handle_request(&Method::PUT, &format!("{path}/disable"), &[], &state).expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let resp = handle_request(
+            &Method::PUT,
+            path,
+            br#"{"address":"10.0.0.10:9000"}"#,
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        {
+            let store = state.store.read().expect("store");
+            let info = store.get("Field Server 1").expect("federate");
+            assert!(!info.enabled);
+            assert_eq!(info.address, "10.0.0.10:9000");
+        }
+
+        let resp = handle_request(&Method::DELETE, path, &[], &state).expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(
+            state
+                .store
+                .read()
+                .expect("store")
+                .get("Field Server 1")
+                .is_none()
+        );
+    }
+
+    /// An encoded `/` in a federate id stays part of the id; the action
+    /// is split off first.
+    #[test]
+    fn route_federate_id_keeps_an_encoded_slash() {
+        let state = make_state();
+        let resp = handle_request(
+            &Method::POST,
+            "/api/federation/federates",
+            br#"{"id":"site/a","address":"10.0.0.9:9000"}"#,
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let resp = handle_request(
+            &Method::PUT,
+            "/api/federation/federates/site%2Fa/disable",
+            &[],
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(
+            !state
+                .store
+                .read()
+                .expect("store")
+                .get("site/a")
+                .expect("federate")
+                .enabled
+        );
+    }
+
+    /// The connection id is decoded before the status lookup.
+    #[test]
+    fn route_connection_id_is_percent_decoded() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut state = make_state();
+        let record = Arc::clone(&seen);
+        state.peer_status_fn = Arc::new(move |id: &str| {
+            record.lock().expect("lock").push(id.to_string());
+            None
+        });
+        let resp = handle_request(
+            &Method::GET,
+            "/api/federation/connections/Field%20Server%201",
+            &[],
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            *seen.lock().expect("lock"),
+            vec!["Field Server 1".to_string()]
+        );
+    }
+
+    /// A malformed id is a 400 on every federate and connection route,
+    /// and changes nothing.
+    #[test]
+    fn route_ids_reject_malformed_encoding() {
+        let state = make_state();
+        let resp = handle_request(
+            &Method::POST,
+            "/api/federation/federates",
+            br#"{"id":"peer","address":"10.0.0.9:9000"}"#,
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        for segment in ["%GG", "peer%", "%FF"] {
+            for (method, path, what) in [
+                (
+                    Method::GET,
+                    format!("/api/federation/federates/{segment}"),
+                    "federate id",
+                ),
+                (
+                    Method::DELETE,
+                    format!("/api/federation/federates/{segment}"),
+                    "federate id",
+                ),
+                (
+                    Method::PUT,
+                    format!("/api/federation/federates/{segment}"),
+                    "federate id",
+                ),
+                (
+                    Method::PUT,
+                    format!("/api/federation/federates/{segment}/disable"),
+                    "federate id",
+                ),
+                (
+                    Method::GET,
+                    format!("/api/federation/connections/{segment}"),
+                    "connection id",
+                ),
+            ] {
+                let resp = handle_request(&method, &path, br#"{}"#, &state).expect("h");
+                assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{method} {path}");
+                let body = body_string(resp);
+                assert!(body.contains(&format!("invalid {what} in path")), "{body}");
+            }
+        }
+        assert!(
+            state
+                .store
+                .read()
+                .expect("store")
+                .get("peer")
+                .expect("federate")
+                .enabled
+        );
     }
 
     // ── Misc tests ──────────────────────────────────────────────
@@ -759,24 +1018,6 @@ mod tests {
         let state = make_state();
         let debug = format!("{state:?}");
         assert!(debug.contains("ApiState"));
-    }
-
-    #[test]
-    fn hex_nibble_values() {
-        assert_eq!(hex_nibble(b'0'), 0);
-        assert_eq!(hex_nibble(b'9'), 9);
-        assert_eq!(hex_nibble(b'a'), 10);
-        assert_eq!(hex_nibble(b'f'), 15);
-        assert_eq!(hex_nibble(b'A'), 10);
-        assert_eq!(hex_nibble(b'F'), 15);
-        assert_eq!(hex_nibble(b'g'), 0);
-    }
-
-    #[test]
-    fn hex_byte_values() {
-        assert_eq!(hex_byte(b'2', b'0'), 0x20);
-        assert_eq!(hex_byte(b'4', b'1'), 0x41);
-        assert_eq!(hex_byte(b'F', b'F'), 0xFF);
     }
 
     #[test]
