@@ -596,12 +596,17 @@ impl CircuitBreaker {
             // `notify_state_change`.
             let closed = {
                 let _window = self.lock_window_start();
-                // The Closed period that starts here counts failures
-                // from zero, whichever path reported this success.
-                self.consecutive_failures.store(0, Ordering::Release);
                 self.cell
                     .compare_exchange(cell, next, Ordering::AcqRel, Ordering::Acquire)
-                    .map(|_| self.take_transition())
+                    .map(|_| {
+                        // The Closed period that starts here counts
+                        // failures from zero, whichever path reported
+                        // this success. Only on success: a failed
+                        // exchange must not erase a count it does not
+                        // own.
+                        self.consecutive_failures.store(0, Ordering::Release);
+                        self.take_transition()
+                    })
             };
             match closed {
                 Ok(seq) => {
