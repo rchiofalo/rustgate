@@ -81,6 +81,16 @@ panic = "deny"
 dbg_macro = "deny"
 unused_async = "warn"
 
+# Cargo's own lints: a dependency no target of its crate uses, and a
+# workspace package field no crate inherits, fail the build. A
+# `[workspace.dependencies]` entry no crate uses is left at cargo's default
+# (a warning) because `cargo hack --no-dev-deps` (check-features) strips
+# dev-dependencies and would see test-only entries as unused;
+# `cargo xtask check` fails on a truly unused entry instead.
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+unused_workspace_package_fields = "deny"
+
 [workspace.dependencies]
 tokio = { version = "1", default-features = false }
 tokio-stream = "0.1"
