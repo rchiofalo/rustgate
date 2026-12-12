@@ -4750,7 +4750,6 @@ dependencies = [
  "proptest",
  "prost",
  "prost-build",
- "prost-types",
  "redb",
  "reqwest",
  "rustgate-core",
