@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Roberto Chiofalo
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Functions whose bodies are copies of each other (at least 40 tokens,
+# token for token), as `cargo xtask check` finds them. Each line is one
+# group: `crate file function = crate file function ...`.
+#
+# These copies existed when the check was added. `cargo xtask check`
+# fails on a copy that is not listed here and on a line that no longer
+# matches one, so this list only shrinks: when you replace a copy with a
+# shared function, delete its line. Add a line only for a copy that is
+# deliberate, with a comment above it saying why.
+
+rustgate-admin src/acl_api.rs json_error = rustgate-admin src/management_api.rs json_error = rustgate-server src/mgmt_api.rs json_error
+rustgate-admin src/acl_api.rs json_ok = rustgate-admin src/management_api.rs json_ok = rustgate-federation src/api/helpers.rs json_ok = rustgate-server src/mgmt_api.rs json_ok
+rustgate-asterix src/cat021.rs decode_icao_6bit_char = rustgate-asterix src/cat048.rs decode_icao_6bit_char
+rustgate-asterix src/entity.rs clamp_to_i32 = rustgate-meshtastic src/codec.rs clamp_to_i32 = rustgate-meshtastic src/proto.rs clamp_to_i32
+rustgate-codec-schema src/codec.rs hex_nibble = rustgate-core src/traceparent.rs hex_nibble
+rustgate-cot src/entity.rs day_of_year = rustgate-cot src/lib.rs day_of_year
+rustgate-dds src/mapper.rs apply_overlay = rustgate-foundry src/mapper.rs apply_overlay
+rustgate-dds src/mapper.rs attribute_to_json = rustgate-foundry src/mapper.rs attribute_to_json
+rustgate-dds src/mapper.rs json_to_attribute = rustgate-foundry src/mapper.rs json_to_attribute
+rustgate-dds src/wiring.rs spawn_inbound = rustgate-foundry src/wiring.rs spawn_inbound
+rustgate-dds src/wiring.rs spawn_outbound = rustgate-foundry src/wiring.rs spawn_outbound
+rustgate-enrollment src/datapackage.rs extract_multipart_field = rustgate-missions src/multipart.rs extract_multipart_field
+rustgate-enrollment src/datapackage.rs extract_multipart_filename = rustgate-missions src/multipart.rs extract_multipart_filename
+rustgate-enrollment src/datapackage.rs split_parts = rustgate-missions src/multipart.rs split_parts
+rustgate-enrollment src/handlers/util.rs hex_nibble = rustgate-federation src/api/helpers.rs hex_nibble
+rustgate-enrollment src/response.rs xml_escape = rustgate-federation src/v2/convert/mod.rs xml_escape
+rustgate-federation src/dedup.rs message_key = rustgate-router src/replay.rs message_key
+rustgate-federation src/manager.rs FederationManager::create_v1_replay_drain = rustgate-federation src/manager.rs FederationManager::create_v2_replay_drain
+rustgate-federation src/v1/client.rs V1Client::shutdown = rustgate-federation src/v2/client.rs V2Client::shutdown
+rustgate-federation src/v2/convert/mod.rs xml_escape_into = rustgate-proto src/convert/proto_to_xml.rs xml_escape_into = rustgate-proto src/negotiate.rs xml_escape_into
+rustgate-http src/geojson.rs format_timestamp = rustgate-http src/payload.rs format_timestamp
+rustgate-meshtastic src/codec.rs clamp_to_u32 = rustgate-meshtastic src/proto.rs clamp_to_u32
+rustgate-mqtt src/listener.rs extract_client_identity = rustgate-tls src/listener.rs TlsListener::extract_client_identity = rustgate-websocket src/lib.rs extract_client_identity
+rustgate-mqtt src/packet.rs PacketCodec::write_v4 = rustgate-mqtt src/packet.rs PacketWriter::write_v4
+rustgate-mqtt src/packet.rs PacketCodec::write_v5 = rustgate-mqtt src/packet.rs PacketWriter::write_v5
+rustgate-server src/diagnostics/cert_info.rs format_ip = rustgate-server src/mgmt_api.rs format_ip

@@ -142,6 +142,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Two commits: on a pull request HEAD is the merge commit, and its
+          # first parent is the base branch, which `cargo xtask affected`
+          # diffs against.
+          fetch-depth: 2
 
       # Reads Cargo.lock only (no toolchain needed), so it runs first. Catches
       # a lockfile re-resolve (`cargo update`, Dependabot) that moves bindgen
@@ -164,12 +168,24 @@ jobs:
       - name: Check formatting
         run: cargo +nightly-2026-04-01 fmt --all -- --check
 
-      - name: Check generated crate maps
-        # Every README's generated block (dependency graph, module graph,
-        # function tables) matches Cargo.toml and the source, and every
-        # generated Mermaid diagram is well formed. On failure, run
-        # `cargo xtask sync` locally and commit.
+      - name: Check generated files and repository rules
+        # Every generated file is current: the README crate maps (dependency
+        # graph, module graph, function tables), the command-line reference
+        # and the per-crate feature list; on failure, run `cargo xtask sync`
+        # locally and commit. It also enforces the rules sync cannot fix:
+        # crate layers, module cycles, doc comments on public functions,
+        # unused [workspace.dependencies] entries, new copies of function
+        # bodies (see xtask/duplicates.txt), and the hand-written audit-event,
+        # metric and server-feature references against the code.
         run: cargo xtask check
+
+      - name: Crates this change affects
+        # Lists the crates the pull request changes, the crates that build
+        # against them and those whose tests use them, in the job summary.
+        # Informational: it never fails the job.
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: cargo xtask affected HEAD^1 >> "$GITHUB_STEP_SUMMARY"
 
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:

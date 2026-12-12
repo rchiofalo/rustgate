@@ -7586,6 +7586,7 @@ version = "0.9.0"
 dependencies = [
  "anyhow",
  "proc-macro2",
+ "quote",
  "serde",
  "serde_json",
  "syn 2.0.117",

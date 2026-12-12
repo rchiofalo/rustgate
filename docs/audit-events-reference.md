@@ -65,11 +65,11 @@ For trace spans, see [observability.md](observability.md).
 ## Table of contents
 
 1. [`client` — TLS client lifecycle](#client--tls-client-lifecycle) (7)
-2. [`tls` — handshake failures](#tls--handshake-failures) (1)
+2. [`tls` — handshake failures](#tls--handshake-failures) (2)
 3. [`crypto` — crypto policy](#crypto--crypto-policy) (1)
 4. [`cert` — server certificate rotation](#cert--server-certificate-rotation) (2)
 5. [`crl` — CRL reload outcomes](#crl--crl-reload-outcomes) (5)
-6. [`enrollment` — CSR signing / EST](#enrollment--csr-signing--est) (5)
+6. [`enrollment` — CSR signing / EST](#enrollment--csr-signing--est) (6)
 7. [`federation` — peer connectivity](#federation--peer-connectivity) (12)
 8. [`authz` — policy enforcement & reload](#authz--policy-enforcement--reload) (7)
 9. [`egress` — outbound obligation actuation](#egress--outbound-obligation-actuation) (1)
@@ -88,7 +88,7 @@ For trace spans, see [observability.md](observability.md).
 22. [`tenant` — label-cardinality protection](#tenant--label-cardinality-protection) (1)
 23. [`jwks` — JWKS rotation](#jwks--jwks-rotation) (4)
 24. [`jwt` — token verification](#jwt--token-verification) (1)
-25. [`spiffe` — SPIFFE X.509-SVID refresh](#spiffe--spiffe-x509-svid-refresh) (2)
+25. [`spiffe` — SPIFFE X.509-SVID refresh](#spiffe--spiffe-x509-svid-refresh) (1)
 26. [`hw_identity` — hardware identity backends](#hw_identity--hardware-identity-backends) (3)
 27. [`verifier` — TLS verifier rebuild](#verifier--tls-verifier-rebuild) (1)
 28. [`archive` — encrypted archive key rotation](#archive--encrypted-archive-key-rotation) (2)
@@ -541,21 +541,16 @@ back.
 
 ## Keeping this catalogue in sync
 
-Audit events are hand-maintained against
-`crates/rustgate-core/src/audit.rs`. To regenerate the master list:
+This page is written by hand, and `cargo xtask check` (run by CI) keeps
+it honest. It fails when:
 
-```bash
-python3 - <<'PY'
-import re
-from pathlib import Path
-src = Path("crates/rustgate-core/src/audit.rs").read_text()
-events = sorted({m.group(1) for m in re.finditer(r'audit!\(\s*"([a-z0-9_.]+)"', src)})
-print(len(events))
-for e in events:
-    print(f"  {e}")
-PY
-```
+- an `audit!` event in the code (outside tests) has no row here, or a
+  row names an event nothing emits;
+- the totals in the introduction are not the number of event types and
+  of sections that list events;
+- a table-of-contents count differs from the number of events its
+  section lists, or a section has no entry.
 
-— diff against the row count above (102). When you add a new
-`audit::*` function in the same PR, add a row in the appropriate
-domain section here.
+When you add an audit event, add its row to the right section and
+update the counts in the same PR. Run `cargo xtask check` to see what
+is missing.

@@ -916,7 +916,9 @@ mod tests {
                         dir,
                         targets: Vec::new(),
                         deps: deps.iter().map(|(d, o)| ((*d).to_string(), *o)).collect(),
+                        dev_deps: Default::default(),
                         description: format!("The {name} crate."),
+                        features: Default::default(),
                     },
                 )
             })
@@ -925,6 +927,7 @@ mod tests {
             root: "/ws".into(),
             groups,
             crates,
+            member_dependencies: Default::default(),
             repository: Some("https://example.test/repo".into()),
         }
     }

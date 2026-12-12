@@ -1,7 +1,7 @@
 # Prometheus Metrics Reference
 
 This is the canonical catalogue of every Prometheus metric rustgate exposes.
-154 metrics across 10 crates, grouped here by operational domain rather than
+159 metrics across 11 crates, grouped here by operational domain rather than
 by source crate so an operator can find "the connection counters" without
 knowing which crate registers them.
 
@@ -125,6 +125,7 @@ high-water mark was hit.
 | `rustgate_negotiations_total` | IntCounterVec | `result` | Post-handshake protocol negotiations (e.g. TAK proto vs. XML). |
 | `rustgate_queued_bytes` | IntGauge | — | Bytes the admission-control gate currently has in flight (sum across sessions). |
 | `rustgate_admission_deferred_total` | IntCounter | — | Times the accept loop slept because the gate hit its high-water mark. |
+| `rustgate_cert_expiry_seconds` | IntGauge | — | Seconds until the active server certificate's `notAfter` (negative once expired). Refreshed on every `/ready` poll and after every certificate reload; alert below 604800 (7 days). Registered by `rustgate-admin`. |
 
 ---
 
@@ -312,6 +313,7 @@ cardinality.
 | `rustgate_federation_circuit_breaker_trips_total` | IntCounter | — | Circuit-breaker trips across all peers. |
 | `rustgate_federation_circuit_breaker_recoveries_total` | IntCounter | — | Circuit-breaker recoveries across all peers. |
 | `rustgate_federation_replay_persisted_total` | IntCounter | — | Replay buffer entries persisted to disk. |
+| `rustgate_federation_kv_write_failures_total` | IntCounter | — | HA federate-store KV writes that failed permanently after retries: the local cache and the distributed store have diverged. Alert and reconcile. |
 | `rustgate_federation_replay_restored_total` | IntCounter | — | Replay entries restored from disk on startup. |
 | `rustgate_federation_replay_restored_skipped_ttl_total` | IntCounter | — | Persisted entries skipped on rehydrate because TTL had expired. |
 | `rustgate_federation_replay_buffer_bytes` | IntGauge | — | On-disk size of the redb-backed replay buffer (all peers). |
@@ -537,23 +539,11 @@ the values below are upper bounds for a typical tactical edge node.
 
 ## Keeping this catalogue in sync
 
-This file is hand-maintained against the metric registrations in
-`crates/*/src/metrics.rs`. When you add a metric, add a row in the
-appropriate section here in the same PR — there is no auto-generation
-step, but `scripts/check-playbook-drift.sh` flags drift in canonical-
-helper coverage rather than metric coverage. The simplest way to audit
-is to regenerate the extracted list:
-
-```bash
-# from repo root
-python3 - <<'PY'
-import re
-from pathlib import Path
-pat = re.compile(r'(?:HistogramOpts|Opts)::new\(\s*"([A-Za-z0-9_]+)"')
-for f in sorted(Path("crates").glob("*/src/metrics.rs")):
-    for m in pat.finditer(f.read_text()):
-        print(m.group(1))
-PY
-```
-
-— and diff the result against the row count above (154).
+This page is written by hand, and `cargo xtask check` (run by CI) keeps
+it honest. It reads every metric the code creates (`Opts::new`,
+`HistogramOpts::new` or a metric type's `new`, outside tests, with any
+`.namespace(..)` or `.subsystem(..)` joined on as Prometheus does) and
+fails when one has no row here, when a row names a metric nothing
+creates, or when the totals in the introduction are wrong. When you add
+a metric, add its row in the same PR; run `cargo xtask check` to see
+what is missing.

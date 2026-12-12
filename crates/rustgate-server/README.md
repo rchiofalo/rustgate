@@ -838,8 +838,8 @@ No functions: this module only declares types, constants or child modules.
 | [`warn_http_disabled`](src/setup.rs) | fn |  | pub(crate) | Warn when --http-config is set but the `http` feature is disabled. (`cfg(not(feature = "http"))`) |
 | [`start_lattice`](src/setup.rs) | async fn |  | pub(crate) | Start the Anduril Lattice bridge. (`cfg(feature = "lattice")`) |
 | [`warn_lattice_disabled`](src/setup.rs) | fn |  | pub(crate) | Warn when --lattice-config is set but the `lattice` feature is disabled. (`cfg(not(feature = "lattice"))`) |
-| [`init_foundry_scaffold`](src/setup.rs) | fn |  | pub(crate) | Initialise the Foundry bridge scaffold. (`cfg(feature = "foundry")`) |
-| [`init_dds_scaffold`](src/setup.rs) | fn |  | pub(crate) | Initialise the DDS bridge scaffold. (`cfg(feature = "dds")`) |
+| [`init_foundry_scaffold`](src/setup.rs) | fn |  | pub(crate) | (`cfg(feature = "foundry")`) |
+| [`init_dds_scaffold`](src/setup.rs) | fn |  | pub(crate) | (`cfg(feature = "dds")`) |
 | [`start_ogc_sensorthings`](src/setup.rs) | async fn |  | pub(crate) | Start the OGC SensorThings v1.0 polling client. (`cfg(feature = "ogc-sensorthings")`) |
 | [`warn_ogc_sensorthings_disabled`](src/setup.rs) | fn |  | pub(crate) | Warn when --ogc-sensorthings-config is set but the `ogc-sensorthings` feature is disabled. (`cfg(not(feature = "ogc-sensorthings"))`) |
 | [`activate_crypto_policy`](src/setup.rs) | fn |  | pub(crate) | Resolve the crypto profile (see `Cli::crypto_policy`), install it as the process-default rustls provider, check the client certificates rustgate presents on outbound connections, and report the policy (#1834). |

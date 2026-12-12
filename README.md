@@ -299,7 +299,9 @@ carries the same graph. Nobody edits them by hand: change the code or a
 manifest, run `cargo xtask sync`, and commit. CI runs
 `cargo xtask check` and fails when any of it is out of date, when two
 or more modules of a crate use each other in a loop, or when a public
-function has no doc comment.
+function has no doc comment. The same check keeps the command-line,
+feature, audit-event and metric references in `docs/` in step with the
+code; see [Repository checks](CONTRIBUTING.md#repository-checks-cargo-xtask).
 
 | Crate | Purpose |
 |-------|---------|

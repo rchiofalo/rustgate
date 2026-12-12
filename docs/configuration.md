@@ -2,6 +2,8 @@
 
 All rustgate configuration is done through CLI flags or environment variables. CLI flags take precedence over environment variables. In Kubernetes, the Helm chart maps `values.yaml` entries to environment variables.
 
+This page explains the main settings and how they fit together. For every flag, with its environment variable, default and Cargo feature, see the [command-line reference](cli-reference.md), which is generated from the server's source and checked in CI.
+
 ## CLI Flags and Environment Variables
 
 ### Core
