@@ -194,7 +194,7 @@ impl MlDsaCa {
             ));
         };
         let key = parse_ca_key(pkcs8.secret_pkcs8_der())?;
-        let cert_der = crate::signing::ca_cert_for_key(
+        let cert_der = crate::ca_cert::ca_cert_for_key(
             ca_certs_pem,
             &MlDsaPublicKey(key.public_key().as_ref()),
         )?
@@ -230,7 +230,7 @@ impl MlDsaCa {
                     .to_string(),
             ));
         }
-        let crl_key_id = crate::revocation::ca_key_identifier(&cert);
+        let crl_key_id = crate::ca_cert::ca_key_identifier(&cert);
         let subject = cert.subject().as_raw().to_vec();
 
         let issuer = Issuer::from_ca_cert_der(

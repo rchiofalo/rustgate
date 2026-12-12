@@ -26,7 +26,7 @@ use crate::auth::Credentials;
 use crate::cms_bag;
 use crate::error::EnrollmentError;
 use crate::handlers::util::build_response;
-use crate::server::RateLimitCallback;
+use crate::rate_limit::RateLimitCallback;
 use crate::signing::CsrSigner;
 
 /// Content type for PKCS#7 certs-only responses (RFC 7030 §4.1.2).

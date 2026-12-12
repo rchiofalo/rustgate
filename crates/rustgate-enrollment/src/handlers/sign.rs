@@ -13,8 +13,8 @@ use rustgate_resilience::SlidingWindowLimiter;
 
 use super::util::{build_response, extract_param};
 use crate::auth::Credentials;
+use crate::rate_limit::RateLimitCallback;
 use crate::response;
-use crate::server::RateLimitCallback;
 use crate::signing::CsrSigner;
 
 /// Handle the `/Marti/api/tls/config` endpoint.

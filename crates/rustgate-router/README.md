@@ -238,7 +238,6 @@ flowchart LR
   c_m_20_lib_20_ -.-> c_m_20_lib_20_throttle
   c_m_20_lib_20_dedup -.-> c_m_20_lib_20_replay
   c_m_20_lib_20_egress -.-> c_m_20_lib_20_obligations
-  c_m_20_lib_20_egress -.-> c_m_20_lib_20_router
   c_m_20_lib_20_revocation__sweep -.-> c_m_20_lib_20_router
   c_m_20_lib_20_router -.-> c_m_20_lib_20_acl
   c_m_20_lib_20_router -.-> c_m_20_lib_20_cache
@@ -394,7 +393,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>obligations</code> (<code>src/obligations.rs</code>): 29 functions</summary>
+<summary><code>obligations</code> (<code>src/obligations.rs</code>): 30 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -427,6 +426,7 @@ No functions: this module only declares types, constants or child modules.
 | [`apply_strip_pii`](src/obligations.rs) | fn |  | private | Refs #857 — apply `Obligation::StripPii` via `rustgate_cot::cdi::strip_pii`. |
 | [`apply_degrade_position`](src/obligations.rs) | fn |  | private | Refs #857 — apply `Obligation::DegradePosition` via `rustgate_cot::cdi::degrade_position`. |
 | [`apply_inject_marking`](src/obligations.rs) | fn |  | private | Refs #857 — apply `Obligation::InjectMarking` via `rustgate_cot::cdi::inject_marking`. |
+| [`obligation_kind_label`](src/obligations.rs) | fn |  | pub(crate) | Map an `Obligation` variant to the small fixed-vocabulary label used by the `rustgate_obligation_applied_total{kind}` counter. |
 
 </details>
 
@@ -520,13 +520,12 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>router</code> (<code>src/router.rs</code>): 134 functions</summary>
+<summary><code>router</code> (<code>src/router.rs</code>): 133 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`new`](src/router.rs) | method | `AuthzEvalGuard` | private | Acquire the gauge slot. |
 | [`drop`](src/router.rs) | trait impl method | `Drop for AuthzEvalGuard` | trait |  |
-| [`obligation_kind_label`](src/router.rs) | fn |  | pub(crate) | Map an `Obligation` variant to the small fixed-vocabulary label used by the `rustgate_obligation_applied_total{kind}` counter. |
 | [`extract_cot_uid`](src/router.rs) | fn |  | private | Best-effort extraction of a CoT `uid="..."` attribute from a payload without doing a full XML parse. |
 | [`is_withheld`](src/router.rs) | fn |  | private | Emit one structured access-log event for a routed message. |
 | [`obligation_drop_reason`](src/router.rs) | fn |  | private | `message.dropped` / metric reason for an obligation error. |
