@@ -490,6 +490,11 @@ impl FederationManager {
                 None
             };
 
+        // The dynamic verifier and connector layer the live trust store
+        // over this, so it must be the CA file alone: with boot-time trust
+        // store certificates baked in, removing one would never take effect.
+        let base_ca_pem = ca_pem.clone();
+
         // Build merged CA PEM for components that can't use dynamic verification
         // (V2/tonic, initial outbound connector, adopt_peer).
         let ca_pem = if let Some(ref ts) = trust_store {
@@ -508,7 +513,7 @@ impl FederationManager {
         // that rebuilds its TLS config when CAs change.
         let connector: OutboundConnector = if let Some(ref ts) = self.trust_store {
             let ts_clone = Arc::clone(ts);
-            let base_ca = ca_pem.clone().into_bytes();
+            let base_ca = base_ca_pem.clone().into_bytes();
             let provider = Arc::new(move || {
                 let current_gen = ts_clone.generation();
                 let store = ts_clone
@@ -577,7 +582,7 @@ impl FederationManager {
             // without restarting the server.
             let server = if let Some(ref ts) = self.trust_store {
                 let ts_clone = Arc::clone(ts);
-                let base_ca = ca_pem.clone().into_bytes();
+                let base_ca = base_ca_pem.clone().into_bytes();
                 let crls = tls_config.crls().to_vec();
 
                 let dynamic_verifier = rustgate_tls::DynamicCertVerifier::new(
@@ -2811,6 +2816,80 @@ mod tests {
             .expect("start with empty trust store");
         assert!(manager.is_running());
 
+        manager.shutdown().await;
+    }
+
+    /// A CA in the trust store directory at startup can be removed at
+    /// runtime: the outbound connector stops trusting it on its next
+    /// connection. Boot-time trust store CAs used to be baked into the
+    /// connector's fixed base CA, so they stayed trusted until a restart.
+    #[tokio::test]
+    async fn boot_time_trust_store_ca_can_be_removed_at_runtime() {
+        use rustgate_test_utils::certs::TestCa;
+        use rustgate_tls::{TlsConfig, TlsListener};
+
+        let base_ca = TestCa::new("Base CA");
+        let partner_ca = TestCa::new("Partner CA");
+        let ours = base_ca.issue_client_cert("local-federate", &["Alpha"]);
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (cert_path, key_path, ca_path) = (
+            tmp.path().join("cert.pem"),
+            tmp.path().join("key.pem"),
+            tmp.path().join("ca.pem"),
+        );
+        let trust_dir = tmp.path().join("trust");
+        std::fs::create_dir_all(&trust_dir).expect("trust dir");
+        std::fs::write(&cert_path, &ours.cert_pem).expect("write cert");
+        write_secret_pem(&key_path, &ours.key_pem);
+        std::fs::write(&ca_path, &base_ca.cert_pem).expect("write ca");
+        std::fs::write(trust_dir.join("partner.pem"), &partner_ca.cert_pem).expect("partner");
+
+        let mut manager = FederationManager::new(FederationConfig {
+            federate_id: "boot-trust".into(),
+            cert_file: cert_path,
+            key_file: key_path,
+            ca_file: ca_path,
+            trust_store_dir: Some(trust_dir),
+            ..test_config()
+        });
+        let on_inbound: OnInbound = Arc::new(|_cn, _data, _trace| {});
+        manager.start(on_inbound).await.expect("start");
+
+        // A partner server whose certificate only the trust store vouches for.
+        let partner = partner_ca.issue_server_cert("localhost", &["localhost"]);
+        let tls = TlsConfig::from_pem(&partner.cert_pem, &partner.key_pem, &base_ca.cert_pem)
+            .expect("partner tls");
+        let listener = TlsListener::bind("127.0.0.1:0", &tls).await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = tokio::spawn(async move {
+            let mut sessions = Vec::new();
+            while let Ok(session) = listener.accept().await {
+                sessions.push(session);
+            }
+        });
+
+        let connector = manager.connector.clone().expect("connector");
+        let first = connector.connect(addr, "localhost").await;
+        assert!(
+            first.is_ok(),
+            "partner CA is trusted at boot: {:?}",
+            first.err()
+        );
+
+        let trust_store = Arc::clone(manager.trust_store().expect("trust store"));
+        assert!(matches!(
+            trust_store
+                .remove_certificate("Partner CA")
+                .expect("remove"),
+            crate::trust_store::Removal::Removed(_)
+        ));
+        assert!(
+            connector.connect(addr, "localhost").await.is_err(),
+            "a removed boot-time CA must not be trusted"
+        );
+
+        server.abort();
         manager.shutdown().await;
     }
 

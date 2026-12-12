@@ -90,8 +90,12 @@ pub type JwkSetFn = Arc<dyn Fn() -> Option<JwkSet> + Send + Sync>;
 pub struct ApiState<S: FederateStore> {
     /// The federation peer store.
     pub store: Arc<std::sync::RwLock<S>>,
-    /// The CA trust store.
-    pub trust_store: Arc<TrustStore>,
+    /// The federation manager's live CA trust store
+    /// ([`crate::manager::FederationManager::trust_store`]), so that a
+    /// certificate added or removed here changes what its verifiers
+    /// trust. `None` when no trust store directory is configured; the
+    /// certificate routes then answer `503`.
+    pub trust_store: Option<Arc<TrustStore>>,
     /// A closure that returns the current federation status snapshot.
     pub status_fn: Arc<dyn Fn() -> FederationStatus + Send + Sync>,
     /// A closure that returns a specific peer's status by ID.
@@ -222,7 +226,7 @@ mod tests {
 
         ApiState {
             store: Arc::new(std::sync::RwLock::new(store)),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: Arc::new(|| FederationStatus {
                 running: true,
                 v1_server_active: true,
@@ -341,7 +345,7 @@ mod tests {
 
         let state = ApiState {
             store: Arc::new(std::sync::RwLock::new(store)),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: Arc::new(|| FederationStatus {
                 running: true,
                 v1_server_active: true,
@@ -639,7 +643,7 @@ mod tests {
 
         let state = ApiState {
             store: Arc::new(std::sync::RwLock::new(FileStore::new(None))),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: Arc::new(|| FederationStatus {
                 running: false,
                 v1_server_active: false,
@@ -915,7 +919,7 @@ mod tests {
         let jwks = JwkSet { keys: vec![jwk] };
         let state = ApiState {
             store: Arc::new(std::sync::RwLock::new(store)),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: Arc::new(|| FederationStatus {
                 running: false,
                 v1_server_active: false,
@@ -972,7 +976,7 @@ mod tests {
         let trust_store = TrustStore::new(None);
         let state = ApiState {
             store: Arc::new(std::sync::RwLock::new(store)),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: state.status_fn.clone(),
             peer_status_fn: state.peer_status_fn.clone(),
             jwks_fn: Arc::new(|| Some(crate::jwks::JwkSet { keys: vec![] })),

@@ -48,7 +48,7 @@ fn api_state_construction() {
 
     let state = ApiState {
         store: Arc::new(std::sync::RwLock::new(store)),
-        trust_store: Arc::new(trust_store),
+        trust_store: Some(Arc::new(trust_store)),
         status_fn: Arc::new(|| FederationStatus {
             running: false,
             v1_server_active: false,
@@ -100,7 +100,7 @@ fn make_state() -> ApiState<FileStore> {
 
     ApiState {
         store: Arc::new(std::sync::RwLock::new(store)),
-        trust_store: Arc::new(trust_store),
+        trust_store: Some(Arc::new(trust_store)),
         status_fn: Arc::new(|| FederationStatus {
             running: true,
             v1_server_active: true,

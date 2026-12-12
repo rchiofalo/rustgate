@@ -14,7 +14,7 @@ use super::ApiState;
 use super::helpers::{json_created, json_error, json_ok};
 use super::types::{CreateFederateRequest, SetRoutingModeRequest, UpdateFederateRequest};
 use crate::store::{FederateInfo, FederateStore, FederateUpdate};
-use crate::trust_store::{CertInfo, Removal};
+use crate::trust_store::{CertInfo, Removal, TrustStore};
 
 // ── Connection handlers ─────────────────────────────────────────────
 
@@ -230,10 +230,31 @@ pub(crate) fn handle_set_routing_mode<S: FederateStore>(
 
 // ── Certificate handlers ────────────────────────────────────────────
 
+/// The live trust store, or the `503` answer when none is configured.
+// justification: the error is the finished HTTP response every handler
+// returns as-is; boxing it would add an allocation on an error path that
+// only exists to be returned immediately.
+#[allow(clippy::result_large_err)]
+fn live_trust_store<S: FederateStore>(
+    state: &ApiState<S>,
+) -> Result<&TrustStore, Response<Full<Bytes>>> {
+    state.trust_store.as_deref().ok_or_else(|| {
+        json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no federation trust store directory is configured \
+             (--federation-trust-store-dir), so certificates cannot be managed at runtime",
+        )
+    })
+}
+
 pub(crate) fn handle_list_certificates<S: FederateStore>(
     state: &ApiState<S>,
 ) -> Response<Full<Bytes>> {
-    match state.trust_store.list_certificates() {
+    let trust_store = match live_trust_store(state) {
+        Ok(ts) => ts,
+        Err(resp) => return resp,
+    };
+    match trust_store.list_certificates() {
         Ok(certs) => json_ok(&certs),
         Err(e) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -249,7 +270,11 @@ pub(crate) fn handle_add_certificate<S: FederateStore>(
     if body.is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "PEM body is required");
     }
-    match state.trust_store.add_certificate_from_pem(body) {
+    let trust_store = match live_trust_store(state) {
+        Ok(ts) => ts,
+        Err(resp) => return resp,
+    };
+    match trust_store.add_certificate_from_pem(body) {
         Ok(info) => json_created(&info),
         Err(e) => json_error(StatusCode::BAD_REQUEST, &format!("{e}")),
     }
@@ -276,7 +301,11 @@ pub(crate) fn handle_get_certificate<S: FederateStore>(
     state: &ApiState<S>,
     id: &str,
 ) -> Response<Full<Bytes>> {
-    match state.trust_store.find_certificates(id) {
+    let trust_store = match live_trust_store(state) {
+        Ok(ts) => ts,
+        Err(resp) => return resp,
+    };
+    match trust_store.find_certificates(id) {
         Ok(matches) => match matches.as_slice() {
             [] => json_error(StatusCode::NOT_FOUND, "certificate not found"),
             [info] => json_ok(info),
@@ -294,7 +323,11 @@ pub(crate) fn handle_delete_certificate<S: FederateStore>(
     state: &ApiState<S>,
     id: &str,
 ) -> Response<Full<Bytes>> {
-    match state.trust_store.remove_certificate(id) {
+    let trust_store = match live_trust_store(state) {
+        Ok(ts) => ts,
+        Err(resp) => return resp,
+    };
+    match trust_store.remove_certificate(id) {
         Ok(Removal::Removed(info)) => json_ok(&serde_json::json!({
             "deleted": info.common_name,
             "fingerprint": info.fingerprint,
@@ -329,7 +362,11 @@ pub(crate) fn handle_stats<S: FederateStore>(state: &ApiState<S>) -> Response<Fu
         "running": status.running,
         "messages_sent": total_sent,
         "messages_received": total_recv,
-        "certificates": state.trust_store.count().unwrap_or(0),
+        "certificates": state
+            .trust_store
+            .as_ref()
+            .and_then(|ts| ts.count().ok())
+            .unwrap_or(0),
     });
 
     json_ok(&stats)
@@ -475,7 +512,7 @@ mod tests {
     ) -> ApiState<FileStore> {
         ApiState {
             store: Arc::new(std::sync::RwLock::new(FileStore::new(None))),
-            trust_store: Arc::new(TrustStore::new(None)),
+            trust_store: Some(Arc::new(TrustStore::new(None))),
             status_fn,
             peer_status_fn,
             jwks_fn: Arc::new(|| None),
@@ -882,7 +919,12 @@ mod tests {
         );
         // The trust store must remain empty — no side effect on the empty-body path.
         assert_eq!(
-            state.trust_store.count().expect("trust_store count"),
+            state
+                .trust_store
+                .as_ref()
+                .expect("trust store")
+                .count()
+                .expect("trust_store count"),
             0,
             "empty-body rejection must not insert into trust store",
         );
@@ -902,7 +944,12 @@ mod tests {
         );
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
         assert_eq!(
-            state.trust_store.count().expect("trust_store count"),
+            state
+                .trust_store
+                .as_ref()
+                .expect("trust store")
+                .count()
+                .expect("trust_store count"),
             0,
             "malformed-PEM rejection must not insert into trust store",
         );
@@ -1076,7 +1123,15 @@ mod tests {
                 "{body}"
             );
         }
-        assert_eq!(state.trust_store.count().expect("count"), 2);
+        assert_eq!(
+            state
+                .trust_store
+                .as_ref()
+                .expect("trust store")
+                .count()
+                .expect("count"),
+            2
+        );
 
         let resp = handle_get_certificate(&state, &fingerprints[0]);
         assert_eq!(resp.status(), StatusCode::OK);
@@ -1089,6 +1144,14 @@ mod tests {
         // One left, so the CN is unambiguous again.
         let resp = handle_delete_certificate(&state, "Rollover CA");
         assert_eq!(resp.status(), StatusCode::OK);
-        assert_eq!(state.trust_store.count().expect("count"), 0);
+        assert_eq!(
+            state
+                .trust_store
+                .as_ref()
+                .expect("trust store")
+                .count()
+                .expect("count"),
+            0
+        );
     }
 }

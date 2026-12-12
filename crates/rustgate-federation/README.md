@@ -329,7 +329,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-571 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+572 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -1193,7 +1193,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>api::handlers</code> (<code>src/api/handlers.rs</code>, <code>cfg(feature = "api")</code>): 17 functions</summary>
+<summary><code>api::handlers</code> (<code>src/api/handlers.rs</code>, <code>cfg(feature = "api")</code>): 18 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -1206,6 +1206,7 @@ No functions: this module only declares types, constants or child modules.
 | [`handle_delete_federate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_enable_federate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_set_routing_mode`](src/api/handlers.rs) | fn |  | pub(crate) |  |
+| [`live_trust_store`](src/api/handlers.rs) | fn |  | private | The live trust store, or the `503` answer when none is configured. |
 | [`handle_list_certificates`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_add_certificate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`ambiguous_certificate`](src/api/handlers.rs) | fn |  | private | The 409 answer for a common name several certificates share. |
