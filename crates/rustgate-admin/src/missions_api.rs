@@ -150,7 +150,7 @@ fn map_error(err: &MissionsError) -> (StatusCode, String) {
         MissionsError::Manifest(msg) => {
             (StatusCode::BAD_REQUEST, format!("manifest invalid: {msg}"))
         }
-        MissionsError::Hmac(_) => (
+        MissionsError::Hmac(_) | MissionsError::Tampered { .. } => (
             StatusCode::INTERNAL_SERVER_ERROR,
             "package integrity verification failed".to_string(),
         ),

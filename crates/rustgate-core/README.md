@@ -228,7 +228,7 @@ No functions: this module only declares types, constants or child modules.
 | [`federation_event_rejected`](src/audit.rs) | fn |  | pub | Record rejection of a federated event during unary RPC handling. |
 | [`enrollment_signed`](src/audit.rs) | fn |  | pub | Record an enrollment CSR signing event. |
 | [`enrollment_sign_failed`](src/audit.rs) | fn |  | pub | Record an enrollment CSR signing failure. |
-| [`package_download_refused`](src/audit.rs) | fn |  | pub | Record a data package the enrollment server refused to serve. |
+| [`package_download_refused`](src/audit.rs) | fn |  | pub | Record a data package the enrollment server or the mission package store refused to serve. |
 | [`enrollment_auth_failed`](src/audit.rs) | fn |  | pub | Record an enrollment authentication failure. |
 | [`federation_config_changed`](src/audit.rs) | fn |  | pub | Record a federation API configuration change. |
 | [`crl_reload_success`](src/audit.rs) | fn |  | pub | Record a CRL reload success. |

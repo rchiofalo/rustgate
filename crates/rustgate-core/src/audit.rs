@@ -567,13 +567,18 @@ pub fn enrollment_sign_failed(username: &str, client_uid: &str, error: &str) {
     );
 }
 
-/// Record a data package the enrollment server refused to serve.
+/// Record a data package the enrollment server or the mission package
+/// store refused to serve.
 ///
 /// `reason` is one of:
 /// - `content_mismatch`: the package no longer matches the SHA-256 it is
 ///   stored under.
 /// - `metadata_mismatch`: the metadata records a different hash from the
 ///   one it is stored under (copied from another package, or edited).
+/// - `tag_mismatch`: mission packages only; the metadata's integrity tag
+///   does not verify, or the metadata does not parse.
+/// - `media_type_mismatch`: mission packages only; the metadata names a
+///   media type the store never writes.
 /// - `signature_malformed`: the stored signature is not valid base64.
 /// - `signature_mismatch`: the CA recorded as its signer is configured but
 ///   the signature does not match.
