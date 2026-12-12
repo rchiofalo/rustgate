@@ -154,6 +154,9 @@ pub struct XmlStreamCodec {
 }
 
 impl LengthPrefixedCodec {
+    /// Creates a codec using a big-endian length header of `header_size` and the default frame cap.
+    ///
+    /// The cap is `MAX_FRAME_SIZE`; tighten it with [`Self::with_max_frame_size`].
     pub fn new(header_size: HeaderSize) -> Self {
         Self {
             header_size,
@@ -506,6 +509,8 @@ impl Encoder<BytesMut> for HeaderLengthCodec {
 }
 
 impl XmlStreamCodec {
+    /// Creates a codec that frames a stream of top-level XML elements, starting at nesting depth
+    /// zero.
     pub fn new() -> Self {
         Self::default()
     }
@@ -713,6 +718,8 @@ impl Encoder<BytesMut> for XmlStreamCodec {
 pub struct LineDelimitedCodec;
 
 impl LineDelimitedCodec {
+    /// Creates a codec that frames newline-terminated lines, stripping the `\n` or `\r\n`
+    /// terminator.
     pub fn new() -> Self {
         Self
     }

@@ -598,8 +598,8 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`serialize`](src/jwks_client.rs) | fn |  | pub |  |
-| [`deserialize`](src/jwks_client.rs) | fn |  | pub |  |
+| [`serialize`](src/jwks_client.rs) | fn |  | pub | Serializes a `Duration` as whole seconds, dropping any fractional part. |
+| [`deserialize`](src/jwks_client.rs) | fn |  | pub | Deserializes a non-negative integer number of seconds into a `Duration`. |
 
 </details>
 
