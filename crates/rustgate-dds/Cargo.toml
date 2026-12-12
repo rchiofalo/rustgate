@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-dds"
-description = "DDS Pub/Sub bridge (NGVA / VICTORY) — bridge trait + mock + wiring scaffold for the in-vehicle DDS data bus"
+description = "DDS bridge for NGVA (STANAG 4754) / VICTORY in-vehicle data buses: bridge trait, mock, NGVA Land Data Model mapping, and a rustdds / ROS 2 backend behind `dds-real`"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

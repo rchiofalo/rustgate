@@ -227,8 +227,8 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 | Crate | Purpose |
 |---|---|
-| [`rustgate-dds`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-dds/README.md) | DDS Pub/Sub bridge (NGVA / VICTORY) — bridge trait + mock + wiring scaffold for the in-vehicle DDS data bus |
-| [`rustgate-foundry`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-foundry/README.md) | Bidirectional REST/WebSocket bridge between rustgate entities and Palantir Foundry / Gotham ontology objects |
+| [`rustgate-dds`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-dds/README.md) | DDS bridge for NGVA (STANAG 4754) / VICTORY in-vehicle data buses: bridge trait, mock, NGVA Land Data Model mapping, and a rustdds / ROS 2 backend behind `dds-real` |
+| [`rustgate-foundry`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-foundry/README.md) | Bridge between rustgate entities and Palantir Foundry / Gotham ontology objects: bridge trait, entity mapper and in-memory mock; no live Foundry client yet |
 | [`rustgate-lattice`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-lattice/README.md) | Anduril Lattice bidirectional adapter: bridge trait, mock backend and router wiring (no live Lattice backend yet) |
 | [`rustgate-ogc-sensorthings`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-ogc-sensorthings/README.md) | OGC SensorThings API v1.0 client: polls a SensorThings server over HTTP for IoT sensor data, with optional MQTT push |
 
@@ -255,7 +255,7 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 | [`rustgate-meshtastic`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-meshtastic/README.md) | Meshtastic / LoRa compact-protobuf codec for position and chat messages on mesh radios |
 | [`rustgate-nffi`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nffi/README.md) | NFFI (NATO Friendly Force Information, STANAG 5527) Blue Force Tracking XML codec for rustgate |
 | [`rustgate-sapient`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-sapient/README.md) | SAPIENT (BSI Flex 335, NATO/UK MOD) autonomous-sensor-network protobuf codec for rustgate |
-| [`rustgate-stanag4586`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-stanag4586/README.md) | STANAG 4586 LOI 2-3 telemetry codec for NATO UAS interoperability |
+| [`rustgate-stanag4586`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-stanag4586/README.md) | STANAG 4586 codec for NATO UAS interoperability: LOI 2-3 telemetry and LOI 4 vehicle commands |
 | [`rustgate-vmf`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-vmf/README.md) | VMF (Variable Message Format, MIL-STD-6017) bit-level codec for rustgate |
 
 ## Foundation
