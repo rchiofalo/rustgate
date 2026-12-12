@@ -26,8 +26,12 @@
 //! ### Certificates
 //! - `GET    /api/federation/certificates`      -- list trusted CA certificates
 //! - `POST   /api/federation/certificates`      -- upload CA certificate (PEM body)
-//! - `GET    /api/federation/certificates/{cn}` -- get certificate info
-//! - `DELETE /api/federation/certificates/{cn}` -- remove certificate
+//! - `GET    /api/federation/certificates/{id}` -- get certificate info
+//! - `DELETE /api/federation/certificates/{id}` -- remove certificate
+//!
+//! `{id}` is a SHA-256 fingerprint (colon-separated or plain hex) or a
+//! common name. A common name several certificates share answers `409`
+//! listing their fingerprints.
 //!
 //! ### Status
 //! - `GET /api/federation/stats`  -- aggregated statistics

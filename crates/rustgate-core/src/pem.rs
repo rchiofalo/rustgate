@@ -23,6 +23,21 @@ use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
 use crate::error::{ConfigError, Result, RustgateError};
 
+/// Encode one DER certificate as a PEM `CERTIFICATE` block: base64 in
+/// 64-character lines, as RFC 7468 requires, ending in a newline.
+pub fn encode_certificate(der: &[u8]) -> String {
+    let body = crate::b64::encode(der);
+    let mut out = String::with_capacity(body.len() + body.len() / 64 + 64);
+    out.push_str("-----BEGIN CERTIFICATE-----\n");
+    for line in body.as_bytes().chunks(64) {
+        // Base64 output is ASCII, so every chunk is valid UTF-8.
+        out.push_str(&String::from_utf8_lossy(line));
+        out.push('\n');
+    }
+    out.push_str("-----END CERTIFICATE-----\n");
+    out
+}
+
 /// Parse PEM-encoded certificates into DER form.
 ///
 /// Accepts one or more `CERTIFICATE` blocks. Returns
@@ -302,6 +317,21 @@ mod tests {
                 );
             }
             other => panic!("expected ConfigError::Other for garbage DER, got {other:?}"),
+        }
+    }
+
+    /// `encode_certificate` round-trips through `parse_certs`, keeps lines
+    /// within 64 characters, and matches rcgen's PEM for the same DER.
+    #[test]
+    fn encode_certificate_round_trips() {
+        let fx = fixture();
+        for pem in [&fx.ca_pem, &fx.leaf_cert_pem] {
+            let der = parse_certs(pem.as_bytes()).unwrap().remove(0);
+            let encoded = encode_certificate(der.as_ref());
+            assert!(encoded.lines().all(|line| line.len() <= 64), "{encoded}");
+            assert!(encoded.ends_with("-----END CERTIFICATE-----\n"));
+            assert_eq!(parse_certs(encoded.as_bytes()).unwrap(), vec![der]);
+            assert_eq!(encoded.replace("\r\n", "\n"), pem.replace("\r\n", "\n"));
         }
     }
 }

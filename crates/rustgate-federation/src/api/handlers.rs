@@ -14,6 +14,7 @@ use super::ApiState;
 use super::helpers::{json_created, json_error, json_ok};
 use super::types::{CreateFederateRequest, SetRoutingModeRequest, UpdateFederateRequest};
 use crate::store::{FederateInfo, FederateStore, FederateUpdate};
+use crate::trust_store::{CertInfo, Removal};
 
 // ── Connection handlers ─────────────────────────────────────────────
 
@@ -254,13 +255,33 @@ pub(crate) fn handle_add_certificate<S: FederateStore>(
     }
 }
 
+/// The 409 answer for a common name several certificates share.
+fn ambiguous_certificate(matches: &[CertInfo]) -> Response<Full<Bytes>> {
+    json_error(
+        StatusCode::CONFLICT,
+        &format!(
+            "{} certificates share this common name; use a fingerprint: {}",
+            matches.len(),
+            matches
+                .iter()
+                .map(|info| info.fingerprint.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    )
+}
+
+/// `id` is a SHA-256 fingerprint or a common name.
 pub(crate) fn handle_get_certificate<S: FederateStore>(
     state: &ApiState<S>,
-    cn: &str,
+    id: &str,
 ) -> Response<Full<Bytes>> {
-    match state.trust_store.get_certificate_info(cn) {
-        Ok(Some(info)) => json_ok(&info),
-        Ok(None) => json_error(StatusCode::NOT_FOUND, "certificate not found"),
+    match state.trust_store.find_certificates(id) {
+        Ok(matches) => match matches.as_slice() {
+            [] => json_error(StatusCode::NOT_FOUND, "certificate not found"),
+            [info] => json_ok(info),
+            _ => ambiguous_certificate(&matches),
+        },
         Err(e) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("trust store lock poisoned: {e}"),
@@ -268,13 +289,25 @@ pub(crate) fn handle_get_certificate<S: FederateStore>(
     }
 }
 
+/// `id` is a SHA-256 fingerprint or a common name.
 pub(crate) fn handle_delete_certificate<S: FederateStore>(
     state: &ApiState<S>,
-    cn: &str,
+    id: &str,
 ) -> Response<Full<Bytes>> {
-    match state.trust_store.remove_certificate(cn) {
-        Ok(true) => json_ok(&serde_json::json!({ "deleted": cn })),
-        Ok(false) => json_error(StatusCode::NOT_FOUND, "certificate not found"),
+    match state.trust_store.remove_certificate(id) {
+        Ok(Removal::Removed(info)) => json_ok(&serde_json::json!({
+            "deleted": info.common_name,
+            "fingerprint": info.fingerprint,
+        })),
+        Ok(Removal::NotPersisted(_, error)) => json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!(
+                "certificate is no longer trusted, but removing it from disk failed, so it will \
+                 be trusted again after a restart: {error}"
+            ),
+        ),
+        Ok(Removal::NotFound) => json_error(StatusCode::NOT_FOUND, "certificate not found"),
+        Ok(Removal::Ambiguous(matches)) => ambiguous_certificate(&matches),
         Err(e) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("trust store lock poisoned: {e}"),
@@ -1009,5 +1042,53 @@ mod tests {
             .and_then(|v| v.as_array())
             .expect("data must be array");
         assert!(arr.is_empty(), "fresh trust store must produce empty array");
+    }
+
+    /// A common name two CAs share answers 409 with both fingerprints;
+    /// each is then addressed by its fingerprint.
+    #[tokio::test]
+    async fn shared_cn_is_a_conflict_until_addressed_by_fingerprint() {
+        use rustgate_test_utils::certs::TestCa;
+
+        let state = make_default_state();
+        let mut fingerprints = Vec::new();
+        for _ in 0..2 {
+            let ca = TestCa::new("Rollover CA");
+            let resp = handle_add_certificate(&state, ca.cert_pem.as_bytes());
+            assert_eq!(resp.status(), StatusCode::CREATED);
+            let body = body_json(resp).await;
+            fingerprints.push(
+                body["data"]["fingerprint"]
+                    .as_str()
+                    .expect("fp")
+                    .to_string(),
+            );
+        }
+
+        for resp in [
+            handle_get_certificate(&state, "Rollover CA"),
+            handle_delete_certificate(&state, "Rollover CA"),
+        ] {
+            assert_eq!(resp.status(), StatusCode::CONFLICT);
+            let body = String::from_utf8(body_bytes(resp).await.to_vec()).expect("utf-8");
+            assert!(
+                fingerprints.iter().all(|fp| body.contains(fp.as_str())),
+                "{body}"
+            );
+        }
+        assert_eq!(state.trust_store.count().expect("count"), 2);
+
+        let resp = handle_get_certificate(&state, &fingerprints[0]);
+        assert_eq!(resp.status(), StatusCode::OK);
+        let resp = handle_delete_certificate(&state, &fingerprints[0]);
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            body_json(resp).await["data"]["fingerprint"],
+            fingerprints[0]
+        );
+        // One left, so the CN is unambiguous again.
+        let resp = handle_delete_certificate(&state, "Rollover CA");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(state.trust_store.count().expect("count"), 0);
     }
 }
