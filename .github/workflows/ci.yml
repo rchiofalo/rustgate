@@ -25,6 +25,19 @@ env:
   # https://github.com/nats-io/nats-server/releases for the tarball checksum.
   NATS_SERVER_VERSION: "2.10.24"
   NATS_SERVER_SHA256: "ee6500f364e3a741b496ae0296c04f2a9d53bbaabac457104ac74596b4a59d85"
+  # Every optional feature, for the clippy, docs, test, doc-test, coverage
+  # and MSRV jobs. One list, so no job lints or tests less than another;
+  # `check-features` covers the combinations. Left out: `fips` (own job,
+  # needs Go and cmake), `jemalloc` (platform allocator), `post-quantum`
+  # (a no-op since ADR 0037), and the `*-real` partner backends, which
+  # conflict with their `*-mock` counterparts.
+  #
+  # The workspace test and coverage runs drop `cedar`: cedar-policy-core
+  # turns on serde_json's `preserve_order`, and feature unification would
+  # then reorder the JSON that the config-schema drift guard and the
+  # operator snapshot tests compare byte for byte. Cedar's tests (all in
+  # rustgate-authz) run in their own step instead.
+  FULL_FEATURES: nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http,schema,marti-compat,missions,video,correlation,guard,mesh-routing,peer-discovery,mldsa-certs,ocsp,spiffe,cedar,inference-mock,management-api,lattice-mock,foundry-mock,dds-mock,ogc-sensorthings,meshtastic,sapient
 
 jobs:
   commit-lint:
@@ -190,11 +203,11 @@ jobs:
       - name: Install protoc
         run: bash scripts/install-protoc.sh
 
-      - name: Clippy (all features)
-        run: cargo clippy --locked --workspace --all-targets --features nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http
+      - name: Clippy (FULL_FEATURES)
+        run: cargo clippy --locked --workspace --all-targets --features "$FULL_FEATURES"
 
       - name: Build documentation
-        run: cargo doc --workspace --no-deps --features nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http
+        run: cargo doc --workspace --no-deps --features "$FULL_FEATURES"
 
   check-features:
     if: github.event.pull_request.draft == false || github.event_name == 'push'
@@ -377,13 +390,9 @@ jobs:
           rustc --version | grep -F '1.99' >/dev/null
 
       - name: Cargo check at MSRV (production feature set)
-        # Feature set must stay in sync with the `clippy`, `check-features`,
-        # and `test` jobs above so MSRV coverage matches what we actually
-        # ship. Drift between this list and those jobs creates MSRV blind
-        # spots — a feature only checked here would not be MSRV-verified
-        # if it were ever removed from this list, and a feature only
-        # checked elsewhere would not be MSRV-verified at all.
-        run: cargo check --locked --workspace --features nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http
+        # The same FULL_FEATURES list as the `clippy` and `test` jobs, so
+        # every feature they cover is also MSRV-verified.
+        run: cargo check --locked --workspace --features "$FULL_FEATURES"
 
   test:
     if: github.event.pull_request.draft == false || github.event_name == 'push'
@@ -438,7 +447,11 @@ jobs:
         # = "schema")]`) actually compiles and runs here — it re-emits the
         # JSON schema and asserts the checked-in `schemas/rustgate-v0.8.json`
         # matches byte-for-byte, catching a forgotten regen in CI.
-        run: cargo nextest run --locked --workspace --features nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http,schema,marti-compat,missions,video,correlation
+        run: cargo nextest run --locked --workspace --features "${FULL_FEATURES/,cedar/}"
+
+      - name: Test the Cedar policy backend
+        # Kept out of the workspace run above; see FULL_FEATURES.
+        run: cargo nextest run --locked -p rustgate-authz --features cedar
 
       - name: Test federation JWKS client
         # `jwks` is not enabled by any rustgate-server feature, so the
@@ -455,7 +468,7 @@ jobs:
         run: cargo nextest run --locked --release -p rustgate-authz --run-ignored all perf_budget
 
       - name: Run doc tests
-        run: cargo test --locked --workspace --doc --features nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http,marti-compat,missions,video,correlation
+        run: cargo test --locked --workspace --doc --features "$FULL_FEATURES"
 
   coverage:
     if: github.event.pull_request.draft == false || github.event_name == 'push'
@@ -523,7 +536,7 @@ jobs:
         # up front because cargo-llvm-cov does not auto-mkdir --output-path.
         run: |
           mkdir -p coverage
-          cargo llvm-cov --locked --workspace --features nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http,marti-compat,missions,video,correlation --cobertura --output-path coverage/cobertura.xml nextest
+          cargo llvm-cov --locked --workspace --features "${FULL_FEATURES/,cedar/}" --cobertura --output-path coverage/cobertura.xml nextest
 
       - name: Enforce line-coverage floor
         # Ratchet gate (SEC-17): fail the build if workspace line coverage
