@@ -48,8 +48,7 @@ pub fn init(registry: &Registry) -> prometheus::Result<()> {
         Opts::new(
             "rustgate_operator_reconcile_total",
             "Reconcile attempts, partitioned by outcome.",
-        )
-        .namespace("rustgate"),
+        ),
         &["result"],
     )?;
     registry.register(Box::new(reconcile_total.clone()))?;
@@ -60,7 +59,6 @@ pub fn init(registry: &Registry) -> prometheus::Result<()> {
             "rustgate_operator_reconcile_duration_seconds",
             "Wall-clock time spent in a single reconcile pass.",
         )
-        .namespace("rustgate")
         .buckets(vec![
             0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0
         ]),
@@ -72,40 +70,30 @@ pub fn init(registry: &Registry) -> prometheus::Result<()> {
         Opts::new(
             "rustgate_operator_apply_total",
             "Server-side-apply attempts, partitioned by object kind and outcome.",
-        )
-        .namespace("rustgate"),
+        ),
         &["kind", "result"],
     )?;
     registry.register(Box::new(apply_total.clone()))?;
     let _ = APPLY_TOTAL.set(apply_total);
 
-    let clusters_total = register_int_gauge!(
-        Opts::new(
-            "rustgate_operator_clusters_total",
-            "Number of RustgateCluster resources the operator currently watches.",
-        )
-        .namespace("rustgate")
-    )?;
+    let clusters_total = register_int_gauge!(Opts::new(
+        "rustgate_operator_clusters_total",
+        "Number of RustgateCluster resources the operator currently watches.",
+    ))?;
     registry.register(Box::new(clusters_total.clone()))?;
     let _ = CLUSTERS_TOTAL.set(clusters_total);
 
-    let leader = register_int_gauge!(
-        Opts::new(
-            "rustgate_operator_leader",
-            "1 when this operator replica holds the leader lease, 0 otherwise.",
-        )
-        .namespace("rustgate")
-    )?;
+    let leader = register_int_gauge!(Opts::new(
+        "rustgate_operator_leader",
+        "1 when this operator replica holds the leader lease, 0 otherwise.",
+    ))?;
     registry.register(Box::new(leader.clone()))?;
     let _ = LEADER.set(leader);
 
-    let last_reconcile_ts = register_gauge!(
-        Opts::new(
-            "rustgate_operator_last_reconcile_timestamp_seconds",
-            "Unix time of the most recent successful reconcile across all clusters.",
-        )
-        .namespace("rustgate")
-    )?;
+    let last_reconcile_ts = register_gauge!(Opts::new(
+        "rustgate_operator_last_reconcile_timestamp_seconds",
+        "Unix time of the most recent successful reconcile across all clusters.",
+    ))?;
     registry.register(Box::new(last_reconcile_ts.clone()))?;
     let _ = LAST_RECONCILE_TS.set(last_reconcile_ts);
 
