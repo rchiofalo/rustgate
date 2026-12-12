@@ -65,6 +65,33 @@ pub struct Function {
     pub doc: Option<String>,
 }
 
+/// Public functions with no doc comment: the path to each (module, owner
+/// and name) and the file that defines it. `pub(crate)`, private and
+/// trait-impl methods are not public API and are left out.
+pub fn undocumented(mods: &[Module]) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for m in mods {
+        for f in m
+            .functions
+            .iter()
+            .filter(|f| f.visibility == "pub" && f.doc.is_none())
+        {
+            let mut path = String::new();
+            if !m.path.is_empty() {
+                path.push_str(&m.path);
+                path.push_str("::");
+            }
+            if let Some(owner) = &f.owner {
+                path.push_str(owner);
+                path.push_str("::");
+            }
+            path.push_str(&f.name);
+            out.push((path, m.file.clone()));
+        }
+    }
+    out
+}
+
 /// Read a target's module tree, starting at its root file.
 pub fn read(crate_dir: &Path, root_file: &Path) -> Result<Vec<Module>> {
     let text = read_source(root_file)?;
@@ -983,6 +1010,34 @@ fn use_tree(tree: &syn::UseTree, prefix: &mut Vec<String>, out: &mut Vec<Vec<Str
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undocumented_lists_only_public_functions_without_docs() {
+        let src = "\
+            /// Documented.\n\
+            pub fn documented() {}\n\
+            pub fn bare() {}\n\
+            pub(crate) fn internal() {}\n\
+            fn private() {}\n\
+            pub struct S;\n\
+            impl S { pub fn method(&self) {} }\n";
+        let module = Module {
+            path: "m".to_string(),
+            parent: None,
+            file: PathBuf::from("src/m.rs"),
+            cfg: Vec::new(),
+            uses: BTreeSet::new(),
+            functions: functions(src),
+        };
+        let names: Vec<String> = undocumented(&[module])
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
+        assert_eq!(
+            names,
+            vec!["m::bare".to_string(), "m::S::method".to_string()]
+        );
+    }
 
     fn functions(src: &str) -> Vec<Function> {
         let file = syn::parse_file(src).unwrap();
