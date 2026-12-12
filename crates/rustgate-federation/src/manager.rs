@@ -494,18 +494,8 @@ impl FederationManager {
         // (V2/tonic, initial outbound connector, adopt_peer).
         let ca_pem = if let Some(ref ts) = trust_store {
             let mut merged = ca_pem;
-            for cert_info in &ts.list_certificates()? {
-                if let Some(pem_bytes) = ts.get_certificate_pem(&cert_info.common_name)? {
-                    let pem_str = std::str::from_utf8(&pem_bytes).map_err(|e| {
-                        FederationError::other(format!(
-                            "trust store certificate '{}' contains invalid UTF-8: {e}",
-                            cert_info.common_name
-                        ))
-                    })?;
-                    merged.push('\n');
-                    merged.push_str(pem_str);
-                }
-            }
+            merged.push('\n');
+            merged.push_str(&ts.certificates_pem()?);
             merged
         } else {
             ca_pem
@@ -2845,15 +2835,8 @@ mod tests {
             .expect("add extra CA to trust store");
 
         let mut merged_ca = base_ca.cert_pem.clone();
-        for info in trust_store.list_certificates().expect("list certificates") {
-            if let Some(pem) = trust_store
-                .get_certificate_pem(&info.common_name)
-                .expect("get certificate pem")
-            {
-                merged_ca.push('\n');
-                merged_ca.push_str(std::str::from_utf8(&pem).expect("PEM is valid UTF-8"));
-            }
-        }
+        merged_ca.push('\n');
+        merged_ca.push_str(&trust_store.certificates_pem().expect("trust store PEM"));
 
         // Server uses merged CA — should accept clients from both CAs
         let tls_config =

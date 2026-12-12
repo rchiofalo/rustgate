@@ -317,6 +317,7 @@ flowchart LR
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_api_3a__3a_helpers
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_api_3a__3a_types
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_store
+  c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_trust__store
   c_m_20_lib_20_api_3a__3a_helpers -.-> c_m_20_lib_20_api_3a__3a_types
   c_m_20_lib_20_api_3a__3a_types -.-> c_m_20_lib_20_config
   class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_connector,c_m_20_lib_20_dedup,c_m_20_lib_20_error,c_m_20_lib_20_heartbeat,c_m_20_lib_20_jwks,c_m_20_lib_20_jwt,c_m_20_lib_20_manager,c_m_20_lib_20_peer,c_m_20_lib_20_provenance,c_m_20_lib_20_replay__buffer,c_m_20_lib_20_replay__persist,c_m_20_lib_20_store,c_m_20_lib_20_store_3a__3a_file,c_m_20_lib_20_topology,c_m_20_lib_20_trust__store,c_m_20_lib_20_v1,c_m_20_lib_20_v1_3a__3a_client,c_m_20_lib_20_v1_3a__3a_server,c_m_20_lib_20_v2,c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics transports
@@ -328,7 +329,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-564 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+571 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -952,7 +953,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>trust_store</code> (<code>src/trust_store.rs</code>): 16 functions</summary>
+<summary><code>trust_store</code> (<code>src/trust_store.rs</code>): 22 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -960,17 +961,23 @@ No functions: this module only declares types, constants or child modules.
 | [`new`](src/trust_store.rs) | method | `TrustStore` | pub | Create a new empty trust store with optional disk persistence. |
 | [`load_from_directory`](src/trust_store.rs) | method | `TrustStore` | pub | Load certificates from a directory. |
 | [`add_certificate_from_pem`](src/trust_store.rs) | method | `TrustStore` | pub | Add a certificate from PEM-encoded data. |
-| [`remove_certificate`](src/trust_store.rs) | method | `TrustStore` | pub | Remove a certificate by common name. |
-| [`get_certificate_pem`](src/trust_store.rs) | method | `TrustStore` | pub | Get a certificate's PEM data by common name. |
-| [`get_certificate_info`](src/trust_store.rs) | method | `TrustStore` | pub | Get certificate metadata by common name. |
+| [`insert`](src/trust_store.rs) | method | `TrustStore` | private | Index one certificate, recording `source` as a file that holds it. |
+| [`remove_certificate`](src/trust_store.rs) | method | `TrustStore` | pub | Remove the certificate `id` names: a SHA-256 fingerprint (colon-separated or plain hex), or a common name that exactly one certificate has. |
+| [`find_certificates`](src/trust_store.rs) | method | `TrustStore` | pub | Metadata for the certificates `id` names: the one with that SHA-256 fingerprint (colon-separated or plain hex), or else every one with that common name. |
+| [`certificates_pem`](src/trust_store.rs) | method | `TrustStore` | pub | Every stored certificate as concatenated PEM blocks, for TLS configurations that take a CA bundle rather than this store. |
+| [`read`](src/trust_store.rs) | method | `TrustStore` | private |  |
+| [`write`](src/trust_store.rs) | method | `TrustStore` | private |  |
 | [`list_certificates`](src/trust_store.rs) | method | `TrustStore` | pub | List metadata for all stored certificates. |
 | [`count`](src/trust_store.rs) | method | `TrustStore` | pub | Return the number of stored certificates. |
 | [`generation`](src/trust_store.rs) | method | `TrustStore` | pub | Return the current generation counter. |
-| [`is_trusted`](src/trust_store.rs) | method | `TrustStore` | pub | Check if a certificate with the given common name is trusted. |
+| [`is_trusted`](src/trust_store.rs) | method | `TrustStore` | pub | Whether `id` names a stored certificate: a SHA-256 fingerprint, or a common name at least one certificate has. |
 | [`build_root_cert_store`](src/trust_store.rs) | method | `TrustStore` | pub | Build a `RootCertStore` containing all certificates in the trust store. |
 | [`build_root_cert_store_with_base`](src/trust_store.rs) | method | `TrustStore` | pub | Build a `RootCertStore` starting from a base CA PEM, then adding all certificates from the trust store. |
 | [`extract_cert_info`](src/trust_store.rs) | fn |  | private | Extract certificate metadata from DER-encoded certificate data. |
-| [`persist_cert_to_disk`](src/trust_store.rs) | fn |  | private | Persist a certificate PEM to disk. |
+| [`resolve`](src/trust_store.rs) | fn |  | private | Store keys of the certificates `id` names: the one with that SHA-256 fingerprint (colon-separated or plain hex, any case), or else every one with that common name, sorted. |
+| [`fingerprint`](src/trust_store.rs) | fn |  | private | SHA-256 fingerprint of a DER certificate as colon-separated lowercase hex. |
+| [`persist_cert_to_disk`](src/trust_store.rs) | fn |  | private | Write one certificate to `dir` as `{CN}-{fingerprint prefix}.pem` and return the path. |
+| [`remove_cert_from_file`](src/trust_store.rs) | fn |  | private | Remove the certificate with `fingerprint` from the PEM file at `path`: delete the file if nothing else is left in it, else rewrite it with the remaining certificates. |
 | [`sanitize_filename`](src/trust_store.rs) | fn |  | private | Sanitize a certificate common name for use as a filename. |
 
 </details>
@@ -1186,7 +1193,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>api::handlers</code> (<code>src/api/handlers.rs</code>, <code>cfg(feature = "api")</code>): 16 functions</summary>
+<summary><code>api::handlers</code> (<code>src/api/handlers.rs</code>, <code>cfg(feature = "api")</code>): 17 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -1201,8 +1208,9 @@ No functions: this module only declares types, constants or child modules.
 | [`handle_set_routing_mode`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_list_certificates`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_add_certificate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
-| [`handle_get_certificate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
-| [`handle_delete_certificate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
+| [`ambiguous_certificate`](src/api/handlers.rs) | fn |  | private | The 409 answer for a common name several certificates share. |
+| [`handle_get_certificate`](src/api/handlers.rs) | fn |  | pub(crate) | `id` is a SHA-256 fingerprint or a common name. |
+| [`handle_delete_certificate`](src/api/handlers.rs) | fn |  | pub(crate) | `id` is a SHA-256 fingerprint or a common name. |
 | [`handle_stats`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_status`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_jwks`](src/api/handlers.rs) | fn |  | pub(crate) | Serve the federation JWT verifier's currently-trusted JWKS at `/.well-known/jwks.json`. |
