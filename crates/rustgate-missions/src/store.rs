@@ -15,10 +15,17 @@
 //! signed JSON envelope: `{ meta, tag }` where `tag` is an
 //! HMAC-SHA256 over the canonical metadata blob (`hash || size ||
 //! name || creator_uid || upload_time`) under the store's integrity
-//! key. Tags are verified on every download using
+//! key. Tags are verified on every read using
 //! [`rustgate_core::crypto::hmac_sha256_verify`], so an attacker who
 //! tampers with the sidecar JSON cannot redirect a download by
 //! rewriting the package name without also producing a valid HMAC.
+//!
+//! The tag alone does not bind a sidecar to its file or its body, so
+//! every read also checks that the sidecar describes the hash it is
+//! stored under and names [`crate::ZIP_MIME_TYPE`], and a download
+//! checks that the body still hashes to its name. A copied sidecar,
+//! a rewritten media type or a replaced body is refused like a bad
+//! tag.
 //!
 //! # Concurrency model
 //!
@@ -102,10 +109,11 @@ pub struct PackageMeta {
     /// in `rustgate-admin` derives this from the bearer-token
     /// principal.
     pub creator_uid: String,
-    /// IANA media type for the body. Always
-    /// [`crate::ZIP_MIME_TYPE`] in this MVP; the field is preserved
-    /// for forward-compat with mission packages that wrap KMZ
-    /// directly.
+    /// IANA media type for the body, served as the download's
+    /// `Content-Type`. Always [`crate::ZIP_MIME_TYPE`]: the integrity
+    /// tag does not cover this field, so reads refuse a sidecar that
+    /// names any other type. Storing other types needs the field added
+    /// to the tag under a new sidecar version.
     pub mime_type: String,
     /// Body size in bytes.
     pub size: u64,
@@ -242,13 +250,18 @@ impl PackageStore {
         let mut total_guard = self.inner.write_lock.lock().await;
 
         // Idempotent: if the same content is already stored, return
-        // the existing metadata without rewriting either file. We
-        // verify the on-disk state by reading the sidecar — if it is
-        // missing or corrupt we treat the entry as absent and rebuild.
-        if pkg_path.exists()
-            && let Ok(existing) = read_envelope(&meta_path).await
-            && verify_envelope(&existing, &self.inner.integrity_key).is_ok()
+        // the existing metadata without rewriting the sidecar. A
+        // missing or corrupt sidecar means the entry is absent (and
+        // uncounted), so it is rebuilt below. A verified sidecar is
+        // already counted, so a missing or damaged body is only
+        // rewritten.
+        if let Ok(existing) = read_envelope(&meta_path).await
+            && verify_sidecar(&existing, &self.inner.integrity_key, &hash).is_ok()
         {
+            if fs::read(&pkg_path).await.ok().as_deref() != Some(data) {
+                tracing::warn!(hash = %hash, "stored package body was missing or damaged; rewriting it");
+                write_atomically(&pkg_path, data).await?;
+            }
             return Ok(existing.meta);
         }
 
@@ -284,14 +297,9 @@ impl PackageStore {
         // caller's GC sweep. Writing the sidecar last guarantees
         // an entry only becomes "downloadable" once both files are
         // durably present.
-        fs::write(&pkg_path, data)
-            .await
-            .map_err(|e| MissionsError::io(&pkg_path, e))?;
-
+        write_atomically(&pkg_path, data).await?;
         let envelope_bytes = serde_json::to_vec(&envelope)?;
-        fs::write(&meta_path, &envelope_bytes)
-            .await
-            .map_err(|e| MissionsError::io(&meta_path, e))?;
+        write_atomically(&meta_path, &envelope_bytes).await?;
 
         *total_guard = new_total;
         tracing::info!(
@@ -332,11 +340,26 @@ impl PackageStore {
             });
         }
 
-        let envelope = read_envelope(&meta_path).await?;
-        verify_envelope(&envelope, &self.inner.integrity_key)?;
+        let envelope = read_envelope(&meta_path)
+            .await
+            .and_then(|envelope| {
+                verify_sidecar(&envelope, &self.inner.integrity_key, hash).map(|()| envelope)
+            })
+            .map_err(|e| audit_refusal(hash, e))?;
         let data = fs::read(&pkg_path)
             .await
             .map_err(|e| MissionsError::io(&pkg_path, e))?;
+        // The body is stored under its own SHA-256, so a replaced
+        // file no longer matches its name.
+        if data.len() as u64 != envelope.meta.size || hex_sha256(&data) != hash {
+            return Err(audit_refusal(
+                hash,
+                MissionsError::Tampered {
+                    hash: hash.to_string(),
+                    reason: "content_mismatch",
+                },
+            ));
+        }
         Ok((envelope.meta, data))
     }
 
@@ -360,7 +383,7 @@ impl PackageStore {
             });
         }
         let envelope = read_envelope(&meta_path).await?;
-        verify_envelope(&envelope, &self.inner.integrity_key)?;
+        verify_sidecar(&envelope, &self.inner.integrity_key, hash)?;
         Ok(envelope.meta)
     }
 
@@ -382,7 +405,7 @@ impl PackageStore {
         }
 
         let envelope = read_envelope(&meta_path).await?;
-        verify_envelope(&envelope, &self.inner.integrity_key)?;
+        verify_sidecar(&envelope, &self.inner.integrity_key, hash)?;
         let size = envelope.meta.size;
 
         let mut total_guard = self.inner.write_lock.lock().await;
@@ -435,7 +458,7 @@ impl PackageStore {
                 continue;
             }
             match read_envelope(&path).await {
-                Ok(env) => match verify_envelope(&env, &self.inner.integrity_key) {
+                Ok(env) => match verify_sidecar(&env, &self.inner.integrity_key, hash) {
                     Ok(()) => {
                         let _ =
                             by_time.insert((env.meta.upload_time, env.meta.hash.clone()), env.meta);
@@ -444,7 +467,7 @@ impl PackageStore {
                         tracing::warn!(
                             hash = %hash,
                             error = %e,
-                            "sidecar HMAC mismatch — skipping in listing"
+                            "sidecar failed verification — skipping in listing"
                         );
                     }
                 },
@@ -572,6 +595,95 @@ fn verify_envelope(envelope: &SidecarEnvelope, key: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Verify a sidecar read from `{hash}.meta.json`: its tag, that it
+/// describes the package stored under `hash` (a valid sidecar copied
+/// onto another package's name carries the other hash), and that it
+/// names the only media type the store writes (the tag does not cover
+/// `mime_type`).
+fn verify_sidecar(envelope: &SidecarEnvelope, key: &[u8], hash: &str) -> Result<()> {
+    verify_envelope(envelope, key)?;
+    let reason = if envelope.meta.hash != hash {
+        "metadata_mismatch"
+    } else if envelope.meta.mime_type != ZIP_MIME_TYPE {
+        "media_type_mismatch"
+    } else {
+        return Ok(());
+    };
+    Err(MissionsError::Tampered {
+        hash: hash.to_string(),
+        reason,
+    })
+}
+
+/// Log and audit a download refused because the package failed an
+/// integrity check, and return the error. Other errors (a missing
+/// file, an I/O failure) pass through unaudited.
+fn audit_refusal(hash: &str, err: MissionsError) -> MissionsError {
+    let reason = match &err {
+        MissionsError::Tampered { reason, .. } => *reason,
+        MissionsError::Hmac(_) | MissionsError::Json(_) | MissionsError::Config(_) => {
+            "tag_mismatch"
+        }
+        _ => return err,
+    };
+    tracing::error!(
+        hash = %hash,
+        reason,
+        "package refused: its file or metadata was altered — possible tampering"
+    );
+    rustgate_core::audit::package_download_refused(hash, "", reason);
+    err
+}
+
+/// Write `bytes` to `path` through a temporary file, `fsync` and a
+/// rename, so a crash leaves the old file or the new one, never a
+/// truncated one. Callers hold the store's write lock, so the
+/// temporary name is never in use by another write in this process;
+/// it is created exclusively so an existing file or link there is
+/// never written through, and one left by a crash is removed first.
+/// The write runs as a blocking task, which finishes even if the
+/// caller is cancelled.
+async fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
+    let (owned, bytes) = (path.to_path_buf(), bytes.to_vec());
+    tokio::task::spawn_blocking(move || write_atomically_blocking(&owned, &bytes))
+        .await
+        .map_err(|e| MissionsError::io(path, std::io::Error::other(e)))?
+        .map_err(|e| MissionsError::io(path, e))
+}
+
+fn write_atomically_blocking(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = written.and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result?;
+    // The rename is durable only once the directory is.
+    #[cfg(unix)]
+    {
+        let dir = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
+}
+
 /// Read and JSON-parse a sidecar file.
 async fn read_envelope(path: &Path) -> Result<SidecarEnvelope> {
     let bytes = fs::read(path)
@@ -609,7 +721,7 @@ async fn compute_initial_total(base_dir: &Path, key: &[u8]) -> Result<u64> {
             continue;
         }
         if let Ok(env) = read_envelope(&path).await
-            && verify_envelope(&env, key).is_ok()
+            && verify_sidecar(&env, key, hash).is_ok()
         {
             total = total.saturating_add(env.meta.size);
         }
@@ -802,6 +914,230 @@ mod tests {
 
         let err = store.download(&meta.hash).await.unwrap_err();
         assert!(matches!(err, MissionsError::Hmac(_)));
+    }
+
+    /// Rewrite one field of the sidecar stored under `hash`, keeping its tag.
+    fn edit_sidecar(dir: &Path, hash: &str, field: &str, value: &str) {
+        let path = dir.join(format!("{hash}.meta.json"));
+        let mut parsed: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        parsed["meta"][field] = serde_json::Value::String(value.to_string());
+        std::fs::write(&path, serde_json::to_vec(&parsed).unwrap()).unwrap();
+    }
+
+    fn tamper_reason(err: &MissionsError) -> &'static str {
+        match err {
+            MissionsError::Tampered { reason, .. } => reason,
+            other => panic!("expected Tampered, got {other:?}"),
+        }
+    }
+
+    /// The tag does not cover `mime_type`, which is served as the
+    /// download's `Content-Type`; a sidecar naming another type must not
+    /// be served, listed or counted.
+    #[tokio::test]
+    async fn rewritten_media_type_is_refused() {
+        let dir = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let meta = store
+            .upload(b"PK\x03\x04body", "a.zip", "op")
+            .await
+            .unwrap();
+        edit_sidecar(dir.path(), &meta.hash, "mime_type", "text/html");
+
+        let err = store.download(&meta.hash).await.unwrap_err();
+        assert_eq!(tamper_reason(&err), "media_type_mismatch");
+        let err = store.metadata(&meta.hash).await.unwrap_err();
+        assert_eq!(tamper_reason(&err), "media_type_mismatch");
+        assert!(store.list().await.unwrap().is_empty());
+        let reopened = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        assert_eq!(reopened.current_total_bytes().await, 0);
+    }
+
+    /// A valid sidecar copied onto another package's name verifies on its
+    /// own, so it must also be checked against the hash it is stored under.
+    #[tokio::test]
+    async fn sidecar_copied_onto_another_package_is_refused() {
+        let dir = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let a = store
+            .upload(b"PK\x03\x04first", "a.zip", "op")
+            .await
+            .unwrap();
+        let b = store
+            .upload(b"PK\x03\x04second", "b.zip", "op")
+            .await
+            .unwrap();
+        let _ = std::fs::copy(
+            dir.path().join(format!("{}.meta.json", a.hash)),
+            dir.path().join(format!("{}.meta.json", b.hash)),
+        )
+        .unwrap();
+
+        let err = store.download(&b.hash).await.unwrap_err();
+        assert_eq!(tamper_reason(&err), "metadata_mismatch");
+        let err = store.delete(&b.hash).await.unwrap_err();
+        assert_eq!(tamper_reason(&err), "metadata_mismatch");
+        let listed = store.list().await.unwrap();
+        assert_eq!(listed, vec![a.clone()]);
+        assert!(store.download(&a.hash).await.is_ok());
+    }
+
+    /// The tag covers the metadata, not the body; a body that no longer
+    /// hashes to its name must not be served.
+    #[tokio::test]
+    async fn replaced_body_is_refused() {
+        let dir = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let meta = store
+            .upload(b"PK\x03\x04original", "a.zip", "op")
+            .await
+            .unwrap();
+        let body = dir.path().join(format!("{}.zip", meta.hash));
+
+        // Same length, different bytes.
+        std::fs::write(&body, b"PK\x03\x04replaced").unwrap();
+        let err = store.download(&meta.hash).await.unwrap_err();
+        assert_eq!(tamper_reason(&err), "content_mismatch");
+
+        // Different length.
+        std::fs::write(&body, b"PK\x03\x04").unwrap();
+        let err = store.download(&meta.hash).await.unwrap_err();
+        assert_eq!(tamper_reason(&err), "content_mismatch");
+    }
+
+    /// Uploading the same bytes again repairs a damaged body without
+    /// counting the package twice, and keeps the original metadata.
+    #[tokio::test]
+    async fn re_upload_repairs_a_damaged_body() {
+        let dir = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let body = b"PK\x03\x04repairable";
+        let meta = store.upload(body, "a.zip", "op").await.unwrap();
+        let path = dir.path().join(format!("{}.zip", meta.hash));
+        std::fs::write(&path, b"PK").unwrap();
+        assert!(store.download(&meta.hash).await.is_err());
+
+        let again = store.upload(body, "renamed.zip", "other").await.unwrap();
+        assert_eq!(again, meta);
+        assert_eq!(store.current_total_bytes().await, body.len() as u64);
+        let (_, served) = store.download(&meta.hash).await.unwrap();
+        assert_eq!(served, body);
+
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(store.upload(body, "a.zip", "op").await.unwrap(), meta);
+        assert_eq!(store.current_total_bytes().await, body.len() as u64);
+        assert!(store.download(&meta.hash).await.is_ok());
+    }
+
+    /// Writes go through a temporary file; none is left behind, and one
+    /// left by a crash does not block the next write.
+    #[tokio::test]
+    async fn writes_leave_no_temporary_files() {
+        let dir = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let body = b"PK\x03\x04atomic";
+        let hash = hex_sha256(body);
+        std::fs::write(dir.path().join(format!("{hash}.zip.tmp")), b"stale").unwrap();
+        let _ = store.upload(body, "a.zip", "op").await.unwrap();
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
+        assert_eq!(names.len(), 2, "{names:?}");
+    }
+
+    /// Captures formatted tracing output for audit assertions.
+    #[derive(Clone, Default)]
+    struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl tracing_subscriber::fmt::MakeWriter<'_> for Captured {
+        type Writer = Captured;
+
+        fn make_writer(&self) -> Self::Writer {
+            self.clone()
+        }
+    }
+
+    /// Every download refused for tampering emits
+    /// `package.download_refused` with its reason; a missing package
+    /// does not.
+    #[tokio::test]
+    async fn refused_downloads_are_audited() {
+        let captured = Captured::default();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .json()
+                .with_writer(captured.clone())
+                .finish(),
+        );
+        let dir = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let a = store
+            .upload(b"PK\x03\x04first", "a.zip", "op")
+            .await
+            .unwrap();
+        let b = store
+            .upload(b"PK\x03\x04second", "b.zip", "op")
+            .await
+            .unwrap();
+
+        edit_sidecar(dir.path(), &a.hash, "name", "other.zip");
+        assert!(store.download(&a.hash).await.is_err());
+        edit_sidecar(dir.path(), &a.hash, "name", "a.zip");
+        edit_sidecar(dir.path(), &a.hash, "mime_type", "text/html");
+        assert!(store.download(&a.hash).await.is_err());
+        edit_sidecar(dir.path(), &a.hash, "mime_type", ZIP_MIME_TYPE);
+        std::fs::write(
+            dir.path().join(format!("{}.zip", a.hash)),
+            b"PK\x03\x04altered",
+        )
+        .unwrap();
+        assert!(store.download(&a.hash).await.is_err());
+        let _ = std::fs::copy(
+            dir.path().join(format!("{}.meta.json", a.hash)),
+            dir.path().join(format!("{}.meta.json", b.hash)),
+        )
+        .unwrap();
+        assert!(store.download(&b.hash).await.is_err());
+        assert!(store.download(&"0".repeat(64)).await.is_err());
+
+        let output = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        let refusals: Vec<&str> = output
+            .lines()
+            .filter(|line| line.contains("package.download_refused"))
+            .collect();
+        assert_eq!(refusals.len(), 4, "{output}");
+        assert!(refusals[0].contains("tag_mismatch"));
+        assert!(refusals[1].contains("media_type_mismatch"));
+        assert!(refusals[2].contains("content_mismatch"));
+        assert!(refusals[3].contains("metadata_mismatch"));
     }
 
     #[tokio::test]
