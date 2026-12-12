@@ -47,13 +47,18 @@ exclude = ["fuzz"]
 # Architectural groups, in the order the workspace graph in README.md draws
 # them. Each crate names its group in its own Cargo.toml
 # ([package.metadata.rustgate]); `cargo xtask check` fails on a crate with no
-# group or a group not listed here.
+# group or a group not listed here. The groups are layers, top to bottom: a
+# crate may depend only on its own group and the groups after it, and
+# `cargo xtask check` fails on any other dependency unless `layer-exceptions`
+# lists it, e.g.
+#   layer-exceptions = [{ from = "rustgate-x", to = "rustgate-y", reason = "..." }]
 [workspace.metadata.rustgate]
 groups = [
     { id = "ops", title = "Server, client and operations" },
     { id = "pipeline", title = "Higher-order pipeline" },
     { id = "partners", title = "Partner and platform integrations" },
     { id = "transports", title = "Client-facing transports" },
+    { id = "routing", title = "Routing and framing" },
     { id = "codecs", title = "Tactical protocol codecs" },
     { id = "foundation", title = "Foundation" },
 ]

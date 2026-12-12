@@ -9,7 +9,7 @@ repository.workspace = true
 
 [package.metadata.rustgate]
 # The architectural group this crate is drawn in (see README.md).
-group = "transports"
+group = "codecs"
 
 [lints]
 workspace = true
