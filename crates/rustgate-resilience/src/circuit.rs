@@ -84,6 +84,15 @@ rustgate_core::on_callback!(
     /// / `allow_request`. Dispatch heavy work via `tokio::spawn` or the
     /// workspace's `spawn_background` helper inside the callback body.
     ///
+    /// Transitions are reported one at a time, in the order they
+    /// happened: each one starts in the state the previous one ended in.
+    /// A transition made while another thread is reporting is queued and
+    /// reported by that thread after the earlier ones, so the callback
+    /// may run on a different thread from the one that made the
+    /// transition, and may run after the call that made it has
+    /// returned. It runs with no breaker lock held, so it may call back
+    /// into the breaker.
+    ///
     /// The primary use case is letting downstream crates react to
     /// `Open → HalfOpen` (target recovered, kick off a DLQ drain) without
     /// polling. Other transitions may be observed for metrics or audit.
@@ -182,10 +191,41 @@ pub struct CircuitBreaker {
     /// Optional callback fired on every state transition.
     ///
     /// Set once at construction time via
-    /// [`CircuitBreaker::with_on_state_change`]. Lock-free read
-    /// (`OnceLock::get`) on every transition; None when no callback is
-    /// configured (no per-transition cost beyond the pointer check).
+    /// [`CircuitBreaker::with_on_state_change`].
     on_state_change: OnceLock<OnStateChange>,
+    /// Sequence number of the next state transition. Taken while the
+    /// `window_started_at` lock is held, by the thread that made the
+    /// transition, so the numbers follow the order the transitions
+    /// happened in.
+    next_transition: AtomicU64,
+    /// Transitions waiting to be reported to `on_state_change`, so that
+    /// observers see them in order; see `notify_state_change`.
+    notifications: std::sync::Mutex<Notifications>,
+}
+
+/// Transitions waiting to be reported to observers, in sequence order.
+#[derive(Default)]
+struct Notifications {
+    /// Sequence number of the next transition to report.
+    next: u64,
+    /// Transitions that happened, keyed by sequence number, not yet
+    /// reported because an earlier one has not been.
+    pending: std::collections::BTreeMap<u64, (u8, u8)>,
+    /// Whether a thread is reporting transitions right now.
+    delivering: bool,
+}
+
+/// Clears `Notifications::delivering` if an observer panics while
+/// `notify_state_change` is delivering. The queue lock is not held while
+/// observers run, so taking it here cannot deadlock.
+struct DeliveringGuard<'a>(&'a CircuitBreaker);
+
+impl Drop for DeliveringGuard<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.lock_notifications().delivering = false;
+        }
+    }
 }
 
 // Manual `Debug` because the `on_state_change` field holds a
@@ -255,6 +295,8 @@ impl CircuitBreaker {
             max_half_open_probes: max_half_open_probes.clamp(1, COUNT_MAX),
             success_threshold: success_threshold.min(COUNT_MAX),
             on_state_change: OnceLock::new(),
+            next_transition: AtomicU64::new(0),
+            notifications: std::sync::Mutex::new(Notifications::default()),
         }
     }
 
@@ -277,13 +319,63 @@ impl CircuitBreaker {
         self
     }
 
-    /// Fire the on-state-change callback if one is configured.
-    /// No-op when the callback is `None`, so the non-observability path
-    /// is a single `OnceLock::get` pointer check.
-    fn notify_state_change(&self, old: u8, new: u8) {
-        if let Some(cb) = self.on_state_change.get() {
-            cb(old, new);
+    /// Take the sequence number for a transition. Call it with the
+    /// `window_started_at` lock held, right after the transition is
+    /// published, and pass the number to `notify_state_change`.
+    fn take_transition(&self) -> u64 {
+        self.next_transition.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Report transition `seq` (`old` → `new`) to the on-state-change
+    /// callback, after every earlier transition.
+    ///
+    /// Transitions happen under the `window_started_at` lock, but
+    /// observers run after it is released, so two transitions made in
+    /// quick succession by different threads could otherwise reach the
+    /// observer in the wrong order: an Open → HalfOpen report arriving
+    /// after the HalfOpen → Closed that followed it would leave a gauge
+    /// reading half-open on a closed circuit. Each transition is queued
+    /// under its sequence number, and whichever thread finds no report in
+    /// progress delivers queued transitions in order until it reaches
+    /// one that is not queued yet; the thread that made that one
+    /// delivers it and the rest when it gets here. The callback runs
+    /// without any lock held, so an observer may call back into the
+    /// breaker.
+    fn notify_state_change(&self, seq: u64, old: u8, new: u8) {
+        let mut queue = self.lock_notifications();
+        let _ = queue.pending.insert(seq, (old, new));
+        if queue.delivering {
+            return;
         }
+        queue.delivering = true;
+        // Clears `delivering` if a callback panics, so a panicking
+        // observer loses its own report but does not stop later ones.
+        let _unwinding = DeliveringGuard(self);
+        loop {
+            let expected = queue.next;
+            let Some((old, new)) = queue.pending.remove(&expected) else {
+                // Cleared under the same lock as the check, so a report
+                // queued after it finds no delivery in progress and
+                // delivers itself.
+                queue.delivering = false;
+                return;
+            };
+            queue.next = expected.wrapping_add(1);
+            drop(queue);
+            if let Some(cb) = self.on_state_change.get() {
+                cb(old, new);
+            }
+            queue = self.lock_notifications();
+        }
+    }
+
+    /// Lock the notification queue. Nothing panics while it is held, so
+    /// poisoning would only come from a panicking observer, which runs
+    /// unlocked; recover the queue either way.
+    fn lock_notifications(&self) -> std::sync::MutexGuard<'_, Notifications> {
+        self.notifications
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Returns `true` if the request should be allowed through.
@@ -405,16 +497,32 @@ impl CircuitBreaker {
                     count,
                 )
             };
-            match self
-                .cell
-                .compare_exchange_weak(cell, next, Ordering::AcqRel, Ordering::Acquire)
-            {
-                Ok(_) => {
-                    if closing {
-                        tracing::info!("circuit breaker recovered to closed");
-                        self.notify_state_change(STATE_HALF_OPEN, STATE_CLOSED);
-                    }
-                    return closing;
+            if !closing {
+                match self.cell.compare_exchange_weak(
+                    cell,
+                    next,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                ) {
+                    Ok(_) => return false,
+                    Err(current) => cell = current,
+                }
+                continue;
+            }
+            // Closing is a transition, so like every other one it is
+            // published under the window lock, which numbers it for
+            // `notify_state_change`.
+            let closed = {
+                let _window = self.lock_window_start();
+                self.cell
+                    .compare_exchange(cell, next, Ordering::AcqRel, Ordering::Acquire)
+                    .map(|_| self.take_transition())
+            };
+            match closed {
+                Ok(seq) => {
+                    tracing::info!("circuit breaker recovered to closed");
+                    self.notify_state_change(seq, STATE_HALF_OPEN, STATE_CLOSED);
+                    return true;
                 }
                 Err(current) => cell = current,
             }
@@ -440,9 +548,11 @@ impl CircuitBreaker {
         while unpack_state(cell) == STATE_HALF_OPEN {
             // HalfOpen probe failed — immediately re-open.
             match self.publish_open(Some(cell)) {
-                Ok(_) => {
+                Ok((_, seq)) => {
                     tracing::warn!("circuit breaker tripped to open");
-                    self.notify_state_change(STATE_HALF_OPEN, STATE_OPEN);
+                    if let Some(seq) = seq {
+                        self.notify_state_change(seq, STATE_HALF_OPEN, STATE_OPEN);
+                    }
                     return true;
                 }
                 // Another probe took a slot or reported a result first.
@@ -517,13 +627,11 @@ impl CircuitBreaker {
     /// timestamp and clearing the HalfOpen counters. From Open it starts
     /// a new Open window (restarting the cooldown) without notifying.
     fn trip(&self) {
-        // With no expected word the publish is a swap and cannot fail;
-        // both arms carry the word it replaced.
-        let (Ok(prev) | Err(prev)) = self.publish_open(None);
-        let prev = unpack_state(prev);
-        if prev != STATE_OPEN {
+        // With no expected word the publish is a swap and cannot fail.
+        let (prev, seq) = self.publish_open(None).unwrap_or_else(|prev| (prev, None));
+        if let Some(seq) = seq {
             tracing::warn!("circuit breaker tripped to open");
-            self.notify_state_change(prev, STATE_OPEN);
+            self.notify_state_change(seq, unpack_state(prev), STATE_OPEN);
         }
     }
 
@@ -563,7 +671,7 @@ impl CircuitBreaker {
         // probe.
         let successes = if from_open { 0 } else { unpack_successes(cell) };
         let next = pack(STATE_HALF_OPEN, 1, successes);
-        {
+        let seq = {
             let mut started_at = self.lock_window_start();
             let current = self.cell.load(Ordering::Acquire);
             if current != cell {
@@ -581,15 +689,16 @@ impl CircuitBreaker {
             // After the publish, like `publish_open`: a stall in here
             // makes the window last longer, never shorter.
             *started_at = Some(Instant::now());
-        }
-        if from_open {
+            from_open.then(|| self.take_transition())
+        };
+        if let Some(seq) = seq {
             self.consecutive_failures.store(0, Ordering::Release);
             // Fire observer — this is the load-bearing transition the
             // DLQ auto-drain hook watches for. Only the compare-exchange
             // winner gets here, so it fires once per Open → HalfOpen
             // transition, after the lock is released. The callback must
             // be short; heavy work is spawned from inside.
-            self.notify_state_change(STATE_OPEN, STATE_HALF_OPEN);
+            self.notify_state_change(seq, STATE_OPEN, STATE_HALF_OPEN);
         }
         Ok(true)
     }
@@ -600,7 +709,9 @@ impl CircuitBreaker {
     /// With `expected`, the window is published only if the cell still
     /// holds that word (`Err` carries the word found instead, and the
     /// timestamp is left alone); with `None` it replaces whatever is
-    /// there. `Ok` carries the word that was replaced.
+    /// there. `Ok` carries the word that was replaced and, when that word
+    /// was not Open (so this is a transition), its sequence number for
+    /// `notify_state_change`.
     ///
     /// Every check of a window's age reads the timestamp under the same
     /// lock, so a request that has seen this window waits for its
@@ -610,7 +721,7 @@ impl CircuitBreaker {
     /// early. A timestamp taken before a stalled publish would instead
     /// let the next request find the cooldown already spent. Callers
     /// notify observers after this returns, never under the lock.
-    fn publish_open(&self, expected: Option<u64>) -> Result<u64, u64> {
+    fn publish_open(&self, expected: Option<u64>) -> Result<(u64, Option<u64>), u64> {
         let open = self.next_open_word();
         let mut started_at = self.lock_window_start();
         // A strong exchange: a spurious failure here would send the
@@ -623,7 +734,8 @@ impl CircuitBreaker {
             None => self.cell.swap(open, Ordering::AcqRel),
         };
         *started_at = Some(Instant::now());
-        Ok(prev)
+        let seq = (unpack_state(prev) != STATE_OPEN).then(|| self.take_transition());
+        Ok((prev, seq))
     }
 
     /// The word for a new Open window, tagged with a fresh generation.
@@ -1061,6 +1173,100 @@ mod tests {
             log_clone.lock().unwrap().push((old, new));
         });
         (cb, log)
+    }
+
+    /// A breaker whose observer can call back into the breaker itself.
+    fn breaker_with_observer(
+        threshold: u32,
+        success_threshold: u32,
+        observer: impl Fn(&CircuitBreaker, u8, u8) + Send + Sync + 'static,
+    ) -> Arc<CircuitBreaker> {
+        let slot: Arc<OnceLock<std::sync::Weak<CircuitBreaker>>> = Arc::new(OnceLock::new());
+        let for_cb = Arc::clone(&slot);
+        let cb = Arc::new(
+            breaker_full(threshold, 0, 1, success_threshold).with_on_state_change(Arc::new(
+                move |old, new| {
+                    if let Some(breaker) = for_cb.get().and_then(std::sync::Weak::upgrade) {
+                        observer(&breaker, old, new);
+                    }
+                },
+            )),
+        );
+        slot.set(Arc::downgrade(&cb)).unwrap();
+        cb
+    }
+
+    /// Observers see transitions in the order they happened, even when
+    /// the thread that made a later transition reaches the observer
+    /// first. Here the Open → HalfOpen observer has another thread close
+    /// the circuit before it records anything, the way a preempted thread
+    /// would let a faster one report first.
+    #[test]
+    fn observers_see_transitions_in_order() {
+        let log: TransitionLog = Arc::new(Mutex::new(Vec::new()));
+        let for_observer = Arc::clone(&log);
+        let cb = breaker_with_observer(1, 1, move |breaker, old, new| {
+            if (old, new) == (STATE_OPEN, STATE_HALF_OPEN) {
+                std::thread::scope(|scope| {
+                    scope.spawn(|| assert!(breaker.record_success()));
+                });
+            }
+            for_observer.lock().unwrap().push((old, new));
+        });
+
+        assert!(cb.record_failure());
+        assert!(cb.allow_request());
+
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                (STATE_CLOSED, STATE_OPEN),
+                (STATE_OPEN, STATE_HALF_OPEN),
+                (STATE_HALF_OPEN, STATE_CLOSED),
+            ]
+        );
+        assert!(cb.is_closed());
+    }
+
+    /// Under contention every reported transition starts where the
+    /// previous one ended, and the last one ends in the breaker's state.
+    #[test]
+    fn transitions_reported_under_contention_form_a_chain() {
+        for round in 0..50u64 {
+            let (observer, log) = capture_transitions();
+            let cb = Arc::new(breaker_full(2, 0, 2, 2).with_on_state_change(observer));
+            std::thread::scope(|scope| {
+                for t in 0..4u64 {
+                    let cb = Arc::clone(&cb);
+                    scope.spawn(move || {
+                        let mut x = round.wrapping_mul(0x9E37_79B9) ^ (t + 1);
+                        for _ in 0..500 {
+                            x ^= x << 13;
+                            x ^= x >> 7;
+                            x ^= x << 17;
+                            match x % 3 {
+                                0 => {
+                                    let _ = cb.allow_request();
+                                }
+                                1 => {
+                                    let _ = cb.record_success();
+                                }
+                                _ => {
+                                    let _ = cb.record_failure();
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+            let log = log.lock().unwrap();
+            let mut state = STATE_CLOSED;
+            for (i, &(old, new)) in log.iter().enumerate() {
+                assert_eq!(old, state, "round {round}: transition {i} of {log:?}");
+                state = new;
+            }
+            assert_eq!(state, cb.state_value(), "round {round}: {log:?}");
+        }
     }
 
     #[test]
