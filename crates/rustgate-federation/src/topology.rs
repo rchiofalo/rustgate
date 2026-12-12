@@ -124,7 +124,7 @@ impl SelectionKind {
 /// [`PeerHandle::would_be_available`] and admits nothing, so it can be
 /// called any number of times without taking a breaker probe slot. A
 /// caller that goes on to send to a selected peer must still admit that
-/// send with [`PeerHandle::is_available`] and report its outcome.
+/// send with [`PeerHandle::admit`] and report its outcome.
 pub fn select_peers_for_tenant(
     snapshot: &[(PeerId, Arc<PeerHandle>)],
     tenant_id: Option<&str>,
@@ -345,10 +345,10 @@ mod tests {
             assert_eq!(sel.peers.len(), 1);
         }
         assert_eq!(active.circuit_state(), CircuitState::Open);
-        assert!(
-            active.is_available(),
-            "the probe slot was left for the send"
-        );
+        let probe = active
+            .admit()
+            .expect("the probe slot was left for the send");
+        assert!(probe.is_probe());
         assert_eq!(active.circuit_state(), CircuitState::HalfOpen);
     }
 

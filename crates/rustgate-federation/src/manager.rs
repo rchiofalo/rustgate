@@ -89,54 +89,6 @@ enum FederationClient {
     V2(crate::v2::client::V2Client),
 }
 
-/// One send admitted by a peer's circuit breaker.
-///
-/// [`PeerHandle::is_available`] is an admission, not a query: on a
-/// HalfOpen circuit it takes the peer's only probe slot, and that slot
-/// has to come back through exactly one of `record_success`,
-/// `record_failure` or `release_probe`. This guard is the only caller of
-/// `is_available` on the forwarding path and makes that outcome
-/// structural: [`succeeded`](Self::succeeded) and
-/// [`failed`](Self::failed) consume it, and dropping it unreported (the
-/// forwarding future was cancelled while the send was parked on a full
-/// outbound queue) releases the slot.
-struct AdmittedSend<'a> {
-    peer: &'a PeerHandle,
-    reported: bool,
-}
-
-impl<'a> AdmittedSend<'a> {
-    /// Admit one send to `peer`, or return `None` if the peer is
-    /// disconnected or its breaker refuses. Nothing is held on `None`.
-    fn admit(peer: &'a PeerHandle) -> Option<Self> {
-        peer.is_available().then_some(Self {
-            peer,
-            reported: false,
-        })
-    }
-
-    /// The send was accepted. Returns `true` if the circuit recovered.
-    fn succeeded(mut self) -> bool {
-        self.reported = true;
-        self.peer.record_success()
-    }
-
-    /// The send failed. Returns `true` if the circuit tripped.
-    fn failed(mut self) -> bool {
-        self.reported = true;
-        self.peer.record_failure()
-    }
-}
-
-impl Drop for AdmittedSend<'_> {
-    /// Release the admission if the send never reported an outcome.
-    fn drop(&mut self) {
-        if !self.reported {
-            self.peer.release_probe();
-        }
-    }
-}
-
 impl std::fmt::Debug for FederationClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -1088,7 +1040,7 @@ impl FederationManager {
     /// Each peer passes, in order: tenant scope, standby hold-back,
     /// outbound groups, a read-only availability check, the V2
     /// conversion, and only then the circuit breaker admission
-    /// (`AdmittedSend::admit`), which the send follows at once. Every
+    /// ([`PeerHandle::admit`]), which the send follows at once. Every
     /// gate that can skip a peer comes before the admission, so an
     /// admitted send always ends in exactly one recorded outcome.
     async fn forward_inner(
@@ -1143,7 +1095,7 @@ impl FederationManager {
         // promoted for this forwarding pass.
         //
         // The scan asks `would_be_available`, which changes no breaker
-        // state. It must never ask `is_available`: that admits a send,
+        // state. It must never ask `admit`: that admits a send,
         // and on a peer whose cooldown has elapsed it would take the
         // only HalfOpen probe slot, so the send loop below would find
         // the peer refused and it would never be probed (#1887).
@@ -1170,7 +1122,7 @@ impl FederationManager {
         });
 
         // Every gate that can skip a peer runs before the admission
-        // (`AdmittedSend::admit`), and the admission is immediately
+        // ([`PeerHandle::admit`]), and the admission is immediately
         // followed by the send, whose result settles it. Keep it that
         // way: a `continue` between admission and send would hand the
         // probe slot back unused at best, and anything that held it
@@ -1215,7 +1167,7 @@ impl FederationManager {
             let (admitted, result) = match client.as_ref() {
                 FederationClient::V1(v1) => {
                     // Gate 6, admission: last gate before the send.
-                    let Some(admitted) = AdmittedSend::admit(peer) else {
+                    let Some(admitted) = peer.admit() else {
                         continue;
                     };
                     let result = v1.send(payload.clone()).await;
@@ -1249,7 +1201,7 @@ impl FederationManager {
                     // event.
                     let trace_ctx = metadata.and_then(|m| m.trace_context.clone());
                     // Gate 6, admission: last gate before the send.
-                    let Some(admitted) = AdmittedSend::admit(peer) else {
+                    let Some(admitted) = peer.admit() else {
                         continue;
                     };
                     let result = v2.send_with_trace(event, trace_ctx).await;
@@ -1259,7 +1211,7 @@ impl FederationManager {
 
             match result {
                 Ok(()) => {
-                    if admitted.succeeded() {
+                    if admitted.success() {
                         info!(
                             peer_id = %hash_cn(id.as_str()),
                             "circuit breaker recovered — peer is healthy again"
@@ -1278,7 +1230,7 @@ impl FederationManager {
                     sent += 1;
                 }
                 Err(e) => {
-                    if admitted.failed() {
+                    if admitted.failure() {
                         let trips = peer.circuit_trip_count();
                         warn!(
                             peer_id = %id,
@@ -4362,13 +4314,13 @@ mod tests {
         // reports the Active peer unavailable, so the Standby carries
         // the traffic and the in-flight probe is left alone.
         h.wait_out_cooldown().await;
-        assert!(active.is_available(), "another forward admits the probe");
+        let probe = active.admit().expect("another forward admits the probe");
         assert_eq!(active.circuit_state(), CircuitState::HalfOpen);
         assert_eq!(h.forward(&["Alpha"]).await, 1);
         assert!(standby.queue_bytes() > promoted_twice);
         assert_eq!(active.circuit_state(), CircuitState::HalfOpen);
         assert_eq!(active.circuit_trip_count(), 2);
-        active.release_probe();
+        probe.release();
     }
 
     /// A forward that is dropped while its admitted send is parked on a
@@ -4414,7 +4366,7 @@ mod tests {
             peer.would_be_available(),
             "the cancelled probe gave its slot back"
         );
-        assert!(peer.is_available(), "so the next send is admitted at once");
-        peer.release_probe();
+        let next = peer.admit().expect("so the next send is admitted at once");
+        assert!(next.is_probe());
     }
 }

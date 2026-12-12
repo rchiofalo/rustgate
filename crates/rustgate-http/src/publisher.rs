@@ -21,7 +21,7 @@ use rustgate_core::secrets::{SecretFileOpts, read_secret_file};
 use rustgate_core::tasks::spawn_background;
 use rustgate_resilience::backpressure::{BackpressureGate, BackpressurePermit};
 use rustgate_resilience::circuit::{
-    CircuitBreaker, OnStateChange, STATE_CLOSED, STATE_HALF_OPEN, STATE_OPEN,
+    CircuitBreaker, OnStateChange, ProbePermit, STATE_CLOSED, STATE_HALF_OPEN, STATE_OPEN,
 };
 use rustgate_resilience::retry;
 use rustgate_resilience::token_bucket::TokenBucket;
@@ -1137,11 +1137,11 @@ async fn fan_out(
 /// to tell the breaker how that request ended.
 ///
 /// A request admitted while the circuit is half-open holds a probe slot
-/// until the breaker hears its result, so every exit after admission has
-/// to end in exactly one of `record_success`, `record_failure` or
-/// `release_probe`. A missed exit leaves the slot taken until the probe
-/// window expires, and the target dead-letters traffic as `circuit_open`
-/// in the meantime (#1888). This guard makes the rule structural:
+/// until the breaker hears its result. A missed exit used to leave the
+/// slot taken until the probe window expired, and the target
+/// dead-lettered traffic as `circuit_open` in the meantime (#1888). The
+/// breaker's [`ProbePermit`] makes the rule structural, and this guard
+/// wraps it:
 ///
 /// - [`success`](Self::success) and [`failure`](Self::failure) report a
 ///   verdict on the endpoint's health;
@@ -1150,69 +1150,63 @@ async fn fan_out(
 /// - dropping the guard any other way (an early return, a cancelled or
 ///   aborted future, a panic) releases the slot as well.
 ///
-/// All three are harmless for a request admitted while the circuit was
-/// closed, so callers need not know which state admitted them.
+/// The permit's result counts only in the window that admitted it: a
+/// request that outlives its probe window, or that was admitted before
+/// the circuit tripped, cannot free or fill a slot in a later window.
+/// The guard adds one case the permit does not cover: a request sent
+/// without asking the breaker ([`unadmitted`](Self::unadmitted)).
 #[must_use = "an admission must end in a success, a failure or a release"]
 struct Admission<'a> {
     circuit: &'a CircuitBreaker,
-    /// True while the breaker has not heard how the request ended.
-    /// Cleared by `success`, `failure` and `release`; `Drop` releases
-    /// the slot if it is still set.
-    owes_outcome: bool,
+    /// The breaker's permit, or `None` for a request sent without one.
+    permit: Option<ProbePermit<'a>>,
 }
 
 impl<'a> Admission<'a> {
     /// Ask the breaker to admit one request. `None` means the circuit
     /// refused it (open, or half-open with every probe slot taken).
     fn admit(circuit: &'a CircuitBreaker) -> Option<Self> {
-        // Built only for an admitted request: a guard constructed for a
-        // refused one would release, on drop, a slot it never held.
-        circuit.allow_request().then(|| Self {
+        circuit.try_acquire().map(|permit| Self {
             circuit,
-            owes_outcome: true,
+            permit: Some(permit),
         })
     }
 
     /// A request that is sent without asking the breaker: the trailing
     /// batch flushed at shutdown, which goes out whatever the circuit
-    /// state. Its success or failure still feeds the breaker, but it
-    /// holds no probe slot, so ending without a verdict frees none.
+    /// state. Its success or failure still feeds the breaker (through
+    /// the bool API, in whatever state the circuit is in), but it holds
+    /// no probe slot, so ending without a verdict frees none.
     fn unadmitted(circuit: &'a CircuitBreaker) -> Self {
         Self {
             circuit,
-            owes_outcome: false,
+            permit: None,
         }
     }
 
     /// The endpoint answered with a success. Returns `true` if this
     /// closed the circuit (`HalfOpen → Closed`).
-    fn success(mut self) -> bool {
-        self.owes_outcome = false;
-        self.circuit.record_success()
+    fn success(self) -> bool {
+        match self.permit {
+            Some(permit) => permit.success(),
+            None => self.circuit.record_success(),
+        }
     }
 
     /// The request failed in a way that counts against the endpoint's
     /// health. Returns `true` if this tripped the circuit.
-    fn failure(mut self) -> bool {
-        self.owes_outcome = false;
-        self.circuit.record_failure()
+    fn failure(self) -> bool {
+        match self.permit {
+            Some(permit) => permit.failure(),
+            None => self.circuit.record_failure(),
+        }
     }
 
     /// The request ended with no verdict on the endpoint's health: hand
     /// the probe slot back without counting a success or a failure.
-    fn release(mut self) {
-        if self.owes_outcome {
-            self.owes_outcome = false;
-            self.circuit.release_probe();
-        }
-    }
-}
-
-impl Drop for Admission<'_> {
-    /// Hand the probe slot back if no outcome was reported.
-    fn drop(&mut self) {
-        if self.owes_outcome {
-            self.circuit.release_probe();
+    fn release(self) {
+        if let Some(permit) = self.permit {
+            permit.release();
         }
     }
 }
@@ -3324,8 +3318,8 @@ mod tests {
 
     // ── circuit breaker accounting (#1888) ─────────────────────────
     //
-    // Every request the breaker admits must end in exactly one of
-    // `record_success`, `record_failure` or `release_probe`. These tests
+    // Every request the breaker admits must end in exactly one
+    // success, failure or release of its `ProbePermit`. These tests
     // put a target in half-open with ONE probe slot and a cooldown far
     // longer than any test, so a slot that leaks stays taken: nothing
     // but the code under test can free it.
@@ -3464,6 +3458,31 @@ mod tests {
         let admission = Admission::admit(&target.circuit).expect("slot free");
         assert!(admission.failure());
         assert_eq!(target.circuit.state_value(), STATE_OPEN);
+    }
+
+    /// A request that outlives its probe window has its slot written off
+    /// when the next request restarts the window. However that request
+    /// then ends, it must not free the slot the new window's probe
+    /// holds: its result belongs to the window that admitted it.
+    #[tokio::test]
+    async fn a_written_off_admission_cannot_free_the_next_windows_slot() {
+        let target = accounting_build(&accounting_target("http://127.0.0.1:1/never", 3));
+        half_open_with_free_slot(&target).await;
+        let stale = Admission::admit(&target.circuit).expect("slot free");
+
+        // The full window is a cooldown old: the next request restarts it.
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(ACCOUNTING_COOLDOWN_SECS + 1)).await;
+        tokio::time::resume();
+        let fresh = Admission::admit(&target.circuit).expect("the window restarts");
+
+        stale.release();
+        assert!(
+            Admission::admit(&target.circuit).is_none(),
+            "the written-off request freed the slot the new probe holds"
+        );
+        fresh.release();
+        assert_slot_free(&target, "the new probe's own release");
     }
 
     /// A message that cannot be serialized is dropped before admission.

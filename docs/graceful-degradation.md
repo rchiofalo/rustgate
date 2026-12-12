@@ -25,7 +25,7 @@ rustgate is designed so that subsystem failures degrade functionality without cr
 - Other federation peers are unaffected and continue receiving messages.
 - Local client routing is completely unaffected.
 
-**Recovery:** After the circuit breaker timeout (`--federation-circuit-breaker-timeout`, default 60 seconds), the circuit transitions to `HalfOpen` and allows one probe message through. If it succeeds, the circuit closes and normal forwarding resumes. If it fails, the circuit reopens for another timeout period. The probe is the first message after the timeout that the peer would normally receive: a message outside the peer's tenant or outbound groups, or one that cannot be converted for a V2 peer, is skipped without using up the probe.
+**Recovery:** After the circuit breaker timeout (`--federation-circuit-breaker-timeout`, default 60 seconds), the circuit transitions to `HalfOpen` and allows one probe message through. If it succeeds, the circuit closes and normal forwarding resumes. If it fails, the circuit reopens for another timeout period. The probe is the first message after the timeout that the peer would normally receive: a message outside the peer's tenant or outbound groups, or one that cannot be converted for a V2 peer, is skipped without using up the probe. A send counts only in the window that admitted it: one that was already in flight when the circuit tripped does not restart the timeout when it fails, and cannot count as the probe when it succeeds.
 
 With `Standby` peers configured, an `Active` peer that is due its probe counts as available: Standbys are held back for the probe message, and if the probe fails they are promoted again from the next message until the timeout elapses once more.
 
