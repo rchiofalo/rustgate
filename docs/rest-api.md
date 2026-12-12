@@ -229,6 +229,8 @@ curl http://localhost:9090/api/federation/connections/peer-1
 
 ### Federates (Peer Management)
 
+The `{id}` in every `/api/federation/federates/{id}` and `/api/federation/connections/{id}` route is a percent-encoded UTF-8 path segment, decoded as for certificate CNs: send a space as `%20` (`Field%20Server%201`), `+` is a literal plus, and a `/` inside an id is sent as `%2F`. A malformed escape or a segment that does not decode to UTF-8 is refused with `400` (`invalid federate id in path: ...` or `invalid connection id in path: ...`).
+
 #### GET /api/federation/federates
 
 List all configured federates (including disabled ones).

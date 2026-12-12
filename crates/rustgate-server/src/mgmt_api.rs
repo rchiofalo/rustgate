@@ -20,6 +20,9 @@
 //! | `GET  /api/v1/cert-status`                 | Versioned cert status with serial + fingerprint (#902)  |
 //! | `POST /api/v1/clients/{cn}/disconnect`     | Versioned force-disconnect with `sessions_closed` count |
 //!
+//! The `{cn}` segment is percent-decoded as UTF-8 (send a space as
+//! `%20`; `+` is a literal plus), and a malformed escape is a `400`.
+//!
 //! Every response is a JSON envelope of the form `{"data": ...}` on
 //! success or `{"error": "..."}` on failure, mirroring the `acl_api`
 //! shape. Mutating endpoints (`POST /api/clients/{cn}/disconnect`,
@@ -49,6 +52,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Method, Response, StatusCode};
+use rustgate_core::url::{UrlDecodeError, decode_path_segment};
 use rustgate_router::Router;
 use rustgate_tls::CertReloader;
 use serde::Serialize;
@@ -274,8 +278,9 @@ async fn route(method: &Method, path: &str, state: &MgmtApiState) -> Response<Fu
         .strip_prefix("/api/clients/")
         .and_then(|s| s.strip_suffix("/disconnect"))
     {
-        return match method {
-            &Method::POST => disconnect_client_handler(cn, state).await,
+        return match (method, decode_path_segment(cn)) {
+            (&Method::POST, Ok(cn)) => disconnect_client_handler(&cn, state).await,
+            (&Method::POST, Err(e)) => invalid_cn_response(e),
             _ => json_error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed"),
         };
     }
@@ -288,8 +293,9 @@ async fn route(method: &Method, path: &str, state: &MgmtApiState) -> Response<Fu
         .strip_prefix("/api/v1/clients/")
         .and_then(|s| s.strip_suffix("/disconnect"))
     {
-        return match method {
-            &Method::POST => v1_disconnect_client_handler(cn, state).await,
+        return match (method, decode_path_segment(cn)) {
+            (&Method::POST, Ok(cn)) => v1_disconnect_client_handler(&cn, state).await,
+            (&Method::POST, Err(e)) => invalid_cn_response(e),
             _ => json_error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed"),
         };
     }
@@ -919,6 +925,17 @@ async fn v1_disconnect_client_handler(cn: &str, state: &MgmtApiState) -> Respons
 }
 
 // ── /api/clients/{cn}/disconnect ───────────────────────────────────
+
+/// 400 response for a client CN path segment that is not valid
+/// percent-encoded UTF-8. Refusing beats disconnecting a client under a
+/// mis-decoded name; the message carries only the decode error, never
+/// the raw segment.
+fn invalid_cn_response(err: UrlDecodeError) -> Response<Full<Bytes>> {
+    json_error(
+        StatusCode::BAD_REQUEST,
+        &format!("invalid client CN in path: {err}"),
+    )
+}
 
 /// On-wire shape for the `/api/clients/{cn}/disconnect` endpoint.
 #[derive(Debug, Serialize)]
@@ -1897,6 +1914,90 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// The CN path segment is percent-decoded on both disconnect routes,
+    /// so a client whose CN holds a space is found.
+    #[tokio::test]
+    async fn disconnect_decodes_the_cn() {
+        use std::collections::BTreeSet;
+        use std::sync::Arc as StdArc;
+
+        use rustgate_core::identity::Identity;
+        use rustgate_router::SessionHandle;
+        use tokio::sync::mpsc;
+
+        let identity = StdArc::new(
+            Identity::new(
+                "Team Alpha 7".to_string(),
+                "aa:bb:cc:dd".to_string(),
+                BTreeSet::new(),
+            )
+            .expect("fixture identity"),
+        );
+        let (ptx, _prx) = mpsc::channel(16);
+        let (ntx, _nrx) = mpsc::channel(16);
+        let router = StdArc::new(Router::new());
+        assert!(
+            router
+                .register(SessionHandle::new(identity, ptx, ntx))
+                .await
+        );
+        let mut state = state_with(None);
+        state.router = router;
+        let t = token();
+        let hdr = format!("Bearer {}", String::from_utf8(t.to_vec()).unwrap());
+
+        let resp = handle_request(
+            &Method::POST,
+            "/api/v1/clients/Team%20Alpha%207/disconnect",
+            Some(&hdr),
+            &[],
+            &state,
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = extract_json_body(resp).await;
+        assert_eq!(body["data"]["sessions_closed"].as_u64(), Some(1), "{body}");
+
+        let resp = handle_request(
+            &Method::POST,
+            "/api/clients/Team%20Alpha%207/disconnect",
+            Some(&hdr),
+            &[],
+            &state,
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = extract_json_body(resp).await;
+        assert_eq!(body["data"]["cn"], "Team Alpha 7");
+        assert_eq!(body["data"]["disconnected"], true);
+    }
+
+    /// A malformed escape in the CN is a 400 on both disconnect routes.
+    #[tokio::test]
+    async fn disconnect_rejects_a_malformed_cn() {
+        let state = state_with(None);
+        let t = token();
+        let hdr = format!("Bearer {}", String::from_utf8(t.to_vec()).unwrap());
+        for prefix in ["/api/clients/", "/api/v1/clients/"] {
+            for segment in ["%GG", "alice%", "%FF"] {
+                let path = format!("{prefix}{segment}/disconnect");
+                let resp = handle_request(&Method::POST, &path, Some(&hdr), &[], &state)
+                    .await
+                    .unwrap();
+                assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{path}");
+                let body = extract_json_body(resp).await;
+                assert!(
+                    body["error"]
+                        .as_str()
+                        .is_some_and(|e| e.starts_with("invalid client CN in path")),
+                    "{body}"
+                );
+            }
+        }
     }
 
     #[tokio::test]

@@ -1182,7 +1182,7 @@ No functions: this module only declares types, constants or child modules.
 | [`fmt`](src/api/mod.rs) | trait impl method | `Debug for ApiState<S>` | trait |  |
 | [`handle_request`](src/api/mod.rs) | fn |  | pub | Handle a federation API request. |
 | [`route`](src/api/mod.rs) | fn |  | private | Internal routing logic. |
-| [`invalid_cn_response`](src/api/mod.rs) | fn |  | private | 400 response for a certificate CN path segment that is not valid percent-encoded UTF-8. |
+| [`invalid_segment_response`](src/api/mod.rs) | fn |  | private | 400 response for a path segment (a certificate CN, federate id or connection id) that is not valid percent-encoded UTF-8. |
 
 </details>
 
