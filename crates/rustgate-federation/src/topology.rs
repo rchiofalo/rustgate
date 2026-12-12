@@ -29,6 +29,16 @@
 //!    available, every available `Standby` is promoted for this one
 //!    forwarding pass.
 //!
+//! "Available" is the read-only
+//! [`PeerHandle::would_be_available`]: selection never admits a send
+//! and never changes a circuit breaker. A peer whose breaker is ready
+//! to be probed (Open with its cooldown elapsed, or HalfOpen with a
+//! free probe slot) counts as available, so a recovering `Active` peer
+//! takes the next message as its probe and holds the Standbys back for
+//! it; if that probe fails the breaker re-opens and Standbys are
+//! promoted from the following message until the cooldown elapses
+//! again.
+//!
 //! No persistent state — promotion is recomputed per message from the
 //! current connection state. That means a flapping `Active` peer
 //! produces a flapping Active/Standby decision; each message is
@@ -109,6 +119,12 @@ impl SelectionKind {
 /// `Metadata::tenant_id`; `None` for legacy untagged traffic. The
 /// snapshot is borrowed but cloned cheaply on the way out (each
 /// `PeerHandle` is already `Arc`-wrapped).
+///
+/// Selection is read-only: it asks
+/// [`PeerHandle::would_be_available`] and admits nothing, so it can be
+/// called any number of times without taking a breaker probe slot. A
+/// caller that goes on to send to a selected peer must still admit that
+/// send with [`PeerHandle::is_available`] and report its outcome.
 pub fn select_peers_for_tenant(
     snapshot: &[(PeerId, Arc<PeerHandle>)],
     tenant_id: Option<&str>,
@@ -133,7 +149,7 @@ pub fn select_peers_for_tenant(
     let active_available: Vec<(PeerId, Arc<PeerHandle>)> = in_scope
         .iter()
         .filter(|(_, peer)| {
-            peer.config.topology_role == TopologyRole::Active && peer.is_available()
+            peer.config.topology_role == TopologyRole::Active && peer.would_be_available()
         })
         .map(|(id, peer)| (id.clone(), Arc::clone(peer)))
         .collect();
@@ -148,7 +164,7 @@ pub fn select_peers_for_tenant(
     let standby_available: Vec<(PeerId, Arc<PeerHandle>)> = in_scope
         .iter()
         .filter(|(_, peer)| {
-            peer.config.topology_role == TopologyRole::Standby && peer.is_available()
+            peer.config.topology_role == TopologyRole::Standby && peer.would_be_available()
         })
         .map(|(id, peer)| (id.clone(), Arc::clone(peer)))
         .collect();
@@ -205,8 +221,9 @@ mod tests {
             discovered: false,
         };
         let handle = Arc::new(PeerHandle::new(config));
-        // `is_available()` = connected AND circuit closed. The circuit
-        // is born Closed (request-allowing), so flipping the state to
+        // Available = connected AND the breaker would allow a request.
+        // The circuit is born Closed (request-allowing), so flipping the
+        // state to
         // Connected when we want "available" is sufficient for these
         // selection tests.
         if available {
@@ -299,6 +316,40 @@ mod tests {
         let sel = select_peers_for_tenant(&snapshot, Some("alpha"));
         assert_eq!(sel.kind, SelectionKind::NoCandidates);
         assert!(sel.peers.is_empty());
+    }
+
+    /// Selection is read-only. A tripped peer that is due a probe
+    /// (zero cooldown) is selected as available, and selecting it any
+    /// number of times neither moves its breaker to HalfOpen nor takes
+    /// the probe slot: the admission is still there for the send.
+    #[test]
+    fn selection_never_admits_or_changes_the_breaker() {
+        use crate::peer::CircuitState;
+
+        let (id, template) = make_peer("p1", vec![], TopologyRole::Active, true);
+        let active = Arc::new(PeerHandle::with_circuit_breaker(
+            template.config.clone(),
+            1,
+            0,
+        ));
+        active.set_state(PeerState::Connected);
+        assert!(active.record_failure());
+        let snapshot = vec![
+            (id, Arc::clone(&active)),
+            make_peer("s1", vec![], TopologyRole::Standby, true),
+        ];
+
+        for _ in 0..100 {
+            let sel = select_peers_for_tenant(&snapshot, None);
+            assert_eq!(sel.kind, SelectionKind::Active, "due a probe: available");
+            assert_eq!(sel.peers.len(), 1);
+        }
+        assert_eq!(active.circuit_state(), CircuitState::Open);
+        assert!(
+            active.is_available(),
+            "the probe slot was left for the send"
+        );
+        assert_eq!(active.circuit_state(), CircuitState::HalfOpen);
     }
 
     #[test]

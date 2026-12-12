@@ -328,7 +328,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-564 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+571 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -670,10 +670,14 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>manager</code> (<code>src/manager.rs</code>): 47 functions</summary>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 52 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`admit`](src/manager.rs) | method | `AdmittedSend` | private | Admit one send to `peer`, or return `None` if the peer is disconnected or its breaker refuses. |
+| [`succeeded`](src/manager.rs) | method | `AdmittedSend` | private | The send was accepted. |
+| [`failed`](src/manager.rs) | method | `AdmittedSend` | private | The send failed. |
+| [`drop`](src/manager.rs) | trait impl method | `Drop for AdmittedSend` | trait | Release the admission if the send never reported an outcome. |
 | [`fmt`](src/manager.rs) | trait impl method | `Debug for FederationClient` | trait |  |
 | [`fmt`](src/manager.rs) | trait impl method | `Debug for FederationManager` | trait |  |
 | [`sort_peers_by_preference`](src/manager.rs) | fn |  | private | Sort peers for routing preference: same-region first, then by latency (ascending), then by priority (ascending). |
@@ -690,6 +694,7 @@ No functions: this module only declares types, constants or child modules.
 | [`forward`](src/manager.rs) | async method | `FederationManager` | pub | Forward a message payload to all relevant connected federation peers. |
 | [`forward_with_metadata`](src/manager.rs) | async method | `FederationManager` | pub | Forward a message and re-check its TTL at the federation boundary. |
 | [`forward_inner`](src/manager.rs) | async method | `FederationManager` | private | Inner forwarding logic, separated so the caller's `#[tracing::instrument]` boundary stays small. |
+| [`v2_event_for_forward`](src/manager.rs) | method | `FederationManager` | private | Return `payload` as a V2 `FederatedEvent`, converting it on the first call of a forwarding pass and reusing the cached event for every later V2 peer. (`cfg(feature = "v2")`) |
 | [`buffer_for_replay`](src/manager.rs) | method | `FederationManager` | private | Store a message in the replay buffer for all configured peers. |
 | [`make_replay_buffer_for`](src/manager.rs) | method | `FederationManager` | private | Construct a fresh `ReplayBuffer` for `peer_id`, attaching the shared persistent store when one is configured. |
 | [`rehydrate_replay_buffers_from_store`](src/manager.rs) | method | `FederationManager` | private | Restore per-peer replay buffers from the persistent store on startup. |
@@ -752,7 +757,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>peer</code> (<code>src/peer.rs</code>): 38 functions</summary>
+<summary><code>peer</code> (<code>src/peer.rs</code>): 40 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -787,7 +792,9 @@ No functions: this module only declares types, constants or child modules.
 | [`record_sent`](src/peer.rs) | method | `PeerHandle` | pub | Increment the sent message counter. |
 | [`record_recv`](src/peer.rs) | method | `PeerHandle` | pub | Increment the received message counter. |
 | [`circuit_state`](src/peer.rs) | method | `PeerHandle` | pub | Get the current circuit breaker state. |
-| [`is_available`](src/peer.rs) | method | `PeerHandle` | pub | Check if the peer is available for sending. |
+| [`would_be_available`](src/peer.rs) | method | `PeerHandle` | pub | Check whether a send to this peer would be admitted right now, without admitting one. |
+| [`is_available`](src/peer.rs) | method | `PeerHandle` | pub | Admit one send to this peer. |
+| [`release_probe`](src/peer.rs) | method | `PeerHandle` | pub | Hand back the admission of a send that ended with no verdict on the peer's health: it was never dispatched, or it was abandoned before it finished. |
 | [`record_success`](src/peer.rs) | method | `PeerHandle` | pub | Record a successful send, resetting the circuit breaker. |
 | [`record_failure`](src/peer.rs) | method | `PeerHandle` | pub | Record a send failure, potentially tripping the circuit breaker. |
 | [`circuit_trip_count`](src/peer.rs) | method | `PeerHandle` | pub | Get the total number of times the circuit breaker has tripped. |
