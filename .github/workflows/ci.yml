@@ -158,6 +158,14 @@ jobs:
         # `cargo xtask sync` locally and commit.
         run: cargo xtask check
 
+      - name: Check the fuzz lockfile is current
+        # The fuzz jobs run `cargo fuzz run` without `--locked`, so a stale lock is
+        # silently re-resolved and fuzz builds drift from the versions the
+        # workspace ships. Regenerate it from the workspace lock with
+        # `cp Cargo.lock fuzz/Cargo.lock && cargo metadata --manifest-path
+        # fuzz/Cargo.toml --offline --format-version 1 > /dev/null`.
+        run: cargo metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
