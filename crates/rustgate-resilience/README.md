@@ -153,7 +153,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-70 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+71 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -191,7 +191,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>circuit</code> (<code>src/circuit.rs</code>): 24 functions</summary>
+<summary><code>circuit</code> (<code>src/circuit.rs</code>): 25 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -199,6 +199,7 @@ No functions: this module only declares types, constants or child modules.
 | [`unpack_state`](src/circuit.rs) | const fn |  | private | The state (`STATE_*`) held in a packed word. |
 | [`unpack_probes`](src/circuit.rs) | const fn |  | private | Probe slots held in the current HalfOpen window (the generation while Open). |
 | [`unpack_successes`](src/circuit.rs) | const fn |  | private | Successes recorded since the circuit went HalfOpen. |
+| [`new`](src/circuit.rs) | method | `DeliveringGuard` | private | Guard a delivery, noting whether the thread is already unwinding. |
 | [`drop`](src/circuit.rs) | trait impl method | `Drop for DeliveringGuard` | trait |  |
 | [`fmt`](src/circuit.rs) | trait impl method | `Debug for CircuitBreaker` | trait |  |
 | [`new`](src/circuit.rs) | method | `CircuitBreaker` | pub | Create a new circuit breaker. |

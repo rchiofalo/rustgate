@@ -231,6 +231,7 @@ struct DeliveringGuard<'a> {
 }
 
 impl<'a> DeliveringGuard<'a> {
+    /// Guard a delivery, noting whether the thread is already unwinding.
     fn new(breaker: &'a CircuitBreaker) -> Self {
         Self {
             breaker,
