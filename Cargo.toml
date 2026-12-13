@@ -142,6 +142,9 @@ anyhow = "1"
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = "1"
 quote = "1"
+# xtask: clap's own case conversion, so generated CLI docs spell names as
+# clap does. Already in the lockfile through clap_derive.
+heck = "0.5"
 futures = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }

@@ -44,98 +44,847 @@ pub const FEATURES_END: &str = "<!-- END GENERATED FEATURES -->";
 // CLI reference
 // ---------------------------------------------------------------------------
 
-/// One command-line flag.
+/// One command-line argument: a flag or a positional value.
 #[derive(Debug, PartialEq, Eq)]
 struct Flag {
-    long: String,
-    short: Option<char>,
+    /// How it is written: `-b`, `--bind`, its visible aliases, or `<FILE>`
+    /// for a positional.
+    names: Vec<String>,
     env: Option<String>,
     default: Option<String>,
     features: Vec<String>,
     doc: Option<String>,
 }
 
-/// The CLI reference page for the clap definitions in `source`.
-pub fn cli_page(source: &str) -> Result<String> {
-    let file = syn::parse_file(source).context("parsing the CLI source")?;
-    let structs: BTreeMap<String, &syn::ItemStruct> = file
-        .items
+/// One subcommand of the binary.
+struct Subcommand {
+    name: String,
+    doc: Option<String>,
+    features: Vec<String>,
+    args: Vec<Flag>,
+}
+
+/// The enums and constants in the workspace's non-test sources, so that a
+/// `default_value_t` is shown as the value `--help` prints rather than the
+/// expression that computes it.
+#[derive(Default)]
+pub struct Definitions {
+    /// Each enum by name, with where it is defined: `crate/src/file.rs`,
+    /// then any inline module names.
+    enums: BTreeMap<String, Vec<(String, syn::ItemEnum)>>,
+    /// Each `const` by name, with where it is defined and its expression.
+    consts: BTreeMap<String, Vec<(String, syn::Expr)>>,
+}
+
+/// A default value, evaluated.
+#[derive(Debug, Clone, PartialEq)]
+enum Value {
+    Int(i128),
+    Float(f64),
+    Bool(bool),
+    Str(String),
+    /// A `ValueEnum` variant, by the name clap accepts and prints.
+    Variant(String),
+}
+
+impl Value {
+    /// The text clap prints: `ToString` for plain values, the possible
+    /// value's name for a `ValueEnum`.
+    fn render(&self) -> String {
+        match self {
+            Self::Int(i) => i.to_string(),
+            Self::Float(f) => f.to_string(),
+            Self::Bool(b) => b.to_string(),
+            Self::Str(s) | Self::Variant(s) => s.clone(),
+        }
+    }
+}
+
+impl Definitions {
+    /// Every enum and constant in the workspace's crates, outside tests.
+    pub fn from_workspace(ws: &Workspace) -> Result<Self> {
+        let mut defs = Self::default();
+        for c in ws.crates.values() {
+            for (rel, file) in modules::parsed_files(c)? {
+                let at = format!("{}/{}", c.name, rel.display()).replace('\\', "/");
+                defs.add(&at, &file.items);
+            }
+        }
+        Ok(defs)
+    }
+
+    fn add(&mut self, at: &str, items: &[syn::Item]) {
+        for item in items {
+            if modules::is_test(modules::item_attrs(item)) {
+                continue;
+            }
+            match item {
+                syn::Item::Enum(e) => self
+                    .enums
+                    .entry(e.ident.to_string())
+                    .or_default()
+                    .push((at.to_string(), e.clone())),
+                syn::Item::Const(c) => self
+                    .consts
+                    .entry(c.ident.to_string())
+                    .or_default()
+                    .push((at.to_string(), (*c.expr).clone())),
+                syn::Item::Mod(m) => {
+                    if let Some((_, inner)) = &m.content {
+                        self.add(&format!("{at}/{}", m.ident), inner);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The value of `expr`, a `default_value_t` for a field of type `ty`.
+    /// `value_enum` says whether clap prints it as a `ValueEnum`.
+    fn eval(
+        &self,
+        expr: &syn::Expr,
+        ty: Option<&syn::Type>,
+        value_enum: bool,
+        depth: usize,
+    ) -> std::result::Result<Value, String> {
+        let unsupported = || {
+            format!(
+                "cannot evaluate `{}`",
+                expr.to_token_stream().to_string().replace(' ', "")
+            )
+        };
+        if depth > 16 {
+            return Err(unsupported());
+        }
+        let next = |e: &syn::Expr| self.eval(e, None, value_enum, depth + 1);
+        match expr {
+            syn::Expr::Lit(l) => match &l.lit {
+                syn::Lit::Int(i) => i
+                    .base10_parse::<i128>()
+                    .map(Value::Int)
+                    .map_err(|e| e.to_string()),
+                syn::Lit::Float(f) => f
+                    .base10_parse::<f64>()
+                    .map(Value::Float)
+                    .map_err(|e| e.to_string()),
+                syn::Lit::Bool(b) => Ok(Value::Bool(b.value)),
+                syn::Lit::Str(s) => Ok(Value::Str(s.value())),
+                _ => Err(unsupported()),
+            },
+            syn::Expr::Paren(p) => next(&p.expr),
+            syn::Expr::Group(g) => next(&g.expr),
+            syn::Expr::Cast(c) => next(&c.expr),
+            syn::Expr::Unary(u) if matches!(u.op, syn::UnOp::Neg(_)) => match next(&u.expr)? {
+                Value::Int(i) => Ok(Value::Int(-i)),
+                Value::Float(f) => Ok(Value::Float(-f)),
+                _ => Err(unsupported()),
+            },
+            syn::Expr::Binary(b) => {
+                arith(&next(&b.left)?, &b.op, &next(&b.right)?).ok_or_else(unsupported)
+            }
+            syn::Expr::Path(p) => self.path_value(&p.path, value_enum, depth),
+            // `Type::default()`, `Default::default()`.
+            syn::Expr::Call(c) if c.args.is_empty() => {
+                let syn::Expr::Path(p) = &*c.func else {
+                    return Err(unsupported());
+                };
+                let segs = segments(&p.path);
+                match segs.as_slice() {
+                    [.., ty_name, last] if last == "default" && ty_name != "Default" => {
+                        let (_, hints) = segs.split_at(segs.len() - 2);
+                        self.enum_default(ty_name, &hints_of(hints), value_enum)
+                    }
+                    [.., last] if last == "default" => match ty {
+                        Some(ty) => self.type_default(ty, value_enum),
+                        None => Err(unsupported()),
+                    },
+                    _ => Err(unsupported()),
+                }
+            }
+            _ => Err(unsupported()),
+        }
+    }
+
+    /// The default of a field's type, for a bare `default_value_t`.
+    fn type_default(&self, ty: &syn::Type, value_enum: bool) -> std::result::Result<Value, String> {
+        let syn::Type::Path(p) = ty else {
+            return Err(format!(
+                "cannot evaluate the default of `{}`",
+                ty.to_token_stream()
+            ));
+        };
+        let segs = segments(&p.path);
+        let Some((name, before)) = segs.split_last() else {
+            return Err("empty type".to_string());
+        };
+        match name.as_str() {
+            "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32" | "i64"
+            | "i128" | "isize" => Ok(Value::Int(0)),
+            "f32" | "f64" => Ok(Value::Float(0.0)),
+            "bool" => Ok(Value::Bool(false)),
+            "String" => Ok(Value::Str(String::new())),
+            _ => self.enum_default(name, &hints_of(before), value_enum),
+        }
+    }
+
+    /// The value a path names: an enum variant or a constant.
+    fn path_value(
+        &self,
+        path: &syn::Path,
+        value_enum: bool,
+        depth: usize,
+    ) -> std::result::Result<Value, String> {
+        let segs = segments(path);
+        let Some((name, before)) = segs.split_last() else {
+            return Err("empty path".to_string());
+        };
+        if let Some((ty, hints)) = before.split_last()
+            && self.enums.contains_key(ty)
+        {
+            return self.variant(ty, name, &hints_of(hints), value_enum);
+        }
+        let candidates = pick(self.consts.get(name), &hints_of(before));
+        if candidates.is_empty() {
+            return Err(format!("no constant `{name}` in the workspace"));
+        }
+        let mut values: Vec<Value> = Vec::new();
+        for (_, expr) in candidates {
+            let v = self.eval(expr, None, value_enum, depth + 1)?;
+            if !values.contains(&v) {
+                values.push(v);
+            }
+        }
+        match values.as_slice() {
+            [v] => Ok(v.clone()),
+            _ => Err(format!(
+                "`{name}` has more than one definition, with different values"
+            )),
+        }
+    }
+
+    /// The name clap prints for `ty::variant`.
+    fn variant(
+        &self,
+        ty: &str,
+        variant: &str,
+        hints: &[String],
+        value_enum: bool,
+    ) -> std::result::Result<Value, String> {
+        if !value_enum {
+            return Err(format!(
+                "`{ty}::{variant}` is printed with `Display`, which this cannot evaluate; \
+                 mark the argument `value_enum` or use `default_value`"
+            ));
+        }
+        let mut names: Vec<String> = Vec::new();
+        for (_, e) in pick(self.enums.get(ty), hints) {
+            if let Some(v) = e.variants.iter().find(|v| v.ident == variant) {
+                let name = value_enum_name(e, v)?;
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        match names.as_slice() {
+            [n] => Ok(Value::Variant(n.clone())),
+            [] => Err(format!("no enum `{ty}` with a variant `{variant}`")),
+            _ => Err(format!("`{ty}` has more than one definition")),
+        }
+    }
+
+    /// The `#[default]` variant of enum `ty`.
+    fn enum_default(
+        &self,
+        ty: &str,
+        hints: &[String],
+        value_enum: bool,
+    ) -> std::result::Result<Value, String> {
+        let defaults: BTreeSet<String> = pick(self.enums.get(ty), hints)
+            .into_iter()
+            .filter_map(|(_, e)| {
+                e.variants
+                    .iter()
+                    .find(|v| v.attrs.iter().any(|a| a.path().is_ident("default")))
+                    .map(|v| v.ident.to_string())
+            })
+            .collect();
+        match defaults.iter().collect::<Vec<_>>().as_slice() {
+            [v] => self.variant(ty, v, hints, value_enum),
+            _ => Err(format!(
+                "cannot find the default of `{ty}` (no single `#[default]` variant)"
+            )),
+        }
+    }
+}
+
+/// `a op b` for the integer and float arithmetic constants use.
+fn arith(a: &Value, op: &syn::BinOp, b: &Value) -> Option<Value> {
+    use syn::BinOp as B;
+    match (a, b) {
+        (Value::Int(a), Value::Int(b)) => {
+            let (a, b) = (*a, *b);
+            Some(Value::Int(match op {
+                B::Add(_) => a.checked_add(b)?,
+                B::Sub(_) => a.checked_sub(b)?,
+                B::Mul(_) => a.checked_mul(b)?,
+                B::Div(_) => a.checked_div(b)?,
+                B::Rem(_) => a.checked_rem(b)?,
+                B::Shl(_) => a.checked_shl(u32::try_from(b).ok()?)?,
+                B::Shr(_) => a.checked_shr(u32::try_from(b).ok()?)?,
+                B::BitOr(_) => a | b,
+                B::BitAnd(_) => a & b,
+                B::BitXor(_) => a ^ b,
+                _ => return None,
+            }))
+        }
+        (Value::Float(a), Value::Float(b)) => Some(Value::Float(match op {
+            B::Add(_) => a + b,
+            B::Sub(_) => a - b,
+            B::Mul(_) => a * b,
+            B::Div(_) => a / b,
+            _ => return None,
+        })),
+        _ => None,
+    }
+}
+
+fn segments(path: &syn::Path) -> Vec<String> {
+    path.segments.iter().map(|s| s.ident.to_string()).collect()
+}
+
+/// The module and crate names a path's leading segments give, as hints
+/// for which definition it means.
+fn hints_of(segs: &[String]) -> Vec<String> {
+    segs.iter()
+        .filter(|s| !matches!(s.as_str(), "crate" | "self" | "super" | "Self"))
+        .cloned()
+        .collect()
+}
+
+/// The definitions of a name whose location matches every hint, or all of
+/// them when none does (a re-export, say).
+fn pick<'a, T>(found: Option<&'a Vec<(String, T)>>, hints: &[String]) -> Vec<&'a (String, T)> {
+    let all: Vec<&(String, T)> = found.map(|v| v.iter().collect()).unwrap_or_default();
+    let narrowed: Vec<&(String, T)> = all
         .iter()
-        .filter_map(|i| match i {
-            syn::Item::Struct(s) => Some((s.ident.to_string(), s)),
-            _ => None,
+        .copied()
+        .filter(|(at, _)| {
+            let parts: Vec<String> = at
+                .split('/')
+                .map(|p| p.trim_end_matches(".rs").replace('-', "_"))
+                .collect();
+            hints.iter().all(|h| parts.contains(h))
         })
         .collect();
-    let cli = structs
+    if narrowed.is_empty() { all } else { narrowed }
+}
+
+/// The name clap's `ValueEnum` derive gives variant `v` of `e`: its
+/// `#[value(name = "..")]`, else the variant in the enum's `rename_all`
+/// casing (kebab-case by default).
+fn value_enum_name(e: &syn::ItemEnum, v: &syn::Variant) -> std::result::Result<String, String> {
+    if let Some(name) = attr_str(&v.attrs, &["value", "clap"], "name") {
+        return Ok(name);
+    }
+    let style = attr_str(&e.attrs, &["value", "clap"], "rename_all");
+    cased(&v.ident.to_string(), style.as_deref().unwrap_or("kebab"))
+}
+
+/// `name` in a clap casing style, normalised as clap normalises it.
+fn cased(name: &str, style: &str) -> std::result::Result<String, String> {
+    use heck::{
+        ToKebabCase as _, ToLowerCamelCase as _, ToShoutySnakeCase as _, ToSnakeCase as _,
+        ToUpperCamelCase as _,
+    };
+    let name = name.trim_start_matches("r#");
+    Ok(match style.to_upper_camel_case().to_lowercase().as_str() {
+        "camel" | "camelcase" => name.to_lower_camel_case(),
+        "kebab" | "kebabcase" => name.to_kebab_case(),
+        "pascal" | "pascalcase" => name.to_upper_camel_case(),
+        "screamingsnake" | "screamingsnakecase" => name.to_shouty_snake_case(),
+        "snake" | "snakecase" => name.to_snake_case(),
+        "lower" | "lowercase" => name.to_snake_case().replace('_', ""),
+        "upper" | "uppercase" => name.to_shouty_snake_case().replace('_', ""),
+        "verbatim" | "verbatimcase" => name.to_string(),
+        other => return Err(format!("unsupported clap casing `{other}`")),
+    })
+}
+
+/// [`cased`], reporting an unsupported style as a problem.
+fn cased_or(name: &str, style: &str, what: &str, problems: &mut Vec<String>) -> String {
+    cased(name, style).unwrap_or_else(|e| {
+        problems.push(format!("{what}: {e}"));
+        name.to_string()
+    })
+}
+
+/// The string value of `key = ".."` in any `#[<one of attrs>(..)]`.
+fn attr_str(attrs: &[syn::Attribute], names: &[&str], key: &str) -> Option<String> {
+    attrs
+        .iter()
+        .filter(|a| names.iter().any(|n| a.path().is_ident(n)))
+        .filter_map(|a| a.parse_args_with(metas).ok())
+        .flatten()
+        .find_map(|m| match m {
+            syn::Meta::NameValue(nv) if nv.path.is_ident(key) => lit_str(&nv.value),
+            _ => None,
+        })
+}
+
+fn metas(
+    input: syn::parse::ParseStream<'_>,
+) -> syn::Result<syn::punctuated::Punctuated<syn::Meta, syn::Token![,]>> {
+    syn::punctuated::Punctuated::parse_terminated(input)
+}
+
+/// What the CLI page is built from.
+struct Cli<'a> {
+    structs: BTreeMap<String, &'a syn::ItemStruct>,
+    enums: BTreeMap<String, &'a syn::ItemEnum>,
+    defs: &'a Definitions,
+}
+
+/// The CLI reference page for the clap definitions in `source`, and what
+/// stopped it from describing an argument faithfully (a default it cannot
+/// evaluate, an argument attribute it cannot read).
+pub fn cli_page(source: &str, defs: &Definitions) -> Result<(String, Vec<String>)> {
+    let file = syn::parse_file(source).context("parsing the CLI source")?;
+    let mut structs = BTreeMap::new();
+    let mut enums = BTreeMap::new();
+    for item in &file.items {
+        match item {
+            syn::Item::Struct(s) => {
+                let _ = structs.insert(s.ident.to_string(), s);
+            }
+            syn::Item::Enum(e) => {
+                let _ = enums.insert(e.ident.to_string(), e);
+            }
+            _ => {}
+        }
+    }
+    let cli = Cli {
+        structs,
+        enums,
+        defs,
+    };
+    let root = cli
+        .structs
         .get("Cli")
         .context("the CLI source has no `Cli` struct")?;
 
-    let mut out = String::from(
-        "# Command-line reference\n\n\
-         <!-- Generated by `cargo xtask sync` from crates/rustgate-server/src/cli.rs. \
-         Do not edit; change the doc comments and `#[arg]` attributes there. -->\n\n\
-         Every flag of the `rustgate` server binary, generated from its argument \
-         definitions. Flags are grouped as the source groups them. A flag with a \
-         *Feature* is only present in a binary built with that Cargo feature. Every \
-         flag with an *Environment* variable can also be set through it or in the \
-         `--config` TOML file; precedence is defaults, then the file, then the \
-         environment, then the command line. See [configuration.md](configuration.md) \
-         for how the settings fit together.\n",
-    );
+    let mut problems = Vec::new();
     let mut sections: Vec<(String, Vec<Flag>)> = Vec::new();
     let mut top = Vec::new();
-    for field in &cli.fields {
+    let mut subcommands = Vec::new();
+    for field in &root.fields {
+        if modules::is_test(&field.attrs) {
+            continue;
+        }
         if has_command(&field.attrs, "flatten") {
-            let ty = field.ty.to_token_stream().to_string();
-            let group = structs.get(&ty).with_context(|| {
+            let ty = type_name(&field.ty);
+            let group = cli.structs.get(&ty).with_context(|| {
                 format!("`Cli` flattens `{ty}`, which the CLI source does not define")
             })?;
             let title = modules::doc_summary(&group.attrs)
                 .map(|d| d.trim_end_matches('.').to_string())
                 .unwrap_or_else(|| heading(&ty));
-            sections.push((title, flags(group)));
-        } else if let Some(flag) = flag(field) {
+            let mut flags = Vec::new();
+            cli.fields_of(group, &ty, &mut flags, &mut problems, &mut vec![ty.clone()]);
+            sections.push((title, flags));
+        } else if has_command(&field.attrs, "subcommand") {
+            subcommands = cli.subcommands(&type_name(&field.ty), &mut problems)?;
+        } else if let Some(flag) = cli.arg(field, "Cli", &casings(&root.attrs), &mut problems) {
             top.push(flag);
         }
     }
     if !top.is_empty() {
         sections.insert(0, ("General".to_string(), top));
     }
+
+    let mut out = String::from(
+        "# Command-line reference\n\n\
+         <!-- Generated by `cargo xtask sync` from crates/rustgate-server/src/cli.rs. \
+         Do not edit; change the doc comments and `#[arg]` attributes there. -->\n\n\
+         Every flag and subcommand of the `rustgate` server binary, generated from its \
+         argument definitions. Flags are grouped as the source groups them. A flag with a \
+         *Feature* is only present in a binary built with that Cargo feature. Every \
+         flag with an *Environment* variable can also be set through it or in the \
+         `--config` TOML file; precedence is defaults, then the file, then the \
+         environment, then the command line. A *Default* is the value `rustgate --help` \
+         shows. See [configuration.md](configuration.md) for how the settings fit \
+         together.\n",
+    );
     let total: usize = sections.iter().map(|(_, f)| f.len()).sum();
-    let _ = writeln!(out, "\n{total} flags in {} groups.\n", sections.len());
+    let _ = writeln!(
+        out,
+        "\n{total} flags in {} groups, and {} subcommands.\n",
+        sections.len(),
+        subcommands.len()
+    );
     for (title, flags) in &sections {
         let _ = writeln!(out, "## {title}\n");
-        out.push_str("| Flag | Environment | Default | Feature | Description |\n");
-        out.push_str("|---|---|---|---|---|\n");
-        for f in flags {
-            let name = match f.short {
-                Some(s) => format!("`-{s}`, `--{}`", f.long),
-                None => format!("`--{}`", f.long),
-            };
-            let _ = writeln!(
-                out,
-                "| {name} | {} | {} | {} | {} |",
-                f.env
-                    .as_deref()
-                    .map_or("—".to_string(), |e| format!("`{e}`")),
-                f.default
-                    .as_deref()
-                    .map_or("—".to_string(), |d| format!("`{}`", cell(d))),
-                if f.features.is_empty() {
-                    "—".to_string()
-                } else {
-                    f.features
+        table(&mut out, flags);
+    }
+    if !subcommands.is_empty() {
+        out.push_str(
+            "## Subcommands\n\n\
+             With no subcommand, `rustgate` runs the server. Each subcommand below runs \
+             instead and exits; it takes the flags listed under it.\n\n",
+        );
+        for sub in &subcommands {
+            let _ = writeln!(out, "### `rustgate {}`\n", sub.name);
+            if let Some(doc) = &sub.doc {
+                let _ = writeln!(out, "{doc}\n");
+            }
+            if !sub.features.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "Only in a binary built with {}.\n",
+                    sub.features
                         .iter()
                         .map(|x| format!("`{x}`"))
                         .collect::<Vec<_>>()
                         .join(", ")
-                },
-                f.doc.as_deref().map_or(String::new(), cell),
-            );
+                );
+            }
+            if !sub.args.is_empty() {
+                table(&mut out, &sub.args);
+            }
         }
-        out.push('\n');
     }
-    Ok(out.trim_end().to_string() + "\n")
+    Ok((out.trim_end().to_string() + "\n", problems))
+}
+
+/// One table of arguments.
+fn table(out: &mut String, flags: &[Flag]) {
+    out.push_str("| Flag | Environment | Default | Feature | Description |\n");
+    out.push_str("|---|---|---|---|---|\n");
+    for f in flags {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {} |",
+            f.names
+                .iter()
+                .map(|n| format!("`{n}`"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            f.env
+                .as_deref()
+                .map_or("—".to_string(), |e| format!("`{e}`")),
+            f.default
+                .as_deref()
+                .map_or("—".to_string(), |d| format!("`{}`", cell(d))),
+            if f.features.is_empty() {
+                "—".to_string()
+            } else {
+                f.features
+                    .iter()
+                    .map(|x| format!("`{x}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            },
+            f.doc.as_deref().map_or(String::new(), cell),
+        );
+    }
+    out.push('\n');
+}
+
+impl Cli<'_> {
+    /// The arguments of `group`, following any `#[command(flatten)]` the way
+    /// clap does. `path` lists the structs being expanded, to stop a loop.
+    fn fields_of(
+        &self,
+        group: &syn::ItemStruct,
+        name: &str,
+        flags: &mut Vec<Flag>,
+        problems: &mut Vec<String>,
+        path: &mut Vec<String>,
+    ) {
+        let casing = casings(&group.attrs);
+        for field in &group.fields {
+            if modules::is_test(&field.attrs) {
+                continue;
+            }
+            if has_command(&field.attrs, "flatten") {
+                let ty = type_name(&field.ty);
+                match self.structs.get(&ty) {
+                    Some(_) if path.contains(&ty) => {
+                        problems.push(format!("`{name}` flattens `{ty}` inside itself"));
+                    }
+                    Some(inner) => {
+                        path.push(ty.clone());
+                        self.fields_of(inner, &ty, flags, problems, path);
+                        let _ = path.pop();
+                    }
+                    None => problems.push(format!(
+                        "`{name}` flattens `{ty}`, which the CLI source does not define"
+                    )),
+                }
+            } else if has_command(&field.attrs, "subcommand") {
+                problems.push(format!(
+                    "`{name}` has a nested subcommand, which the reference does not list"
+                ));
+            } else if let Some(flag) = self.arg(field, name, &casing, problems) {
+                flags.push(flag);
+            }
+        }
+    }
+
+    /// The variants of the subcommand enum `ty`.
+    fn subcommands(&self, ty: &str, problems: &mut Vec<String>) -> Result<Vec<Subcommand>> {
+        let e = self
+            .enums
+            .get(ty)
+            .with_context(|| format!("the subcommand enum `{ty}` is not in the CLI source"))?;
+        let casing = casings(&e.attrs);
+        let mut out = Vec::new();
+        for v in &e.variants {
+            if modules::is_test(&v.attrs) || has_command(&v.attrs, "hide") || hidden(&v.attrs) {
+                continue;
+            }
+            let name = match attr_str(&v.attrs, &["command", "clap"], "name") {
+                Some(n) => n,
+                None => cased(
+                    &v.ident.to_string(),
+                    casing.get("rename_all").map_or("kebab", String::as_str),
+                )
+                .unwrap_or_else(|e| {
+                    problems.push(e);
+                    v.ident.to_string()
+                }),
+            };
+            let label = format!("{ty}::{}", v.ident);
+            let mut args = Vec::new();
+            match &v.fields {
+                syn::Fields::Named(fields) => {
+                    for field in &fields.named {
+                        if has_command(&field.attrs, "flatten") {
+                            let inner = type_name(&field.ty);
+                            match self.structs.get(&inner) {
+                                Some(s) => self.fields_of(
+                                    s,
+                                    &inner,
+                                    &mut args,
+                                    problems,
+                                    &mut vec![inner.clone()],
+                                ),
+                                None => problems.push(format!(
+                                    "`{label}` flattens `{inner}`, which the CLI source does \
+                                     not define"
+                                )),
+                            }
+                        } else if has_command(&field.attrs, "subcommand") {
+                            problems.push(format!(
+                                "`{label}` has a nested subcommand, which the reference does \
+                                 not list"
+                            ));
+                        } else if let Some(flag) = self.arg(field, &label, &casing, problems) {
+                            args.push(flag);
+                        }
+                    }
+                }
+                syn::Fields::Unnamed(fields) => {
+                    for field in &fields.unnamed {
+                        let inner = type_name(&field.ty);
+                        match self.structs.get(&inner) {
+                            Some(s) => self.fields_of(
+                                s,
+                                &inner,
+                                &mut args,
+                                problems,
+                                &mut vec![inner.clone()],
+                            ),
+                            None => problems.push(format!(
+                                "`{label}` takes `{inner}`, which the CLI source does not define"
+                            )),
+                        }
+                    }
+                }
+                syn::Fields::Unit => {}
+            }
+            out.push(Subcommand {
+                name,
+                doc: modules::doc_summary(&v.attrs),
+                features: features(&v.attrs),
+                args,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The argument `field` defines, unless it is hidden, skipped or
+    /// test-only. `casing` holds the container's `rename_all` /
+    /// `rename_all_env`.
+    fn arg(
+        &self,
+        field: &syn::Field,
+        owner: &str,
+        casing: &BTreeMap<String, String>,
+        problems: &mut Vec<String>,
+    ) -> Option<Flag> {
+        use syn::ext::IdentExt as _;
+        if modules::is_test(&field.attrs) {
+            return None;
+        }
+        let ident = field.ident.as_ref()?.unraw().to_string();
+        let what = format!("`{owner}.{ident}`");
+        let style = casing.get("rename_all").map_or("kebab", String::as_str);
+        let env_style = casing
+            .get("rename_all_env")
+            .map_or("screaming_snake", String::as_str);
+        let field_long = cased_or(&ident, style, &what, problems);
+        let field_env = cased_or(&ident, env_style, &what, problems);
+
+        let mut long = None;
+        let mut short = None;
+        let mut aliases = Vec::new();
+        let mut env = None;
+        let mut default = None;
+        let mut default_expr: Option<Option<syn::Expr>> = None;
+        let mut value_enum = false;
+        let mut value_name = None;
+        for attr in field.attrs.iter().filter(|a| a.path().is_ident("arg")) {
+            let args = match attr.parse_args_with(metas) {
+                Ok(args) => args,
+                Err(e) => {
+                    problems.push(format!("{what}: cannot read its `#[arg]`: {e}"));
+                    return None;
+                }
+            };
+            for meta in &args {
+                let key = meta
+                    .path()
+                    .get_ident()
+                    .map(ToString::to_string)
+                    .unwrap_or_default();
+                match meta {
+                    syn::Meta::Path(_) => match key.as_str() {
+                        "long" => long = Some(field_long.clone()),
+                        "short" => short = field_long.chars().next(),
+                        "env" => env = Some(field_env.clone()),
+                        "hide" | "skip" => return None,
+                        "value_enum" => value_enum = true,
+                        "default_value_t" => default_expr = Some(None),
+                        _ => {}
+                    },
+                    syn::Meta::NameValue(nv) => {
+                        let text = lit_str(&nv.value);
+                        match key.as_str() {
+                            "long" => long = text,
+                            "short" => short = lit_char(&nv.value),
+                            "visible_alias" => aliases.extend(text.map(|a| format!("--{a}"))),
+                            "visible_aliases" => aliases.extend(
+                                lit_array(&nv.value, lit_str)
+                                    .into_iter()
+                                    .map(|a| format!("--{a}")),
+                            ),
+                            "visible_short_alias" => {
+                                aliases.extend(lit_char(&nv.value).map(|c| format!("-{c}")));
+                            }
+                            "visible_short_aliases" => aliases.extend(
+                                lit_array(&nv.value, lit_char)
+                                    .into_iter()
+                                    .map(|c| format!("-{c}")),
+                            ),
+                            "env" => env = text,
+                            "value_name" => value_name = text,
+                            "default_value" => default = text.filter(|d| !d.is_empty()),
+                            "default_value_t" => default_expr = Some(Some(nv.value.clone())),
+                            "hide" if lit_bool(&nv.value) == Some(true) => return None,
+                            "skip" => return None,
+                            _ => {}
+                        }
+                    }
+                    syn::Meta::List(_) => {}
+                }
+            }
+        }
+        if let Some(expr) = default_expr {
+            let value = match &expr {
+                Some(e) => self.defs.eval(e, Some(&field.ty), value_enum, 0),
+                None => self.defs.type_default(&field.ty, value_enum),
+            };
+            match value {
+                Ok(v) => default = Some(v.render()),
+                Err(e) => problems.push(format!("{what}: default: {e}")),
+            }
+        }
+        let mut names = Vec::new();
+        if let Some(s) = short {
+            names.push(format!("-{s}"));
+        }
+        if let Some(l) = long {
+            names.push(format!("--{l}"));
+        }
+        if names.is_empty() {
+            let shown =
+                value_name.unwrap_or_else(|| cased_or(&ident, "screaming_snake", &what, problems));
+            // clap writes a positional that takes several values `<NAME>...`.
+            let more = if type_name(&field.ty) == "Vec" {
+                "..."
+            } else {
+                ""
+            };
+            names.push(format!("<{shown}>{more}"));
+        }
+        names.extend(aliases);
+        Some(Flag {
+            names,
+            env,
+            default,
+            features: features(&field.attrs),
+            doc: modules::doc_summary(&field.attrs),
+        })
+    }
+}
+
+/// The Cargo features in an item's `#[cfg(feature = "..")]` attributes,
+/// or the raw `cfg(..)` text for any other condition.
+fn features(attrs: &[syn::Attribute]) -> Vec<String> {
+    modules::cfg_gates(attrs)
+        .into_iter()
+        .map(|g| {
+            g.strip_prefix("cfg(feature = \"")
+                .and_then(|r| r.strip_suffix("\")"))
+                .map_or(g.clone(), ToString::to_string)
+        })
+        .collect()
+}
+
+/// A container's `#[command(rename_all = "..", rename_all_env = "..")]`.
+fn casings(attrs: &[syn::Attribute]) -> BTreeMap<String, String> {
+    ["rename_all", "rename_all_env"]
+        .into_iter()
+        .filter_map(|k| attr_str(attrs, &["command", "clap"], k).map(|v| (k.to_string(), v)))
+        .collect()
+}
+
+/// Whether `#[command(hide = true)]` is set.
+fn hidden(attrs: &[syn::Attribute]) -> bool {
+    attrs
+        .iter()
+        .filter(|a| a.path().is_ident("command"))
+        .filter_map(|a| a.parse_args_with(metas).ok())
+        .flatten()
+        .any(|m| matches!(m, syn::Meta::NameValue(nv) if nv.path.is_ident("hide") && lit_bool(&nv.value) == Some(true)))
+}
+
+/// The last path segment of a type, looking through `Option<..>`.
+fn type_name(ty: &syn::Type) -> String {
+    let syn::Type::Path(p) = ty else {
+        return ty.to_token_stream().to_string();
+    };
+    let Some(last) = p.path.segments.last() else {
+        return String::new();
+    };
+    if last.ident == "Option"
+        && let syn::PathArguments::AngleBracketed(a) = &last.arguments
+        && let Some(syn::GenericArgument::Type(inner)) = a.args.first()
+    {
+        return type_name(inner);
+    }
+    last.ident.to_string()
 }
 
 /// A section heading from an argument group's type name:
@@ -184,67 +933,32 @@ fn has_command(attrs: &[syn::Attribute], word: &str) -> bool {
     })
 }
 
-fn flags(group: &syn::ItemStruct) -> Vec<Flag> {
-    group.fields.iter().filter_map(flag).collect()
+fn lit_char(expr: &syn::Expr) -> Option<char> {
+    match expr {
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Char(c),
+            ..
+        }) => Some(c.value()),
+        _ => None,
+    }
 }
 
-/// The flag a field defines, if it has a `#[arg]` with a long name and is
-/// not hidden or test-only.
-fn flag(field: &syn::Field) -> Option<Flag> {
-    if modules::is_test(&field.attrs) {
-        return None;
+fn lit_bool(expr: &syn::Expr) -> Option<bool> {
+    match expr {
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Bool(b),
+            ..
+        }) => Some(b.value),
+        _ => None,
     }
-    let arg = field.attrs.iter().find(|a| a.path().is_ident("arg"))?;
-    let args = arg
-        .parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated)
-        .ok()?;
-    let ident = field.ident.as_ref()?.to_string();
-    let mut long = None;
-    let mut short = None;
-    let mut env = None;
-    let mut default = None;
-    for meta in &args {
-        let key = meta
-            .path()
-            .get_ident()
-            .map(ToString::to_string)
-            .unwrap_or_default();
-        match (key.as_str(), meta) {
-            ("long", syn::Meta::Path(_)) => long = Some(ident.replace('_', "-")),
-            ("short", syn::Meta::Path(_)) => short = ident.chars().next(),
-            ("hide", syn::Meta::Path(_)) => return None,
-            (_, syn::Meta::NameValue(nv)) => {
-                let text = lit_str(&nv.value);
-                let tokens = || nv.value.to_token_stream().to_string();
-                match key.as_str() {
-                    "long" => long = text,
-                    "short" => short = tokens().trim_matches('\'').chars().next(),
-                    "env" => env = text,
-                    "default_value" => default = text.filter(|d| !d.is_empty()),
-                    "default_value_t" => default = Some(tokens().replace(' ', "")),
-                    "hide" if tokens() == "true" => return None,
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
+}
+
+/// The elements of an array literal `[a, b]` that `each` reads.
+fn lit_array<T>(expr: &syn::Expr, each: impl Fn(&syn::Expr) -> Option<T>) -> Vec<T> {
+    match expr {
+        syn::Expr::Array(a) => a.elems.iter().filter_map(each).collect(),
+        _ => Vec::new(),
     }
-    let features = modules::cfg_gates(&field.attrs)
-        .into_iter()
-        .map(|g| {
-            g.strip_prefix("cfg(feature = \"")
-                .and_then(|r| r.strip_suffix("\")"))
-                .map_or(g.clone(), ToString::to_string)
-        })
-        .collect();
-    Some(Flag {
-        long: long?,
-        short,
-        env,
-        default,
-        features,
-        doc: modules::doc_summary(&field.attrs),
-    })
 }
 
 fn lit_str(expr: &syn::Expr) -> Option<String> {
@@ -361,8 +1075,9 @@ fn backticked(line: &str) -> Vec<String> {
 /// Names found in the code, with the crates that define each.
 pub type Found = BTreeMap<String, BTreeSet<String>>;
 
-/// Every audit event type: the string literal each `audit!` call starts
-/// with, outside test code.
+/// Every audit event type, outside test code: the string literal each
+/// `audit!` call starts with, and the `event_type = ".."` of a tracing
+/// macro that logs to `target: "audit"` directly.
 pub fn audit_events(ws: &Workspace) -> Result<Found> {
     let mut found = Found::new();
     for c in ws.crates.values() {
@@ -464,14 +1179,22 @@ impl<'ast> Visit<'ast> for Collector {
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         let last = mac.path.segments.last().map(|s| s.ident.to_string());
-        if last.as_deref() == Some("audit") {
-            if let Some(proc_macro2::TokenTree::Literal(lit)) =
-                mac.tokens.clone().into_iter().next()
-                && let Ok(syn::Lit::Str(s)) = syn::parse_str::<syn::Lit>(&lit.to_string())
-            {
-                self.audit.push(s.value());
+        match last.as_deref() {
+            Some("audit") => {
+                if let Some(proc_macro2::TokenTree::Literal(lit)) =
+                    mac.tokens.clone().into_iter().next()
+                    && let Some(s) = str_literal(&lit)
+                {
+                    self.audit.push(s);
+                }
+                return;
             }
-            return;
+            Some("trace" | "debug" | "info" | "warn" | "error" | "event") => {
+                if let Some(event) = audit_target_event(&mac.tokens) {
+                    self.audit.push(event);
+                }
+            }
+            _ => {}
         }
         self.visit_macro_args(mac);
     }
@@ -519,6 +1242,34 @@ impl<'ast> Visit<'ast> for Collector {
         }
         syn::visit::visit_expr(self, expr);
     }
+}
+
+/// The value of a string literal token.
+fn str_literal(lit: &proc_macro2::Literal) -> Option<String> {
+    match syn::parse_str::<syn::Lit>(&lit.to_string()) {
+        Ok(syn::Lit::Str(s)) => Some(s.value()),
+        _ => None,
+    }
+}
+
+/// The `event_type = ".."` of a tracing macro's arguments, when they also
+/// say `target: "audit"`: an audit event logged without `audit!`.
+fn audit_target_event(tokens: &proc_macro2::TokenStream) -> Option<String> {
+    use proc_macro2::TokenTree as T;
+    let toks: Vec<T> = tokens.clone().into_iter().collect();
+    let mut audit = false;
+    let mut event = None;
+    for w in toks.windows(3) {
+        let [T::Ident(key), T::Punct(p), T::Literal(lit)] = w else {
+            continue;
+        };
+        match (key.to_string().as_str(), p.as_char()) {
+            ("target", ':') => audit = str_literal(lit).as_deref() == Some("audit"),
+            ("event_type", '=') => event = str_literal(lit),
+            _ => {}
+        }
+    }
+    event.filter(|_| audit)
 }
 
 /// Names in the first cell of the page's table rows that look like `kind`
@@ -739,8 +1490,6 @@ mod tests {
             }
             #[derive(Parser)]
             pub(crate) struct Cli {
-                #[command(subcommand)]
-                pub(crate) command: Option<Command>,
                 /// Config file.
                 #[arg(long, env = "X_CONFIG")]
                 pub(crate) config: Option<String>,
@@ -748,8 +1497,14 @@ mod tests {
                 pub(crate) net: NetArgs,
             }
         "#;
-        let page = cli_page(src).unwrap();
-        assert!(page.contains("4 flags in 2 groups."), "{page}");
+        let (page, problems) = cli_page(src, &Definitions::default()).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        // clap makes a field with no `#[arg]` a positional argument.
+        assert!(
+            page.contains("5 flags in 2 groups, and 0 subcommands."),
+            "{page}"
+        );
+        assert!(page.contains("| `<NOT_A_FLAG>` | — | — | — |  |"), "{page}");
         assert!(page.contains("## General\n"));
         assert!(page.contains("## Network listener settings\n"));
         assert!(
@@ -760,6 +1515,179 @@ mod tests {
         assert!(page.contains("| `--poll-secs` | — | `30` | — | Seconds \\| between polls. |"));
         assert!(page.contains("| `--nats-url` | — | — | `nats` | NATS URL. |"));
         assert!(!page.contains("secret"));
+    }
+
+    /// Definitions from source text, as if each were a file in a crate.
+    fn defs(files: &[(&str, &str)]) -> Definitions {
+        let mut d = Definitions::default();
+        for (at, src) in files {
+            d.add(at, &syn::parse_file(src).unwrap().items);
+        }
+        d
+    }
+
+    fn default_of(
+        d: &Definitions,
+        expr: &str,
+        value_enum: bool,
+    ) -> std::result::Result<String, String> {
+        d.eval(&syn::parse_str(expr).unwrap(), None, value_enum, 0)
+            .map(|v| v.render())
+    }
+
+    #[test]
+    fn defaults_render_as_clap_prints_them() {
+        let d = defs(&[
+            (
+                "rustgate-server/src/cli.rs",
+                r#"
+                const BUF: usize = 4 * MIB;
+                const MIB: usize = 1 << 20;
+                #[derive(ValueEnum, Default)]
+                enum Framing { #[default] Xml, LengthPrefixed, #[value(name = "tak")] TakProtobuf }
+                #[derive(ValueEnum)]
+                #[value(rename_all = "lower")]
+                enum Shout { DnsSd }
+                "#,
+            ),
+            (
+                "rustgate-server/src/siem/format.rs",
+                "#[derive(ValueEnum)] enum Format { Cef, Json }",
+            ),
+            ("rustgate-other/src/lib.rs", "enum Format { Csv }"),
+            (
+                "rustgate-resilience/src/lib.rs",
+                "pub const BYTES: usize = 512 * 1024 * 1024;",
+            ),
+        ]);
+        assert_eq!(default_of(&d, "100_000", false).unwrap(), "100000");
+        assert_eq!(
+            default_of(&d, "16 * 1024 * 1024", false).unwrap(),
+            "16777216"
+        );
+        assert_eq!(default_of(&d, "1.0", false).unwrap(), "1");
+        assert_eq!(default_of(&d, "0.25", false).unwrap(), "0.25");
+        assert_eq!(default_of(&d, "true", false).unwrap(), "true");
+        assert_eq!(default_of(&d, "BUF", false).unwrap(), "4194304");
+        // A re-export: the path names a crate that does not define it.
+        assert_eq!(
+            default_of(&d, "rustgate_transport::BYTES", false).unwrap(),
+            "536870912"
+        );
+        assert_eq!(
+            default_of(&d, "Framing::LengthPrefixed", true).unwrap(),
+            "length-prefixed"
+        );
+        assert_eq!(default_of(&d, "Framing::TakProtobuf", true).unwrap(), "tak");
+        assert_eq!(default_of(&d, "Framing::default()", true).unwrap(), "xml");
+        assert_eq!(default_of(&d, "Shout::DnsSd", true).unwrap(), "dnssd");
+        // Two `Format`s: the module path picks the one in `siem`.
+        assert_eq!(
+            default_of(&d, "crate::siem::Format::Json", true).unwrap(),
+            "json"
+        );
+        // Without `value_enum` clap prints it with Display, which is unknown.
+        assert!(default_of(&d, "Framing::Xml", false).is_err());
+        assert!(default_of(&d, "UNDEFINED", false).is_err());
+        assert!(default_of(&d, "Duration::from_secs(5)", false).is_err());
+    }
+
+    #[test]
+    fn cli_page_lists_aliases_subcommands_and_flattened_groups() {
+        let src = r#"
+            #[derive(Args)]
+            pub(crate) struct Inner {
+                /// Inner flag.
+                #[arg(long, default_value_t = LIMIT)]
+                pub(crate) inner_limit: u32,
+            }
+            /// Outer group.
+            #[derive(Args)]
+            pub(crate) struct Outer {
+                /// New name.
+                #[arg(long = "rate-max", visible_alias = "old-rate", alias = "hidden-old")]
+                pub(crate) rate: u32,
+                #[command(flatten)]
+                pub(crate) inner: Inner,
+                /// Bad default.
+                #[arg(long, default_value_t = Mystery::Thing)]
+                pub(crate) mystery: u32,
+            }
+            const LIMIT: u32 = 2 * 8;
+            #[derive(Subcommand)]
+            pub(crate) enum Command {
+                /// Print things. More detail.
+                PrintConfig,
+                /// Check files.
+                CheckCertExpiry {
+                    /// The files.
+                    #[arg(value_name = "FILE", num_args = 1..)]
+                    files: Vec<PathBuf>,
+                    /// Days.
+                    #[arg(long, default_value_t = LIMIT)]
+                    warn_days: u32,
+                },
+                /// Only with a feature.
+                #[cfg(feature = "schema")]
+                EmitSchema,
+                #[command(hide = true)]
+                Secret,
+            }
+            #[derive(Parser)]
+            pub(crate) struct Cli {
+                #[command(subcommand)]
+                pub(crate) command: Option<Command>,
+                #[command(flatten)]
+                pub(crate) outer: Outer,
+            }
+        "#;
+        let d = defs(&[("rustgate-server/src/cli.rs", src)]);
+        let (page, problems) = cli_page(src, &d).unwrap();
+        assert!(
+            page.contains("3 flags in 1 groups, and 3 subcommands."),
+            "{page}"
+        );
+        assert!(
+            page.contains("| `--rate-max`, `--old-rate` | — | — | — | New name. |"),
+            "{page}"
+        );
+        assert!(!page.contains("hidden-old"));
+        assert!(
+            page.contains("| `--inner-limit` | — | `16` | — | Inner flag. |"),
+            "{page}"
+        );
+        assert!(
+            page.contains("### `rustgate print-config`\n\nPrint things.\n"),
+            "{page}"
+        );
+        assert!(
+            page.contains("| `<FILE>...` | — | — | — | The files. |"),
+            "{page}"
+        );
+        assert!(
+            page.contains("| `--warn-days` | — | `16` | — | Days. |"),
+            "{page}"
+        );
+        assert!(page.contains("### `rustgate emit-schema`\n\nOnly with a feature.\n\nOnly in a binary built with `schema`."), "{page}");
+        assert!(!page.contains("secret"));
+        // An unknown default is reported, not printed as source text.
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("Outer.mystery"), "{problems:?}");
+    }
+
+    #[test]
+    fn audit_events_include_direct_audit_target_logs() {
+        let v = collect(
+            r#"
+            fn reload() {
+                tracing::info!(target: "audit", event_type = "acl.reload_success", path = %p, "ok");
+                warn!(target: "audit", event_type = "config.reload", result = "failure", "bad");
+                info!(event_type = "not.audit", "no audit target");
+                warn!(target: "audit", flip = "x", "no event type");
+            }
+            "#,
+        );
+        assert_eq!(v.audit, ["acl.reload_success", "config.reload"]);
     }
 
     #[test]

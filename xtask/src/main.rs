@@ -195,7 +195,19 @@ fn references(
     } else {
         String::new()
     };
-    update(ws, &cli_page, &old, refs::cli_page(&cli_source)?, changes);
+    let (page, cli_problems) =
+        refs::cli_page(&cli_source, &refs::Definitions::from_workspace(ws)?)?;
+    update(ws, &cli_page, &old, page, changes);
+    if !cli_problems.is_empty() {
+        problems.push((
+            format!(
+                "{} cannot describe these arguments of {} faithfully:",
+                refs::CLI_PAGE,
+                refs::CLI_SOURCE
+            ),
+            cli_problems,
+        ));
+    }
 
     let features_page = ws.root.join(refs::FEATURES_PAGE);
     let text = read(&features_page)?;
@@ -220,7 +232,7 @@ fn references(
     if !audit.is_empty() {
         problems.push((
             format!(
-                "{} does not match the `audit!` events in the code:",
+                "{} does not match the audit events in the code:",
                 refs::AUDIT_PAGE
             ),
             audit,

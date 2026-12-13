@@ -7585,6 +7585,7 @@ name = "xtask"
 version = "0.9.0"
 dependencies = [
  "anyhow",
+ "heck",
  "proc-macro2",
  "quote",
  "serde",
