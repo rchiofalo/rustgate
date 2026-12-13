@@ -1291,13 +1291,13 @@ Telemetry fields (`connected_at`, `bytes_rx`, `bytes_tx`, `source_protocol`) are
 
 ### GET /api/clients/{cn}
 
-Returns the same shape as `/api/clients` plus a per-session `queue_depth` and `rate_limit_per_sec` snapshot. Returns `404 Not Found` when no session matches the supplied CN.
+Returns the same shape as `/api/clients` plus a per-session `queue_depth` and `rate_limit_per_sec` snapshot. Returns `404 Not Found` when no session matches the supplied CN. The CN is a percent-encoded UTF-8 path segment, decoded as for the disconnect routes: send a space as `%20` (`Team%20Alpha%207`), `+` is a literal plus, and a literal `%` is sent as `%25`. A malformed escape or a segment that does not decode to UTF-8 is refused with `400` (`invalid client CN in path: ...`).
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:9090/api/clients/alice
 ```
 
-This route does NOT shadow `POST /api/clients/{cn}/disconnect` — that endpoint is owned by the legacy `mgmt_api` handler and continues to operate unchanged.
+This route does NOT shadow `POST /api/clients/{cn}/disconnect` — that endpoint is owned by the legacy `mgmt_api` handler, which decodes the CN the same way.
 
 ### GET /api/metrics/summary
 

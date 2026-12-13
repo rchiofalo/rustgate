@@ -56,6 +56,7 @@ use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Method, Response, StatusCode};
 use rustgate_archive::audit_chain::verify_audit_log;
+use rustgate_core::url::decode_path_segment;
 use serde::Serialize;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -415,8 +416,15 @@ async fn route(method: &Method, path: &str, state: &ManagementApiState) -> Respo
         if rest.contains('/') {
             return json_error(StatusCode::NOT_FOUND, "not found");
         }
-        return match method {
-            &Method::GET => client_detail_handler(rest, state).await,
+        // The CN is a percent-encoded path segment, decoded as the
+        // disconnect routes decode it, so a CN with a space is found here
+        // under the same spelling that disconnects it.
+        return match (method, decode_path_segment(rest)) {
+            (&Method::GET, Ok(cn)) => client_detail_handler(&cn, state).await,
+            (&Method::GET, Err(e)) => json_error(
+                StatusCode::BAD_REQUEST,
+                &format!("invalid client CN in path: {e}"),
+            ),
             _ => json_error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed"),
         };
     }
@@ -626,10 +634,10 @@ mod tests {
             })),
             client_detail: Some(Arc::new(|cn| {
                 Box::pin(async move {
-                    if cn == "alice" {
+                    if cn == "alice" || cn == "Team Alpha 7" {
                         Some(ClientDetail {
                             snapshot: ClientSnapshot {
-                                cn: "alice".into(),
+                                cn: cn.clone(),
                                 fingerprint: "abc".into(),
                                 connected_at: Some("2026-05-08T12:00:00Z".into()),
                                 bytes_rx: Some(1024),
@@ -835,6 +843,40 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// The CN is percent-decoded, as the disconnect routes decode it, so
+    /// a client named `Team Alpha 7` is found at `Team%20Alpha%207`.
+    #[tokio::test]
+    async fn client_detail_decodes_the_cn() {
+        let state = state_with_full_providers(None);
+        let resp = handle_request(
+            &Method::GET,
+            "/api/clients/Team%20Alpha%207",
+            Some(&auth_header()),
+            &state,
+        )
+        .await
+        .unwrap();
+        let (status, body) = body_text(resp).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"cn\":\"Team Alpha 7\""), "{body}");
+    }
+
+    #[tokio::test]
+    async fn client_detail_rejects_a_malformed_escape() {
+        let state = state_with_full_providers(None);
+        let resp = handle_request(
+            &Method::GET,
+            "/api/clients/alice%G1",
+            Some(&auth_header()),
+            &state,
+        )
+        .await
+        .unwrap();
+        let (status, body) = body_text(resp).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body.contains("invalid client CN in path"), "{body}");
     }
 
     #[tokio::test]
