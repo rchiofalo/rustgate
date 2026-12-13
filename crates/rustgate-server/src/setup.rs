@@ -1034,6 +1034,13 @@ pub(crate) fn warn_lattice_disabled(cli: &Cli) {
 // the binary with `--features foundry` can confirm the scaffold is
 // active without expecting actual Foundry traffic.
 
+// Nothing calls into the bridge crate yet, but the feature links it so the
+// adapter can land without a manifest change. Naming it here says that on
+// purpose, which keeps cargo's unused-dependency lint (an error in this
+// workspace) quiet.
+#[cfg(feature = "foundry")]
+use rustgate_foundry as _;
+
 /// Initialise the Foundry bridge scaffold.
 ///
 /// Today this is a no-op beyond an operator-visible diagnostic. When
@@ -1048,13 +1055,6 @@ pub(crate) fn warn_lattice_disabled(cli: &Cli) {
 /// "scaffold ready" signal — useful for CI feature-powerset coverage
 /// and for downstream binaries that want to compile-test the
 /// integration without touching the SDK. Refs #851.
-// Nothing calls into the bridge crate yet, but the feature links it so the
-// adapter can land without a manifest change. Naming it here says that on
-// purpose, which keeps cargo's unused-dependency lint (an error in this
-// workspace) quiet.
-#[cfg(feature = "foundry")]
-use rustgate_foundry as _;
-
 #[cfg(feature = "foundry")]
 pub(crate) fn init_foundry_scaffold() {
     // WARN, not INFO (issue #1456): the Foundry bridge is scaffold-only —
@@ -1085,6 +1085,10 @@ pub(crate) fn init_foundry_scaffold() {
 // who built the binary with `--features dds` can confirm the scaffold
 // is active without expecting actual DDS traffic.
 
+// Linked for the future adapter, like `rustgate_foundry` above.
+#[cfg(feature = "dds")]
+use rustgate_dds as _;
+
 /// Initialise the DDS bridge scaffold.
 ///
 /// Today this is a no-op beyond an operator-visible diagnostic. When
@@ -1099,10 +1103,6 @@ pub(crate) fn init_foundry_scaffold() {
 /// "scaffold ready" signal — useful for CI feature-powerset coverage
 /// and for downstream binaries that want to compile-test the
 /// integration without touching the SDK. Refs #870.
-// Linked for the future adapter, like `rustgate_foundry` above.
-#[cfg(feature = "dds")]
-use rustgate_dds as _;
-
 #[cfg(feature = "dds")]
 pub(crate) fn init_dds_scaffold() {
     // WARN, not INFO (issue #1456): the DDS bridge is scaffold-only — no
