@@ -218,12 +218,31 @@ struct Notifications {
 /// Clears `Notifications::delivering` if an observer panics while
 /// `notify_state_change` is delivering. The queue lock is not held while
 /// observers run, so taking it here cannot deadlock.
-struct DeliveringGuard<'a>(&'a CircuitBreaker);
+///
+/// A transition can also be reported while the thread is already
+/// unwinding, from a `Drop` impl that records a failed request. Then
+/// `std::thread::panicking()` is true on the normal return too, when
+/// the queue lock is still held and another thread may already be
+/// delivering, so the guard acts only on a panic that started after it
+/// was created.
+struct DeliveringGuard<'a> {
+    breaker: &'a CircuitBreaker,
+    already_panicking: bool,
+}
+
+impl<'a> DeliveringGuard<'a> {
+    fn new(breaker: &'a CircuitBreaker) -> Self {
+        Self {
+            breaker,
+            already_panicking: std::thread::panicking(),
+        }
+    }
+}
 
 impl Drop for DeliveringGuard<'_> {
     fn drop(&mut self) {
-        if std::thread::panicking() {
-            self.0.lock_notifications().delivering = false;
+        if std::thread::panicking() && !self.already_panicking {
+            self.breaker.lock_notifications().delivering = false;
         }
     }
 }
@@ -309,10 +328,12 @@ impl CircuitBreaker {
     ///
     /// This exists so downstream crates (the HTTP DLQ auto-drain in
     /// rustgate-http, federation reconnect logic, metrics gauges) can
-    /// react to recovery transitions without polling. The callback
-    /// runs on the thread that performed the transition, so keep the
-    /// body short — dispatch heavy work via `tokio::spawn` from
-    /// inside the callback body.
+    /// react to recovery transitions without polling. Transitions are
+    /// reported in the order they happened, so the callback may run
+    /// on another thread that is reporting an earlier transition, and
+    /// after the call that made the transition has returned; see
+    /// `notify_state_change`. Keep the body short — dispatch heavy
+    /// work via `tokio::spawn` from inside the callback body.
     #[must_use]
     pub fn with_on_state_change(self, cb: OnStateChange) -> Self {
         let _ = self.on_state_change.set(cb);
@@ -350,7 +371,7 @@ impl CircuitBreaker {
         queue.delivering = true;
         // Clears `delivering` if a callback panics, so a panicking
         // observer loses its own report but does not stop later ones.
-        let _unwinding = DeliveringGuard(self);
+        let _unwinding = DeliveringGuard::new(self);
         loop {
             let expected = queue.next;
             let Some((old, new)) = queue.pending.remove(&expected) else {
@@ -1226,6 +1247,46 @@ mod tests {
             ]
         );
         assert!(cb.is_closed());
+    }
+
+    /// A transition reported while the thread is already unwinding, from
+    /// a `Drop` impl that counts a panicked request as a failure, is
+    /// delivered and returns. The guard that clears `delivering` after a
+    /// panicking observer used to see `panicking()` on this normal return
+    /// too and take the queue lock it was still holding, which hung the
+    /// thread.
+    #[test]
+    fn transition_reported_while_unwinding_does_not_hang() {
+        struct FailOnDrop(Arc<CircuitBreaker>);
+        impl Drop for FailOnDrop {
+            fn drop(&mut self) {
+                assert!(self.0.record_failure());
+            }
+        }
+
+        let (observer, log) = capture_transitions();
+        let cb = Arc::new(breaker(1, 0).with_on_state_change(observer));
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let for_thread = Arc::clone(&cb);
+        std::thread::spawn(move || {
+            let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _guard = FailOnDrop(for_thread);
+                panic!("request failed");
+            }));
+            done_tx.send(unwound.is_err()).unwrap();
+        });
+        let unwound = done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("reporting a transition while unwinding hung");
+        assert!(unwound);
+        assert_eq!(*log.lock().unwrap(), vec![(STATE_CLOSED, STATE_OPEN)]);
+
+        // Delivery was left idle, so the next transition is reported too.
+        assert!(cb.allow_request());
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![(STATE_CLOSED, STATE_OPEN), (STATE_OPEN, STATE_HALF_OPEN)]
+        );
     }
 
     /// Under contention every reported transition starts where the

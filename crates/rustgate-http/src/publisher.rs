@@ -727,11 +727,15 @@ fn build_target(
 
 /// Build the per-target `OnStateChange` observer attached to the circuit.
 ///
-/// The observer fires on every transition and acts on two of them:
+/// The observer fires on every transition and sets the
+/// `rustgate_http_circuit_state` gauge to the new state (0 closed,
+/// 1 open, 2 half-open). It is the gauge's only writer, so the gauge
+/// follows the order the breaker reports transitions in. Beyond that it
+/// acts on two transitions:
 ///
 /// 1. `Open → HalfOpen` — the moment the breaker decides to admit a
-///    probe after cooldown. Emits `http_circuit_probing`, nudges the
-///    Prometheus gauge to `half-open (2)`, and logs the probe intent
+///    probe after cooldown. Emits `http_circuit_probing` and logs the
+///    probe intent
 ///    so operators can correlate probe admission with any concurrent
 ///    4xx/5xx burst. No DLQ side-effect yet: one successful probe does
 ///    not guarantee the upstream is healthy, and a failed probe would
@@ -749,14 +753,14 @@ fn build_target(
 ///    blocking the circuit hot path — the admin endpoint (see PR C)
 ///    and the next trip cycle both act as safety nets.
 ///
-/// The `Closed → Open` transition is NOT emitted from this observer —
-/// its audit event is emitted at the `record_failure` call site in
+/// The `Closed → Open` audit event is NOT emitted from this observer —
+/// it is emitted at the `record_failure` call site in
 /// `publish_with_retry`, and firing again here would double-log.
 /// `HalfOpen → Open` (probe failure) is treated the same way
 /// (`record_failure` already emits `http_circuit_tripped`).
 ///
-/// The callback body is deliberately short: it emits at most one audit
-/// event, nudges the Prometheus gauge, optionally `try_send`s a drain
+/// The callback body is deliberately short: it sets the gauge, emits at
+/// most one audit event, optionally `try_send`s a drain
 /// request, and returns. Heavy work runs in the drain worker, not in
 /// the transition path.
 fn build_circuit_observer(
@@ -765,13 +769,17 @@ fn build_circuit_observer(
 ) -> OnStateChange {
     let name = target_name.to_string();
     Arc::new(move |old, new| {
+        // The observer is the gauge's only writer. Transitions reach it
+        // in the order they happened, so the last write is the current
+        // state; a write from the call site that made a transition could
+        // land before an earlier transition's report and be overwritten
+        // by it. The gauge values are the `STATE_*` constants.
+        #[cfg(feature = "metrics")]
+        crate::metrics::circuit_state()
+            .with_label_values(&[name.as_str()])
+            .set(i64::from(new));
         if old == STATE_OPEN && new == STATE_HALF_OPEN {
             rustgate_core::audit::http_circuit_probing(&name);
-            #[cfg(feature = "metrics")]
-            crate::metrics::circuit_state()
-                .with_label_values(&[name.as_str()])
-                // 2 == half-open; matches rustgate_resilience::circuit::STATE_HALF_OPEN
-                .set(2);
             tracing::info!(
                 target = %sanitize_for_log(&name),
                 "HTTP target entering half-open probe window; queued DLQ messages eligible for drain on recovery"
@@ -1294,10 +1302,6 @@ async fn publish_with_retry(
 
                 if target.circuit.record_success() {
                     rustgate_core::audit::http_circuit_recovered(&target.name);
-                    #[cfg(feature = "metrics")]
-                    crate::metrics::circuit_state()
-                        .with_label_values(&[target.name.as_str()])
-                        .set(0);
                 }
                 #[cfg(feature = "metrics")]
                 crate::metrics::publishes()
@@ -1352,10 +1356,6 @@ async fn publish_with_retry(
                         status.is_none_or(|s| s == 429 || (500..600).contains(&s));
                     if affects_circuit && target.circuit.record_failure() {
                         rustgate_core::audit::http_circuit_tripped(&target.name);
-                        #[cfg(feature = "metrics")]
-                        crate::metrics::circuit_state()
-                            .with_label_values(&[target.name.as_str()])
-                            .set(1);
                     }
 
                     rustgate_core::audit::http_publish_failed(
@@ -1730,10 +1730,6 @@ async fn replay_entry(
             let affects_circuit = status.is_none_or(|s| s == 429 || (500..600).contains(&s));
             if affects_circuit && target.circuit.record_failure() {
                 rustgate_core::audit::http_circuit_tripped(&target.name);
-                #[cfg(feature = "metrics")]
-                crate::metrics::circuit_state()
-                    .with_label_values(&[target.name.as_str()])
-                    .set(1);
             }
             ReplayOutcome::Failed
         }
@@ -2524,35 +2520,29 @@ mod tests {
         assert_eq!(gauge.get(), 2);
     }
 
-    /// Transitions other than `(Open, HalfOpen)` must not touch the
-    /// metric. `Closed → Open` and `HalfOpen → Closed` have their own
-    /// emitters in `publish_with_retry`; firing from the observer too
-    /// would double-log the audit event and double-set the gauge.
+    /// Every transition sets the gauge to its new state, so the gauge
+    /// reads whatever the last reported transition left the circuit in.
     #[cfg(feature = "metrics")]
     #[test]
-    fn circuit_observer_ignores_unrelated_transitions() {
-        // Use a unique target so prior tests can't contaminate the
-        // assertion (Prometheus label values are a shared process-wide
-        // namespace across tests in the same binary).
-        let target = "test-observer-no-op-transitions";
-        // `None` — this test asserts the observer is a no-op for
-        // non-`(Open, HalfOpen)` transitions; it has nothing to drain.
+    fn circuit_observer_sets_gauge_on_every_transition() {
+        // A unique target, because Prometheus label values are shared by
+        // every test in the binary.
+        let target = "test-observer-every-transition";
         let obs = build_circuit_observer(target, None);
-
-        // None of these are the load-bearing Open → HalfOpen transition.
-        obs(CB_CLOSED, CB_OPEN);
-        obs(CB_HALF_OPEN, CB_OPEN);
-        obs(CB_HALF_OPEN, CB_CLOSED);
-        // Self-transitions are nonsensical but must not panic either.
-        obs(CB_CLOSED, CB_CLOSED);
-
         let gauge = crate::metrics::circuit_state()
             .get_metric_with_label_values(&[target])
             .expect("label ok");
-        // If the observer fired on any of the above, the gauge would
-        // have been set to 2. Default value is 0 for an unobserved
-        // label tuple.
-        assert_eq!(gauge.get(), 0);
+
+        for (old, new) in [
+            (CB_CLOSED, CB_OPEN),
+            (CB_OPEN, CB_HALF_OPEN),
+            (CB_HALF_OPEN, CB_OPEN),
+            (CB_OPEN, CB_HALF_OPEN),
+            (CB_HALF_OPEN, CB_CLOSED),
+        ] {
+            obs(old, new);
+            assert_eq!(gauge.get(), i64::from(new), "after {old} -> {new}");
+        }
     }
 
     /// End-to-end: a real `CircuitBreaker` with the HTTP observer
@@ -2582,6 +2572,14 @@ mod tests {
             .get_metric_with_label_values(&[target])
             .expect("label ok");
         assert_eq!(gauge.get(), 2, "observer did not set gauge to halfopen");
+
+        // HalfOpen → Closed: the observer, not the caller, resets it.
+        assert!(breaker.record_success());
+        assert_eq!(gauge.get(), 0, "observer did not reset gauge on recovery");
+
+        // Closed → Open.
+        assert!(breaker.record_failure());
+        assert_eq!(gauge.get(), 1, "observer did not set gauge on trip");
     }
 
     /// The observer is fire-and-forget: cloning the closure (which
