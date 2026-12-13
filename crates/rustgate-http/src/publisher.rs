@@ -1150,9 +1150,10 @@ async fn fan_out(
 /// - dropping the guard any other way (an early return, a cancelled or
 ///   aborted future, a panic) releases the slot as well.
 ///
-/// The permit's result counts only in the window that admitted it: a
-/// request that outlives its probe window, or that was admitted before
-/// the circuit tripped, cannot free or fill a slot in a later window.
+/// A probe's result counts for the rest of its half-open episode, so a
+/// request slower than the cooldown still closes or reopens the circuit,
+/// but it frees a slot only in the probe window that admitted it, and a
+/// request admitted before the circuit tripped does not count at all.
 /// The guard adds one case the permit does not cover: a request sent
 /// without asking the breaker ([`unadmitted`](Self::unadmitted)).
 #[must_use = "an admission must end in a success, a failure or a release"]
@@ -3461,9 +3462,10 @@ mod tests {
     }
 
     /// A request that outlives its probe window has its slot written off
-    /// when the next request restarts the window. However that request
-    /// then ends, it must not free the slot the new window's probe
-    /// holds: its result belongs to the window that admitted it.
+    /// when the next request restarts the window. Ending that request
+    /// without a verdict must not free the slot the new window's probe
+    /// holds: its own slot was written off with the window that
+    /// admitted it.
     #[tokio::test]
     async fn a_written_off_admission_cannot_free_the_next_windows_slot() {
         let target = accounting_build(&accounting_target("http://127.0.0.1:1/never", 3));

@@ -528,8 +528,9 @@ impl PeerHandle {
     /// [`ProbePermit::failure`] once the send's result is known. A permit
     /// dropped unreported (the send was never made, or the forwarding
     /// future was cancelled while the send was parked on a full outbound
-    /// queue) hands its slot back, and a result counts only in the probe
-    /// window that admitted it. Call this as the last gate before the
+    /// queue) hands its slot back. A result counts for the rest of the
+    /// HalfOpen episode that admitted it, but frees a slot only in its
+    /// own probe window. Call this as the last gate before the
     /// send, after every filter that can still skip the peer. To ask
     /// without admitting, use
     /// [`would_be_available`](Self::would_be_available).

@@ -35,7 +35,8 @@
 //!   unreported permit does the same, so an early return or a cancelled
 //!   future cannot leave a slot taken.
 //!
-//! A permit's result applies only to the window that admitted it; see
+//! A permit's result applies only to the HalfOpen episode that admitted
+//! it, and frees a slot only in the window that admitted it; see
 //! [`ProbePermit`].
 //!
 //! The bool API, [`CircuitBreaker::allow_request`] with
@@ -59,19 +60,21 @@
 //! its first probe. The circuit stays HalfOpen, observers are not
 //! notified, and the successes recorded so far are kept (no failure has
 //! been seen since the circuit went HalfOpen, or it would be Open). The
-//! restarted window has a generation of its own, so the permits of the
-//! written-off probes no longer count in it. So
-//! callers that never report can delay recovery by one cooldown per
+//! written-off probes' results still count when they arrive (a slow
+//! endpoint can still close or reopen the circuit), but their permits
+//! free no slot in the restarted window. So callers that never report can delay recovery by one cooldown per
 //! window, never forever. With a zero cooldown a full window expires at
 //! once, so the probe limit does not bind.
 //!
 //! # What the limit counts
 //!
-//! For permits the limit is exact: a permit's result frees, counts or
-//! reopens only in the window that admitted it, so a result that lands
-//! after its window ended changes nothing. Probes written off by an
-//! expired window may still be running, so in the worst case
-//! `max_half_open_probes` new probes start per cooldown.
+//! For permits the limit is exact: a permit frees a slot only in the
+//! window that admitted it, so a probe that outlives its window cannot
+//! free the slot a newer probe holds. Its success or failure still
+//! counts, for as long as its HalfOpen episode lasts; after the episode
+//! has ended it changes nothing. Probes written off by an expired window
+//! may still be running, so in the worst case `max_half_open_probes` new
+//! probes start per cooldown.
 //!
 //! Results through the bool API carry no window identity. A success,
 //! failure or release applies to whatever state the circuit is in when
@@ -119,53 +122,64 @@ rustgate_core::on_callback!(
     u8
 );
 
-// The state, both HalfOpen counters and the window's generation share
-// one atomic word, so that a transition and the counter reset it implies
-// happen in a single atomic step. With separate atomics, the thread that
-// moved Open → HalfOpen reset the probe counter *after* publishing the
-// new state, which erased slots already claimed by racing requests and
-// admitted more probes than the limit.
+// The state, both HalfOpen counters and the identity of the current
+// window share one atomic word, so that a transition and the counter
+// reset it implies happen in a single atomic step. With separate
+// atomics, the thread that moved Open → HalfOpen reset the probe counter
+// *after* publishing the new state, which erased slots already claimed
+// by racing requests and admitted more probes than the limit.
 //
-// Layout: bits 0-1 state, bits 2-16 probe slots held in the current
-// HalfOpen window, bits 17-31 successes since the circuit went HalfOpen,
-// bits 32-63 the generation of the current Open or HalfOpen window
-// (zero while Closed). The counters are zero while Open.
+// Layout: bits 0-1 state, bits 2-13 probe slots held in the current
+// HalfOpen window, bits 14-25 successes since the circuit went HalfOpen,
+// bits 26-35 the HalfOpen window's number within its episode, bits 36-63
+// the epoch. All zero while Closed; while Open only the epoch is set.
 //
-// Every Open window and every HalfOpen probe window (including a
-// restarted one) takes a fresh generation; see `next_generation`. That
-// tag does two jobs:
-// - Without it every Open window would be the same word, so a request
-//   that checked one window's cooldown could still win its
+// The epoch changes only when the circuit opens: each Open window (a
+// trip, a re-trip, a failed probe) takes a fresh one from
+// `next_epoch`, and the HalfOpen episode that follows keeps it until the
+// circuit closes or reopens. The window number starts at zero when the
+// episode starts and goes up by one each time a full window expires and
+// is restarted. They do separate jobs:
+// - Without the epoch every Open window would be the same word, so a
+//   request that checked one window's cooldown could still win its
 //   compare-exchange after the circuit had gone HalfOpen and reopened,
 //   skipping the new window's cooldown.
-// - A [`ProbePermit`] remembers the generation of the HalfOpen window
-//   that admitted it, and its result applies only while the cell still
-//   carries that generation: a permit from an earlier window can neither
-//   free a slot it never held nor count a success or failure in a window
-//   it does not belong to.
+// - A [`ProbePermit`] remembers both. Its success or failure counts
+//   whenever its epoch is current, however long the request ran: a probe
+//   that outlives its window still settles the episode, so a slow
+//   endpoint can close or reopen the circuit. Its slot, though, belongs
+//   to its window: a success or release frees a slot only in that
+//   window, so a written-off probe cannot free the slot a newer probe
+//   holds, and the in-flight limit stays exact for permits.
 //
 // The bool API (`allow_request`, `record_*`, `release_probe`) ignores
-// the generation: it compare-exchanges whole words, so it takes, frees
-// and counts in whichever window holds the word at the exchange.
+// both: it compare-exchanges whole words, so it takes, frees and counts
+// in whichever window holds the word at the exchange.
 const STATE_BITS: u32 = 2;
-const COUNT_BITS: u32 = 15;
+const COUNT_BITS: u32 = 12;
+const WINDOW_BITS: u32 = 10;
 const STATE_MASK: u64 = (1 << STATE_BITS) - 1;
 const PROBES_SHIFT: u32 = STATE_BITS;
-const SUCCESSES_SHIFT: u32 = STATE_BITS + COUNT_BITS;
-const GENERATION_SHIFT: u32 = 32;
+const SUCCESSES_SHIFT: u32 = PROBES_SHIFT + COUNT_BITS;
+const WINDOW_SHIFT: u32 = SUCCESSES_SHIFT + COUNT_BITS;
+const EPOCH_SHIFT: u32 = WINDOW_SHIFT + WINDOW_BITS;
 const COUNT_MAX: u32 = (1 << COUNT_BITS) - 1;
 const COUNT_MASK: u64 = COUNT_MAX as u64;
+const WINDOW_MASK: u32 = (1 << WINDOW_BITS) - 1;
+/// Epochs are 28 bits and wrap.
+const EPOCH_MASK: u32 = (1 << (64 - EPOCH_SHIFT)) - 1;
 
 /// The word of a Closed circuit.
-const CLOSED_WORD: u64 = pack(STATE_CLOSED, 0, 0, 0);
+const CLOSED_WORD: u64 = 0;
 
-/// Pack a state, its window generation and its HalfOpen counters into
-/// one word.
-const fn pack(state: u8, generation: u32, probes: u32, successes: u32) -> u64 {
+/// Pack a state, its epoch and window number, and its HalfOpen counters
+/// into one word.
+const fn pack(state: u8, epoch: u32, window: u32, probes: u32, successes: u32) -> u64 {
     (state as u64 & STATE_MASK)
         | ((probes as u64 & COUNT_MASK) << PROBES_SHIFT)
         | ((successes as u64 & COUNT_MASK) << SUCCESSES_SHIFT)
-        | ((generation as u64) << GENERATION_SHIFT)
+        | (((window & WINDOW_MASK) as u64) << WINDOW_SHIFT)
+        | (((epoch & EPOCH_MASK) as u64) << EPOCH_SHIFT)
 }
 
 /// The state (`STATE_*`) held in a packed word.
@@ -183,19 +197,62 @@ const fn unpack_successes(word: u64) -> u32 {
     ((word >> SUCCESSES_SHIFT) & COUNT_MASK) as u32
 }
 
-/// Generation of the current Open or HalfOpen window.
-const fn unpack_generation(word: u64) -> u32 {
-    (word >> GENERATION_SHIFT) as u32
+/// The current HalfOpen window's number within its episode.
+const fn unpack_window(word: u64) -> u32 {
+    ((word >> WINDOW_SHIFT) as u32) & WINDOW_MASK
+}
+
+/// Epoch of the current Open window or HalfOpen episode.
+const fn unpack_epoch(word: u64) -> u32 {
+    (word >> EPOCH_SHIFT) as u32
+}
+
+/// The same HalfOpen word with its counters replaced.
+const fn with_counts(word: u64, probes: u32, successes: u32) -> u64 {
+    pack(
+        STATE_HALF_OPEN,
+        unpack_epoch(word),
+        unpack_window(word),
+        probes,
+        successes,
+    )
 }
 
 /// The same HalfOpen word with its probe count replaced.
 const fn with_probes(word: u64, probes: u32) -> u64 {
-    pack(
-        STATE_HALF_OPEN,
-        unpack_generation(word),
-        probes,
-        unpack_successes(word),
-    )
+    with_counts(word, probes, unpack_successes(word))
+}
+
+/// What a result may touch: everything (the bool API), or only the
+/// episode and window a [`ProbePermit`] was admitted in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// A bool-API result: whatever window is current.
+    Any,
+    /// A permit admitted in HalfOpen episode `epoch`, window `window`.
+    Permit { epoch: u32, window: u32 },
+}
+
+impl Scope {
+    /// Whether a result in this scope counts against `cell`: the circuit
+    /// is HalfOpen and, for a permit, still in the permit's episode.
+    fn counts_in(self, cell: u64) -> bool {
+        unpack_state(cell) == STATE_HALF_OPEN
+            && match self {
+                Self::Any => true,
+                Self::Permit { epoch, .. } => unpack_epoch(cell) == epoch,
+            }
+    }
+
+    /// Whether a result in this scope owns a slot in `cell`'s window,
+    /// so its end frees one: for a permit, only in its own window.
+    fn holds_slot_in(self, cell: u64) -> bool {
+        self.counts_in(cell)
+            && match self {
+                Self::Any => true,
+                Self::Permit { window, .. } => unpack_window(cell) == window,
+            }
+    }
 }
 
 /// Per-target circuit breaker.
@@ -213,15 +270,15 @@ const fn with_probes(word: u64, probes: u32) -> u64 {
 /// a window therefore reads that window's timestamp (or a later one),
 /// never an earlier one, and the age is counted from a moment at or
 /// after the window became visible. Each Open window also carries its
-/// own generation, so a cooldown check made against one window cannot
-/// move a later window to HalfOpen.
+/// own epoch, so a cooldown check made against one window cannot move a
+/// later window to HalfOpen.
 pub struct CircuitBreaker {
-    /// State, HalfOpen probe and success counters, and the generation
-    /// of the current Open or HalfOpen window; see `pack`. All zero
-    /// while Closed.
+    /// State, HalfOpen probe and success counters, and the epoch and
+    /// window number of the current Open window or HalfOpen episode; see
+    /// `pack`. All zero while Closed.
     cell: AtomicU64,
-    /// Source of window generations; see `next_generation`.
-    window_generation: AtomicU32,
+    /// Source of epochs; see `next_epoch`.
+    epochs: AtomicU32,
     consecutive_failures: AtomicU32,
     threshold: u32,
     cooldown: Duration,
@@ -283,8 +340,8 @@ impl Drop for DeliveringGuard<'_> {
 impl fmt::Debug for CircuitBreaker {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let cell = self.cell.load(Ordering::Relaxed);
-        // The counter bits hold the window generation while Open, so
-        // report counters only for a HalfOpen window.
+        // The counters are zero while Open; report them only for a
+        // HalfOpen window.
         let (probes, successes) = if unpack_state(cell) == STATE_HALF_OPEN {
             (unpack_probes(cell), unpack_successes(cell))
         } else {
@@ -331,12 +388,12 @@ impl CircuitBreaker {
     ) -> Self {
         Self {
             cell: AtomicU64::new(CLOSED_WORD),
-            window_generation: AtomicU32::new(0),
+            epochs: AtomicU32::new(0),
             consecutive_failures: AtomicU32::new(0),
             threshold,
             cooldown,
             window_started_at: std::sync::Mutex::new(None),
-            // The counters hold 15 bits; a limit above 32,767 probes in
+            // The counters hold 12 bits; a limit above 4,095 probes in
             // flight or successes to close is not a limit in practice.
             max_half_open_probes: max_half_open_probes.clamp(1, COUNT_MAX),
             success_threshold: success_threshold.min(COUNT_MAX),
@@ -448,7 +505,7 @@ impl CircuitBreaker {
     ///
     /// Prefer [`try_acquire`](Self::try_acquire): its permit reports at
     /// most once, releases itself when dropped, and counts only in its
-    /// own window.
+    /// own episode.
     pub fn allow_request(&self) -> bool {
         self.admit().is_some()
     }
@@ -465,7 +522,7 @@ impl CircuitBreaker {
     /// early return, `?`, a cancelled future, a panic) releases it, so a
     /// probe slot is never left taken by a caller that forgot.
     ///
-    /// A permit's result applies only to the window that admitted it;
+    /// A permit's result applies only to the episode that admitted it;
     /// see [`ProbePermit`]. Prefer this to the bool API wherever the
     /// admission and the result are in one scope.
     pub fn try_acquire(&self) -> Option<ProbePermit<'_>> {
@@ -484,9 +541,9 @@ impl CircuitBreaker {
                 STATE_CLOSED => return Some(Admitted::Closed),
                 STATE_HALF_OPEN if unpack_probes(cell) < self.max_half_open_probes => {
                     // A slot is free: take it. The exchange is against
-                    // the whole word, generation included, so the slot
-                    // is taken in exactly the window this word belongs
-                    // to, and the permit names that window.
+                    // the whole word, epoch and window included, so the
+                    // slot is taken in exactly the window this word
+                    // belongs to, and the permit names that window.
                     let next = with_probes(cell, unpack_probes(cell) + 1);
                     match self.cell.compare_exchange_weak(
                         cell,
@@ -494,7 +551,12 @@ impl CircuitBreaker {
                         Ordering::AcqRel,
                         Ordering::Acquire,
                     ) {
-                        Ok(_) => return Some(Admitted::Probe(unpack_generation(cell))),
+                        Ok(_) => {
+                            return Some(Admitted::Probe {
+                                epoch: unpack_epoch(cell),
+                                window: unpack_window(cell),
+                            });
+                        }
                         // Lost a race (or a spurious failure): re-evaluate
                         // against whatever state the circuit is in now.
                         Err(current) => cell = current,
@@ -503,7 +565,9 @@ impl CircuitBreaker {
                 // Open, or HalfOpen with every slot taken: only a new
                 // probe window can admit this request.
                 STATE_OPEN | STATE_HALF_OPEN => match self.start_probe_window(cell) {
-                    Ok(started) => return started.map(Admitted::Probe),
+                    Ok(started) => {
+                        return started.map(|(epoch, window)| Admitted::Probe { epoch, window });
+                    }
                     Err(current) => cell = current,
                 },
                 _ => return None,
@@ -548,20 +612,21 @@ impl CircuitBreaker {
     /// Returns `true` if the circuit recovered (HalfOpen → Closed).
     pub fn record_success(&self) -> bool {
         self.consecutive_failures.store(0, Ordering::Release);
-        self.count_probe_success(None)
+        self.count_probe_success(Scope::Any)
     }
 
-    /// Count a success in the current HalfOpen window, or, with
-    /// `Some(generation)`, only if the current window is that one.
+    /// Count a success if the circuit is HalfOpen (in the permit's
+    /// episode, for a permit). A success that does not close the
+    /// circuit frees the slot its request holds, if it still holds one.
     /// Returns `true` if it closed the circuit.
-    fn count_probe_success(&self, window: Option<u32>) -> bool {
+    fn count_probe_success(&self, scope: Scope) -> bool {
         let mut cell = self.cell.load(Ordering::Acquire);
         loop {
             // A success reported while Open (a request admitted before
             // the circuit tripped) has nothing to count: the next
             // HalfOpen window starts from zero regardless. A permit's
-            // success counts only in its own window.
-            if !Self::in_window(cell, window) {
+            // success counts only in its own episode.
+            if !scope.counts_in(cell) {
                 return false;
             }
             let count = unpack_successes(cell).saturating_add(1).min(COUNT_MAX);
@@ -569,15 +634,17 @@ impl CircuitBreaker {
             let next = if closing {
                 CLOSED_WORD
             } else {
-                // The probe is over: hand its slot back. Saturating,
-                // because a success from a request admitted before this
-                // window (it holds no slot here) may find none taken.
-                pack(
-                    STATE_HALF_OPEN,
-                    unpack_generation(cell),
-                    unpack_probes(cell).saturating_sub(1),
-                    count,
-                )
+                // The probe is over: hand its slot back. A permit from a
+                // window that has since been restarted holds no slot in
+                // this one (it was written off), so it frees none.
+                // Saturating, because a bool-API success from a request
+                // admitted before this window may find none taken.
+                let probes = if scope.holds_slot_in(cell) {
+                    unpack_probes(cell).saturating_sub(1)
+                } else {
+                    unpack_probes(cell)
+                };
+                with_counts(cell, probes, count)
             };
             if !closing {
                 match self.cell.compare_exchange_weak(
@@ -634,7 +701,7 @@ impl CircuitBreaker {
     /// that was already Open. Observers are notified only in the first
     /// case, since Open → Open is not a state transition.
     pub fn record_failure(&self) -> bool {
-        if self.reopen_probe_window(None) {
+        if self.reopen_probe_window(Scope::Any) {
             return true;
         }
 
@@ -664,16 +731,16 @@ impl CircuitBreaker {
     /// before the current HalfOpen window frees a slot in the current
     /// one (see the module docs).
     pub fn release_probe(&self) {
-        self.free_probe_slot(None);
+        self.free_probe_slot(Scope::Any);
     }
 
     /// Reopen the circuit because a probe failed, if it is HalfOpen (in
-    /// the window `window` names, when given). Returns `true` if this
-    /// call reopened it; `false` if the circuit was not in that window,
-    /// in which case nothing changed.
-    fn reopen_probe_window(&self, window: Option<u32>) -> bool {
+    /// the permit's episode, for a permit). Returns `true` if this call
+    /// reopened it; `false` if the circuit was not in that episode, in
+    /// which case nothing changed.
+    fn reopen_probe_window(&self, scope: Scope) -> bool {
         let mut cell = self.cell.load(Ordering::Acquire);
-        while Self::in_window(cell, window) {
+        while scope.counts_in(cell) {
             // HalfOpen probe failed — immediately re-open.
             match self.publish_open(Some(cell)) {
                 Ok((_, seq)) => {
@@ -684,21 +751,21 @@ impl CircuitBreaker {
                     return true;
                 }
                 // Another probe took a slot or reported a result first.
-                // If the circuit is still in the window, retry.
+                // If the circuit is still in the episode, retry.
                 Err(current) => cell = current,
             }
         }
         false
     }
 
-    /// Free one probe slot in the current HalfOpen window (only in the
-    /// window `window` names, when given), never taking the count below
+    /// Free one probe slot in the current HalfOpen window (for a
+    /// permit, only in its own window), never taking the count below
     /// zero.
-    fn free_probe_slot(&self, window: Option<u32>) {
+    fn free_probe_slot(&self, scope: Scope) {
         let mut cell = self.cell.load(Ordering::Acquire);
         loop {
             let probes = unpack_probes(cell);
-            if !Self::in_window(cell, window) || probes == 0 {
+            if !scope.holds_slot_in(cell) || probes == 0 {
                 return;
             }
             let next = with_probes(cell, probes - 1);
@@ -710,13 +777,6 @@ impl CircuitBreaker {
                 Err(current) => cell = current,
             }
         }
-    }
-
-    /// Whether `cell` is a HalfOpen word and, when `window` is given,
-    /// one of that window.
-    fn in_window(cell: u64, window: Option<u32>) -> bool {
-        unpack_state(cell) == STATE_HALF_OPEN
-            && window.is_none_or(|generation| unpack_generation(cell) == generation)
     }
 
     /// A success for a permit admitted while the circuit was Closed. It
@@ -791,10 +851,10 @@ impl CircuitBreaker {
     /// HalfOpen word with every slot taken, if a cooldown has passed
     /// since the window it describes started.
     ///
-    /// `Ok(Some(generation))`: the window started, under that
-    /// generation, and the caller holds its first probe slot.
-    /// `Ok(None)`: the current window is not a cooldown old yet. `Err(current)`: the cell no longer holds `cell`; the caller
-    /// re-evaluates against `current`.
+    /// `Ok(Some((epoch, window)))`: the window started, and the caller
+    /// holds its first probe slot. `Ok(None)`: the current window is not
+    /// a cooldown old yet. `Err(current)`: the cell no longer holds
+    /// `cell`; the caller re-evaluates against `current`.
     ///
     /// From Open this is the Open → HalfOpen transition. From a full
     /// HalfOpen window it is a restart: the probes holding the slots
@@ -808,21 +868,35 @@ impl CircuitBreaker {
     /// Every window start takes the same lock, so while it is held the
     /// timestamp is that of the window the cell shows, so a full window
     /// that closed, reopened and filled up again cannot be mistaken for
-    /// the one whose age was checked (the generation in the word rules
-    /// that out as well). Re-reading the cell first also means a request is refused only when the window it
-    /// loaded is still current and still too young, never because a
-    /// racing request has just started the next one.
-    fn start_probe_window(&self, cell: u64) -> Result<Option<u32>, u64> {
+    /// the one whose age was checked (the epoch and window number in the
+    /// word rule that out as well). Re-reading the cell first also means
+    /// a request is refused only when the window it loaded is still
+    /// current and still too young, never because a racing request has
+    /// just started the next one.
+    fn start_probe_window(&self, cell: u64) -> Result<Option<(u32, u32)>, u64> {
         let from_open = unpack_state(cell) == STATE_OPEN;
         // A fresh window with this request already holding its first
         // probe slot. Because the reset and the slot are part of the
         // same word that publishes the window, no racing request can
         // claim a slot in it before the reset, and the request that
         // starts the window counts against the limit like any other
-        // probe. A restarted window gets a generation of its own, so
-        // the permits of the probes it writes off no longer match it.
-        let successes = if from_open { 0 } else { unpack_successes(cell) };
-        let (generation, seq) = {
+        // probe.
+        //
+        // The episode keeps the Open window's epoch, which no earlier
+        // episode had. A restart stays in the episode (the results of
+        // the probes it writes off still count) but takes the next
+        // window number, so their slots are not freed in the new window.
+        let epoch = unpack_epoch(cell);
+        let (window, successes) = if from_open {
+            (0, 0)
+        } else {
+            (
+                unpack_window(cell).wrapping_add(1) & WINDOW_MASK,
+                unpack_successes(cell),
+            )
+        };
+        let next = pack(STATE_HALF_OPEN, epoch, window, 1, successes);
+        let seq = {
             let mut started_at = self.lock_window_start();
             let current = self.cell.load(Ordering::Acquire);
             if current != cell {
@@ -831,10 +905,6 @@ impl CircuitBreaker {
             if !Self::cooldown_elapsed(*started_at, self.cooldown) {
                 return Ok(None);
             }
-            // Taken only once the window is due, so requests refused
-            // during a cooldown do not use generations up.
-            let generation = self.next_generation();
-            let next = pack(STATE_HALF_OPEN, generation, 1, successes);
             // Only a free slot (a success or release that landed since
             // the re-read) can make this fail; an Open word cannot
             // change while the lock is held.
@@ -844,10 +914,15 @@ impl CircuitBreaker {
             // After the publish, like `publish_open`: a stall in here
             // makes the window last longer, never shorter.
             *started_at = Some(Instant::now());
-            (generation, from_open.then(|| self.take_transition()))
+            from_open.then(|| {
+                // Under the lock: every later Closed period starts with
+                // a transition that takes it, so this reset cannot land
+                // in one and erase failures counted there.
+                self.consecutive_failures.store(0, Ordering::Release);
+                self.take_transition()
+            })
         };
         if let Some(seq) = seq {
-            self.consecutive_failures.store(0, Ordering::Release);
             // Fire observer — this is the load-bearing transition the
             // DLQ auto-drain hook watches for. Only the compare-exchange
             // winner gets here, so it fires once per Open → HalfOpen
@@ -855,7 +930,7 @@ impl CircuitBreaker {
             // be short; heavy work is spawned from inside.
             self.notify_state_change(seq, STATE_OPEN, STATE_HALF_OPEN);
         }
-        Ok(Some(generation))
+        Ok(Some((epoch, window)))
     }
 
     /// Publish a new Open window and timestamp it, in one
@@ -893,31 +968,29 @@ impl CircuitBreaker {
         Ok((prev, seq))
     }
 
-    /// The word for a new Open window, tagged with a fresh generation.
+    /// The word for a new Open window, tagged with a fresh epoch.
     fn next_open_word(&self) -> u64 {
-        pack(STATE_OPEN, self.next_generation(), 0, 0)
+        pack(STATE_OPEN, self.next_epoch(), 0, 0, 0)
     }
 
-    /// A fresh generation for a new Open or HalfOpen window.
+    /// A fresh epoch for a new Open window and the HalfOpen episode that
+    /// follows it.
     ///
     /// `start_probe_window` compare-exchanges the exact Open word that
     /// `allow_request` loaded, so the exchange fails if the circuit
-    /// reopened in between, and a [`ProbePermit`] applies its result
-    /// only to the window whose generation it holds. Every call takes a
-    /// generation, whether or not its word is ever published: each trip,
-    /// each re-trip of a circuit that is already Open, each attempt to
-    /// reopen a HalfOpen circuit and each attempt to start a probe
-    /// window. The generation wraps after 2^32 calls, so a stalled
-    /// request or a long-held permit would have to straddle a whole
-    /// multiple of 2^32 of them (not 2^32 visible windows) to take one
-    /// window for another; even then a cooldown check reads the current
-    /// window's age under the lock. `Relaxed` is enough: only the
-    /// uniqueness of each value matters, and the word is published by
-    /// the `AcqRel` swap or compare-exchange that follows.
-    fn next_generation(&self) -> u32 {
-        self.window_generation
-            .fetch_add(1, Ordering::Relaxed)
-            .wrapping_add(1)
+    /// reopened in between, and a [`ProbePermit`] counts only in the
+    /// episode whose epoch it holds. Every call takes an epoch, whether
+    /// or not its word is ever published: each trip, each re-trip of a
+    /// circuit that is already Open and each attempt to reopen a
+    /// HalfOpen circuit. Epochs are 28 bits and wrap after 2^28 calls,
+    /// so a stalled request or a long-held permit would have to straddle
+    /// a whole multiple of 2^28 of them (not 2^28 visible windows) to
+    /// take one episode for another; even then a cooldown check reads
+    /// the current window's age under the lock. `Relaxed` is enough:
+    /// only the uniqueness of each value matters, and the word is
+    /// published by the `AcqRel` swap or compare-exchange that follows.
+    fn next_epoch(&self) -> u32 {
+        self.epochs.fetch_add(1, Ordering::Relaxed).wrapping_add(1) & EPOCH_MASK
     }
 
     /// Lock the window-start timestamp.
@@ -942,9 +1015,10 @@ impl CircuitBreaker {
 enum Admitted {
     /// The circuit was Closed. No probe slot is held.
     Closed,
-    /// The circuit was HalfOpen: the permit holds a probe slot in the
-    /// window with this generation.
-    Probe(u32),
+    /// The circuit was HalfOpen: the permit belongs to the episode with
+    /// this epoch, and holds a probe slot in the window with this number
+    /// (until that window is restarted).
+    Probe { epoch: u32, window: u32 },
 }
 
 /// One request admitted by [`CircuitBreaker::try_acquire`], and the duty
@@ -958,21 +1032,25 @@ enum Admitted {
 /// once. Dropping the permit any other way (an early return, `?`, a
 /// cancelled or aborted future, a panic) releases it.
 ///
-/// # A result applies only to the window that admitted it
+/// # A result applies only to the episode that admitted it
 ///
-/// - A permit taken while the circuit is **HalfOpen** holds a probe slot
-///   in that probe window. Its success, failure or release applies only
-///   while the circuit is still in that window: once the window has
-///   closed, reopened or been restarted (its slots written off), the
-///   result changes nothing. It cannot free a slot in a later window,
-///   count a success there, or reopen it.
+/// - A permit taken while the circuit is **HalfOpen** belongs to that
+///   HalfOpen episode (from the moment the circuit went HalfOpen until it
+///   closes or reopens) and holds a probe slot in the probe window that
+///   admitted it. Its success or failure counts for as long as the
+///   episode lasts, however long the request ran: a probe that outlives
+///   its window (the window was restarted and its slots written off)
+///   still closes or reopens the circuit. Its slot, though, is freed
+///   only in its own window: a written-off probe's success or release
+///   frees nothing in the restarted window, so it cannot let an extra
+///   probe in. Once the episode has ended, the result changes nothing.
 /// - A permit taken while the circuit is **Closed** holds no slot. Its
 ///   result applies only while the circuit is Closed: a success resets
 ///   the failure count, and a failure counts towards `threshold` and
 ///   trips the circuit when it is reached. Once the circuit has tripped,
 ///   the request's result is ignored: it cannot restart an Open
 ///   window's cooldown, count as a probe's success, or reopen a probe
-///   window. A Closed period carries no generation, so a request that
+///   window. A Closed period carries no epoch, so a request that
 ///   outlives a whole trip and recovery can still count in the next
 ///   one.
 ///
@@ -1004,7 +1082,7 @@ impl ProbePermit<'_> {
     /// Whether the circuit was HalfOpen when this permit was taken, so
     /// that it holds a probe slot (until its window ends).
     pub fn is_probe(&self) -> bool {
-        matches!(self.admitted, Admitted::Probe(_))
+        matches!(self.admitted, Admitted::Probe { .. })
     }
 
     /// The endpoint answered with a success. Returns `true` if this
@@ -1016,7 +1094,9 @@ impl ProbePermit<'_> {
                 self.breaker.closed_success();
                 false
             }
-            Admitted::Probe(generation) => self.breaker.count_probe_success(Some(generation)),
+            Admitted::Probe { epoch, window } => self
+                .breaker
+                .count_probe_success(Scope::Permit { epoch, window }),
         }
     }
 
@@ -1027,7 +1107,9 @@ impl ProbePermit<'_> {
         self.reported = true;
         match self.admitted {
             Admitted::Closed => self.breaker.closed_failure(),
-            Admitted::Probe(generation) => self.breaker.reopen_probe_window(Some(generation)),
+            Admitted::Probe { epoch, window } => self
+                .breaker
+                .reopen_probe_window(Scope::Permit { epoch, window }),
         }
     }
 
@@ -1044,9 +1126,10 @@ impl Drop for ProbePermit<'_> {
     /// Release the probe slot if no result was reported.
     fn drop(&mut self) {
         if !self.reported
-            && let Admitted::Probe(generation) = self.admitted
+            && let Admitted::Probe { epoch, window } = self.admitted
         {
-            self.breaker.free_probe_slot(Some(generation));
+            self.breaker
+                .free_probe_slot(Scope::Permit { epoch, window });
         }
     }
 }
@@ -1905,7 +1988,7 @@ mod tests {
         for path in INTO_OPEN {
             let cb = poised(path);
             let before = cb.cell.load(Ordering::SeqCst);
-            let generation = cb.window_generation.load(Ordering::SeqCst);
+            let generation = cb.epochs.load(Ordering::SeqCst);
             let guard = cb.window_started_at.lock().unwrap();
             let tripper = {
                 let cb = Arc::clone(&cb);
@@ -1915,7 +1998,7 @@ mod tests {
             // lock. Without this wait the check below could finish before
             // the thread is even scheduled, and prove nothing.
             let deadline = std::time::Instant::now() + Duration::from_secs(30);
-            while cb.window_generation.load(Ordering::SeqCst) == generation {
+            while cb.epochs.load(Ordering::SeqCst) == generation {
                 assert!(
                     std::time::Instant::now() < deadline,
                     "the tripping thread never reached the publish ({path:?})"
@@ -2235,7 +2318,7 @@ mod tests {
                 (
                     word(cb),
                     cb.consecutive_failures.load(Ordering::SeqCst),
-                    cb.window_generation.load(Ordering::SeqCst),
+                    cb.epochs.load(Ordering::SeqCst),
                     *cb.window_started_at.lock().unwrap(),
                     log.lock().unwrap().len(),
                 )
@@ -2359,10 +2442,11 @@ mod tests {
     fn in_flight_probes_stay_within_the_limit_when_results_free_slots() {
         // Workers hammer a HalfOpen breaker; each admitted probe counts
         // itself in, counts itself out, and only then hands its slot back
-        // (alternating success and release). The breaker's count is then
-        // never below the number of probes really in flight, so that
-        // number must never exceed the limit. The success threshold is
-        // out of reach, so the circuit stays HalfOpen throughout.
+        // (one round in 32 a success, the others a release). The
+        // breaker's count is then never below the number of probes
+        // really in flight, so that number must never exceed the limit.
+        // At most 16 x 5,000 / 32 = 2,500 successes, below the threshold
+        // of 4,095, so the circuit stays HalfOpen throughout.
         const WORKERS: usize = 16;
         const ROUNDS: usize = 5_000;
         const MAX_PROBES: u32 = 3;
@@ -2401,7 +2485,7 @@ mod tests {
                         admitted.fetch_add(1, Ordering::SeqCst);
                         std::thread::yield_now();
                         in_flight.fetch_sub(1, Ordering::SeqCst);
-                        if round % 2 == 0 {
+                        if round % 32 == 0 {
                             succeeded.fetch_add(1, Ordering::SeqCst);
                             assert!(!cb.record_success());
                         } else {
@@ -2652,43 +2736,166 @@ mod tests {
         );
     }
 
+    /// Restart the full window `stale` holds a slot in (it is a
+    /// cooldown old) and return the permit of the new window's probe.
+    fn restart_window<'a>(cb: &'a CircuitBreaker, stale: &ProbePermit<'_>) -> ProbePermit<'a> {
+        age_window(cb);
+        let fresh = cb.try_acquire().expect("full window a cooldown old");
+        let (
+            Admitted::Probe { epoch, window },
+            Admitted::Probe {
+                epoch: e2,
+                window: w2,
+            },
+        ) = (stale.admitted, fresh.admitted)
+        else {
+            panic!("both are probes");
+        };
+        assert_eq!(epoch, e2, "a restart stays in the episode");
+        assert_ne!(window, w2, "a restarted window has a number of its own");
+        fresh
+    }
+
     #[test]
-    fn a_written_off_permit_cannot_touch_the_restarted_window() {
+    fn a_written_off_permit_frees_no_slot_in_the_restarted_window() {
         // The only slot is held by `stale`; once the window is a
-        // cooldown old the next request restarts it. `stale` belongs to
-        // the window that was written off, so whatever it reports must
-        // leave the new window alone: the slot `fresh` holds stays held,
-        // no success is counted and the circuit does not reopen.
-        for end in ["drop", "release", "success", "failure"] {
-            let (observer, log) = capture_transitions();
-            let cb = breaker_full(1, LONG_COOLDOWN_MS, 1, 1).with_on_state_change(observer);
+        // cooldown old the next request restarts it and `fresh` holds
+        // the new window's slot. Ending `stale` without a verdict must
+        // leave that slot taken: it was written off with the old window.
+        for end in ["drop", "release"] {
+            let cb = breaker_full(1, LONG_COOLDOWN_MS, 1, 2);
             let stale = half_open_permit(&cb);
-            age_window(&cb);
-            let fresh = cb.try_acquire().expect("full window a cooldown old");
+            let fresh = restart_window(&cb, &stale);
             let before = word(&cb);
-            assert_ne!(
-                unpack_generation(before),
-                match stale.admitted {
-                    Admitted::Probe(generation) => generation,
-                    Admitted::Closed => unreachable!(),
-                },
-                "a restarted window gets a generation of its own"
-            );
-            let transitions = log.lock().unwrap().len();
-            match end {
-                "drop" => drop(stale),
-                "release" => stale.release(),
-                "success" => assert!(!stale.success(), "{end}"),
-                _ => assert!(!stale.failure(), "{end}"),
+            if end == "drop" {
+                drop(stale);
+            } else {
+                stale.release();
             }
             assert_eq!(word(&cb), before, "{end}: the new window changed");
-            assert_eq!(log.lock().unwrap().len(), transitions, "{end}");
             assert!(cb.try_acquire().is_none(), "{end}: `fresh` holds the slot");
-            assert!(
-                fresh.success(),
-                "{end}: the window's own probe still counts"
-            );
+            drop(fresh);
+            assert_eq!(probes(&cb), 0, "{end}");
         }
+    }
+
+    #[test]
+    fn a_written_off_permit_success_counts_but_frees_no_slot() {
+        let cb = breaker_full(1, LONG_COOLDOWN_MS, 1, 3);
+        let stale = half_open_permit(&cb);
+        let fresh = restart_window(&cb, &stale);
+        assert!(!stale.success());
+        assert_eq!(successes(&cb), 1, "the episode counts the success");
+        assert_eq!(probes(&cb), 1, "the slot `fresh` holds is not freed");
+        assert!(cb.try_acquire().is_none());
+        assert!(!fresh.success());
+        assert_eq!((probes(&cb), successes(&cb)), (0, 2));
+    }
+
+    #[test]
+    fn a_written_off_permit_failure_reopens_the_circuit() {
+        let (observer, log) = capture_transitions();
+        let cb = breaker_full(1, LONG_COOLDOWN_MS, 1, 1).with_on_state_change(observer);
+        let stale = half_open_permit(&cb);
+        let fresh = restart_window(&cb, &stale);
+        assert!(stale.failure(), "a failed probe of the episode reopens it");
+        assert_eq!(cb.state_value(), STATE_OPEN);
+        let open = word(&cb);
+        assert!(!fresh.success(), "the episode is over");
+        assert_eq!(word(&cb), open);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                (STATE_CLOSED, STATE_OPEN),
+                (STATE_OPEN, STATE_HALF_OPEN),
+                (STATE_HALF_OPEN, STATE_OPEN)
+            ]
+        );
+    }
+
+    // Probes that outlive the cooldown under steady traffic: every
+    // window fills and is restarted before its probe answers. Their
+    // results must still settle the episode, or the circuit would stay
+    // HalfOpen for as long as the traffic lasts.
+
+    /// Trip a threshold-1 breaker and let the cooldown pass on tokio's
+    /// paused clock.
+    async fn tripped_and_cooled(cb: &CircuitBreaker, cooldown: Duration) {
+        assert!(cb.record_failure());
+        tokio::time::advance(cooldown + Duration::from_millis(1)).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_successful_probes_close_the_circuit() {
+        let cooldown = Duration::from_secs(5);
+        let cb = CircuitBreaker::new(1, cooldown, 1, 2);
+        tripped_and_cooled(&cb, cooldown).await;
+        let mut probe = cb.try_acquire().unwrap();
+        let mut closed = false;
+        for _ in 0..2 {
+            // Each request takes 6 s; the next arrives at 5.5 s and
+            // restarts the full window.
+            tokio::time::advance(Duration::from_millis(5_500)).await;
+            let next = cb
+                .try_acquire()
+                .expect("full window a cooldown old restarts");
+            tokio::time::advance(Duration::from_millis(500)).await;
+            closed = probe.success();
+            probe = next;
+        }
+        assert!(closed, "the second slow success closes the circuit");
+        assert_eq!(cb.state_value(), STATE_CLOSED);
+        assert!(
+            !probe.success(),
+            "a probe of the ended episode changes nothing"
+        );
+        assert_eq!(cb.state_value(), STATE_CLOSED);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_failing_probes_reopen_the_circuit() {
+        let cooldown = Duration::from_secs(5);
+        let cb = CircuitBreaker::new(1, cooldown, 1, 1);
+        tripped_and_cooled(&cb, cooldown).await;
+        let probe = cb.try_acquire().unwrap();
+        tokio::time::advance(Duration::from_millis(5_500)).await;
+        let next = cb.try_acquire().expect("restart");
+        tokio::time::advance(Duration::from_millis(500)).await;
+        assert!(
+            probe.failure(),
+            "the slow probe's failure reopens the circuit"
+        );
+        assert_eq!(cb.state_value(), STATE_OPEN);
+        drop(next);
+        assert_eq!(cb.state_value(), STATE_OPEN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_successful_probes_close_with_the_bool_api_too() {
+        let cooldown = Duration::from_secs(5);
+        let cb = CircuitBreaker::new(1, cooldown, 1, 1);
+        tripped_and_cooled(&cb, cooldown).await;
+        assert!(cb.allow_request());
+        tokio::time::advance(Duration::from_millis(5_500)).await;
+        assert!(cb.allow_request());
+        tokio::time::advance(Duration::from_millis(500)).await;
+        assert!(cb.record_success());
+        assert_eq!(cb.state_value(), STATE_CLOSED);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn zero_cooldown_concurrent_traffic_still_settles_the_episode() {
+        // With no cooldown every request finds the full window expired
+        // and restarts it, so every probe is written off before it
+        // answers. The first answer must still count.
+        let cb = CircuitBreaker::new(1, Duration::ZERO, 1, 1);
+        assert!(cb.record_failure());
+        let probe = cb.try_acquire().unwrap();
+        let next = cb.try_acquire().expect("zero cooldown restarts at once");
+        assert!(probe.success(), "the first answer closes the circuit");
+        assert_eq!(cb.state_value(), STATE_CLOSED);
+        drop(next);
+        assert!(cb.is_closed());
     }
 
     #[test]
@@ -2754,7 +2961,7 @@ mod tests {
         // the lock is held. The parked failure must then find the
         // circuit no longer Closed and leave the new Open window alone.
         let cb = Arc::new(breaker_full(1, LONG_COOLDOWN_MS, 1, 1));
-        let generation = cb.window_generation.load(Ordering::SeqCst);
+        let generation = cb.epochs.load(Ordering::SeqCst);
         let lock = cb.window_started_at.lock().unwrap();
         let failing = {
             let cb = Arc::clone(&cb);
@@ -2762,14 +2969,14 @@ mod tests {
         };
         // The failing thread takes a generation just before the lock.
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        while cb.window_generation.load(Ordering::SeqCst) == generation {
+        while cb.epochs.load(Ordering::SeqCst) == generation {
             assert!(
                 std::time::Instant::now() < deadline,
                 "never reached the publish"
             );
             std::thread::yield_now();
         }
-        let open = pack(STATE_OPEN, generation.wrapping_add(100), 0, 0);
+        let open = pack(STATE_OPEN, generation.wrapping_add(100), 0, 0, 0);
         cb.cell.store(open, Ordering::SeqCst);
         drop(lock);
         assert!(!failing.join().unwrap(), "the circuit was already Open");
@@ -2811,7 +3018,9 @@ mod tests {
             .map(|t| {
                 let (cb, held) = (Arc::clone(&cb), Arc::clone(&held));
                 std::thread::spawn(move || {
-                    for i in 0..2_000u32 {
+                    // At most 8 x 1,200 / 3 = 3,200 successes, below the
+                    // threshold of 4,095.
+                    for i in 0..1_200u32 {
                         let Some(permit) = cb.try_acquire() else {
                             continue;
                         };
