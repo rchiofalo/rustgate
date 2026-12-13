@@ -150,7 +150,11 @@ rustgate_core::on_callback!(
 //   endpoint can close or reopen the circuit. Its slot, though, belongs
 //   to its window: a success or release frees a slot only in that
 //   window, so a written-off probe cannot free the slot a newer probe
-//   holds, and the in-flight limit stays exact for permits.
+//   holds, and the in-flight limit stays exact for permits. The one
+//   exception is the window number wrapping (10 bits): a permit still
+//   held 1024 restarts later (1024 cooldowns, 8.5 hours at the 30 s
+//   default) names the current window again, so each such permit frees a
+//   slot it does not hold, up to `max_half_open_probes` extra probes.
 //
 // The bool API (`allow_request`, `record_*`, `release_probe`) ignores
 // both: it compare-exchanges whole words, so it takes, frees and counts
