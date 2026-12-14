@@ -257,7 +257,6 @@ subtle = { workspace = true }
 x509-parser = { workspace = true }
 zeroize = { workspace = true }
 hex = { workspace = true }
-rustix = { workspace = true }
 time = { workspace = true }
 
 # `tikv-jemallocator` and `tikv-jemalloc-ctl` are POSIX-only; gating them
@@ -267,6 +266,10 @@ time = { workspace = true }
 # Linux/macOS builds with `--features jemalloc` continue to opt in via
 # the feature gate below; the dep stays optional so default builds keep
 # the system allocator. Refs #831 (F-B).
+# The owner-uid check on secret files (`geteuid`) exists only on unix.
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
+
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 tikv-jemallocator = { workspace = true, optional = true }
 tikv-jemalloc-ctl = { workspace = true, optional = true }
