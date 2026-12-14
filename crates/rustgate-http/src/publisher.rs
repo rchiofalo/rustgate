@@ -1599,8 +1599,8 @@ async fn publish_with_retry(
 /// does NOT pace drain with back-pressure on the outbound HTTP —
 /// `send_request` already carries timeout, retry, and circuit logic,
 /// so a target that drops back into the open state mid-drain simply
-/// starts re-DLQ'ing entries and the pass ends cleanly on the next
-/// `allow_request()` check.
+/// has each remaining entry refused by `replay_entry`'s read-only
+/// `would_allow()` check and re-DLQ'd for the next recovery.
 async fn drain_worker(
     mut rx: mpsc::Receiver<String>,
     targets: Arc<Vec<TargetState>>,
