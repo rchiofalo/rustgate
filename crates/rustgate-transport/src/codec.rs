@@ -156,7 +156,7 @@ pub struct XmlStreamCodec {
 impl LengthPrefixedCodec {
     /// Creates a codec using a big-endian length header of `header_size` and the default frame cap.
     ///
-    /// The cap is `MAX_FRAME_SIZE`; tighten it with [`Self::with_max_frame_size`].
+    /// The cap is `MAX_FRAME_SIZE`; change it with [`Self::with_max_frame_size`].
     pub fn new(header_size: HeaderSize) -> Self {
         Self {
             header_size,

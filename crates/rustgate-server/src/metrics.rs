@@ -2040,8 +2040,9 @@ pub fn siem_connected() -> &'static IntGauge {
 // eliminates panics from initialization-order races without adding
 // Option propagation to every call site.
 
-/// Returns the `rustgate_connections_accepted_total` counter of connections accepted on the mTLS
-/// TCP listener, including ones then refused at the connection limit.
+/// Returns the `rustgate_connections_accepted_total` counter of connections on the mTLS TCP
+/// listener that completed the TLS handshake and client identity extraction, including ones
+/// then refused at the connection limit.
 pub fn connections_accepted() -> &'static IntCounter {
     CONNECTIONS_ACCEPTED
         .get_or_init(|| fallback_counter("rustgate_connections_accepted_total", "fallback"))
@@ -2060,7 +2061,8 @@ pub fn connections_rejected() -> &'static IntCounter {
         .get_or_init(|| fallback_counter("rustgate_connections_rejected_total", "fallback"))
 }
 
-/// Returns the `rustgate_accept_errors_total` counter of failed TLS accepts.
+/// Returns the `rustgate_accept_errors_total` counter of failed TLS accepts: handshake failures,
+/// and connections refused because no client identity could be extracted from the certificate.
 pub fn accept_errors() -> &'static IntCounter {
     ACCEPT_ERRORS.get_or_init(|| fallback_counter("rustgate_accept_errors_total", "fallback"))
 }
@@ -2131,8 +2133,9 @@ pub fn position_cache_size() -> &'static IntGauge {
     POSITION_CACHE_SIZE.get_or_init(|| fallback_gauge("rustgate_position_cache_size", "fallback"))
 }
 
-/// Returns the `rustgate_cot_delta_full_total` counter of outbound CoT events sent in full by the
-/// delta encoder.
+/// Returns the `rustgate_cot_delta_full_total` counter of outbound payloads the delta encoder sent
+/// whole: CoT events with no prior snapshot for their `uid` or whose version, type or `how`
+/// changed, and payloads it passes through unparsed (non-CoT, no `uid`, or too large to scan).
 pub fn cot_delta_full() -> &'static IntCounter {
     COT_DELTA_FULL.get_or_init(|| fallback_counter("rustgate_cot_delta_full_total", "fallback"))
 }

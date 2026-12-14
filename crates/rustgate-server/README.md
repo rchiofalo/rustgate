@@ -657,10 +657,10 @@ No functions: this module only declares types, constants or child modules.
 | [`siem_events_sent`](src/metrics.rs) | fn |  | pub | Audit events written to the SIEM collector. |
 | [`siem_events_dropped`](src/metrics.rs) | fn |  | pub | Audit events the SIEM forwarder did not deliver, by `reason`. |
 | [`siem_connected`](src/metrics.rs) | fn |  | pub | Whether the SIEM forwarder is connected (1) or not (0). |
-| [`connections_accepted`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_accepted_total` counter of connections accepted on the mTLS TCP listener, including ones then refused at the connection limit. |
+| [`connections_accepted`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_accepted_total` counter of connections on the mTLS TCP listener that completed the TLS handshake and client identity extraction, including ones then refused at the connection limit. |
 | [`connections_active`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_active` gauge of connections currently open on the mTLS TCP listener. |
 | [`connections_rejected`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_rejected_total` counter of connections the mTLS TCP listener refused at the connection limit. |
-| [`accept_errors`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_accept_errors_total` counter of failed TLS accepts. |
+| [`accept_errors`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_accept_errors_total` counter of failed TLS accepts: handshake failures, and connections refused because no client identity could be extracted from the certificate. |
 | [`queued_bytes`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_queued_bytes` gauge of in-flight bytes held by the admission-control gate. |
 | [`admission_deferred_total`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_admission_deferred_total` counter of accept-loop deferrals caused by backpressure. |
 | [`messages_received`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_messages_received_total` counter of messages read from mTLS TCP clients. |
@@ -670,7 +670,7 @@ No functions: this module only declares types, constants or child modules.
 | [`dedup_hits`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_dedup_hits_total` counter of duplicate messages suppressed before dispatch. |
 | [`dedup_cache_size`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_dedup_cache_size` gauge of entries in the cross-path dedup cache. |
 | [`position_cache_size`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_position_cache_size` gauge of entries in the latest-position cache. |
-| [`cot_delta_full`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_full_total` counter of outbound CoT events sent in full by the delta encoder. |
+| [`cot_delta_full`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_full_total` counter of outbound payloads the delta encoder sent whole: CoT events with no prior snapshot for their `uid` or whose version, type or `how` changed, and payloads it passes through unparsed (non-CoT, no `uid`, or too large to scan). |
 | [`cot_delta_delta`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_delta_total` counter of outbound CoT events sent as deltas. |
 | [`cot_delta_suppressed`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_suppressed_total` counter of outbound CoT events the delta encoder suppressed. |
 | [`cot_delta_bytes_saved`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_cot_delta_bytes_saved_total` counter of bytes saved by delta encoding. |
