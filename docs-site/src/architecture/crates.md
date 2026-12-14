@@ -237,7 +237,7 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 | Crate | Purpose |
 |---|---|
 | [`rustgate-enrollment`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-enrollment/README.md) | Certificate enrollment server: signs PKCS#10 CSRs and issues PKCS#12 bundles; optionally serves EST (RFC 7030, `est` feature), data packages and revocation |
-| [`rustgate-federation`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md) | Server-to-server federation over mTLS (v1 length-prefixed XML; v2 gRPC, HA and peer discovery as optional features), with JWT auth and a replay buffer |
+| [`rustgate-federation`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md) | Server-to-server federation over mTLS (v1 length-prefixed XML; v2 gRPC, HA and peer discovery as optional features), with optional JWT auth and a replay buffer |
 | [`rustgate-http`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-http/README.md) | HTTP/webhook egress bridge for rustgate message routing |
 | [`rustgate-mqtt`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-mqtt/README.md) | MQTT 5.0/3.1.1 transport adapter with mTLS for rustgate |
 | [`rustgate-nats`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md) | NATS/JetStream bridge: publishes routed messages to NATS subjects and consumes them for delivery to connected clients, for stateless horizontal scaling |
@@ -255,7 +255,7 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 | [`rustgate-meshtastic`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-meshtastic/README.md) | Meshtastic / LoRa compact-protobuf codec for position and chat messages on mesh radios |
 | [`rustgate-nffi`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nffi/README.md) | NFFI (NATO Friendly Force Information, STANAG 5527) Blue Force Tracking XML codec for rustgate |
 | [`rustgate-sapient`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-sapient/README.md) | SAPIENT (BSI Flex 335, NATO/UK MOD) autonomous-sensor-network protobuf codec for rustgate |
-| [`rustgate-stanag4586`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-stanag4586/README.md) | STANAG 4586 codec for NATO UAS interoperability: LOI 2-3 telemetry and LOI 4 vehicle commands |
+| [`rustgate-stanag4586`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-stanag4586/README.md) | STANAG 4586 codec for NATO UAS interoperability: LOI 2-3 telemetry and LOI 4 vehicle and payload commands |
 | [`rustgate-vmf`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-vmf/README.md) | VMF (Variable Message Format, MIL-STD-6017) bit-level codec for rustgate |
 
 ## Foundation

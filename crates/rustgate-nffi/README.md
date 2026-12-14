@@ -87,8 +87,9 @@ without help from this crate.
 
 - **Transport binding.** NFFI rides over DDS topics, SOAP over
   HTTP, or REST endpoints depending on the deployment. This
-  crate consumes / emits the XML payload only; the listener
-  wiring lands in a follow-up PR.
+  crate consumes / emits the XML payload only. `rustgate-server`
+  has a plain TCP listener for it (`--nffi-bind`); DDS, SOAP and
+  REST bindings are not implemented.
 - **`<operStatusData>` typed decode.** Operational-status
   fields (fuel, ammunition, casualty count, mission state)
   round-trip verbatim through `UnknownElement`. A typed

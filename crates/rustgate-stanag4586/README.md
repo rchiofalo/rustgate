@@ -1,6 +1,6 @@
 # rustgate-stanag4586
 
-STANAG 4586 LOI 2-3 telemetry codec for NATO UAS interoperability.
+STANAG 4586 codec for NATO UAS interoperability: LOI 2-3 telemetry and LOI 4 vehicle and payload commands.
 
 ## Role in the workspace
 
