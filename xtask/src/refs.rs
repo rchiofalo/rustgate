@@ -744,6 +744,7 @@ impl Cli<'_> {
         let mut default_expr: Option<Option<syn::Expr>> = None;
         let mut value_enum = false;
         let mut value_name = None;
+        let mut action: Option<String> = None;
         for attr in field.attrs.iter().filter(|a| a.path().is_ident("arg")) {
             let args = match attr.parse_args_with(metas) {
                 Ok(args) => args,
@@ -789,6 +790,14 @@ impl Cli<'_> {
                             ),
                             "env" => env = text,
                             "value_name" => value_name = text,
+                            "action" => {
+                                action = match &nv.value {
+                                    syn::Expr::Path(p) => {
+                                        p.path.segments.last().map(|s| s.ident.to_string())
+                                    }
+                                    _ => None,
+                                };
+                            }
                             "default_value" => default = text.filter(|d| !d.is_empty()),
                             "default_value_t" => default_expr = Some(Some(nv.value.clone())),
                             "hide" if lit_bool(&nv.value) == Some(true) => return None,
@@ -809,6 +818,12 @@ impl Cli<'_> {
                 Ok(v) => default = Some(v.render()),
                 Err(e) => problems.push(format!("{what}: default: {e}")),
             }
+        }
+        // clap prints a default only for an argument that takes a value: a
+        // plain `bool` is a `SetTrue` switch, and `--help` shows no
+        // `[default: false]` for it.
+        if !takes_value(&field.ty, action.as_deref()) {
+            default = None;
         }
         let mut names = Vec::new();
         if let Some(s) = short {
@@ -871,6 +886,16 @@ fn hidden(attrs: &[syn::Attribute]) -> bool {
 }
 
 /// The last path segment of a type, looking through `Option<..>`.
+/// Whether a field's argument takes a value, from its `action` or, when
+/// none is written, from its type as clap infers it: a plain `bool` is a
+/// `SetTrue` switch, everything else (`Option<bool>` included) is `Set`.
+fn takes_value(ty: &syn::Type, action: Option<&str>) -> bool {
+    match action {
+        Some(action) => matches!(action, "Set" | "Append"),
+        None => !matches!(ty, syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("bool")),
+    }
+}
+
 fn type_name(ty: &syn::Type) -> String {
     let syn::Type::Path(p) = ty else {
         return ty.to_token_stream().to_string();
@@ -1466,6 +1491,39 @@ mod tests {
         // Missing session.gone, stale old.event, headline, client count,
         // tls without an entry, a contents entry with no section.
         assert_eq!(problems.len(), 6, "{problems:?}");
+    }
+
+    #[test]
+    fn switches_show_no_default_but_valued_bools_do() {
+        let src = r#"
+            #[derive(Parser)]
+            pub(crate) struct Cli {
+                /// A switch.
+                #[arg(long, default_value_t = false)]
+                pub(crate) switch: bool,
+                /// A switch that is on unless turned off.
+                #[arg(long, default_value_t = true)]
+                pub(crate) on: bool,
+                /// A bool that takes a value.
+                #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+                pub(crate) valued: bool,
+                /// An optional bool takes a value too.
+                #[arg(long, default_value = "false")]
+                pub(crate) maybe: Option<bool>,
+            }
+        "#;
+        let (page, problems) = cli_page(src, &Definitions::default()).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        let row = |flag: &str| {
+            page.lines()
+                .find(|l| l.contains(&format!("`--{flag}`")))
+                .unwrap()
+                .to_string()
+        };
+        assert!(!row("switch").contains("`false`"), "{}", row("switch"));
+        assert!(!row("on").contains("`true`"), "{}", row("on"));
+        assert!(row("valued").contains("`true`"), "{}", row("valued"));
+        assert!(row("maybe").contains("`false`"), "{}", row("maybe"));
     }
 
     #[test]

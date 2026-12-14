@@ -20,29 +20,29 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--cert` | `RUSTGATE_CERT` | — | — | Path to the PEM-encoded TLS server certificate presented to every mTLS client. |
 | `--key` | `RUSTGATE_KEY` | — | — | Path to the PEM-encoded private key matching `--cert`. |
 | `--ca` | `RUSTGATE_CA` | — | — | Path to the PEM-encoded trust anchor bundle used to verify client certificates. |
-| `--spiffe` | `RUSTGATE_SPIFFE` | `false` | — | Enable SPIFFE workload identity. |
+| `--spiffe` | `RUSTGATE_SPIFFE` | — | — | Enable SPIFFE workload identity. |
 | `--spiffe-workload-api-socket` | `RUSTGATE_SPIFFE_WORKLOAD_API_SOCKET` | `unix:///tmp/spire-agent/public/api.sock` | — | Path to the SPIRE agent Workload API endpoint. |
 | `--spiffe-trust-domain` | `RUSTGATE_SPIFFE_TRUST_DOMAIN` | — | — | Expected SPIFFE trust domain. |
 | `--spiffe-refresh-interval` | `RUSTGATE_SPIFFE_REFRESH_INTERVAL` | `300` | — | Interval in seconds to refresh the SPIFFE X.509-SVID from the Workload API. |
 | `--crl` | `RUSTGATE_CRL` | — | — | Path to PEM-encoded Certificate Revocation List file. |
 | `--tls-min-version` | `RUSTGATE_TLS_MIN_VERSION` | — | — | Minimum TLS protocol version, for every TLS connection rustgate accepts or makes. |
-| `--crl-warn-stale` | `RUSTGATE_CRL_WARN_STALE` | `true` | — | Warn when loaded CRLs are stale (nextUpdate in the past). |
+| `--crl-warn-stale` | `RUSTGATE_CRL_WARN_STALE` | — | — | Warn when loaded CRLs are stale (nextUpdate in the past). |
 | `--crl-refresh-interval` | `RUSTGATE_CRL_REFRESH_INTERVAL` | `0` | — | Seconds between background re-reads of the `--crl` file (0 = disabled, the default). |
 | `--revocation-sweep-interval` | `RUSTGATE_REVOCATION_SWEEP_INTERVAL` | `0` | — | Seconds between sweeps that disconnect established sessions whose client certificate has since been revoked or has expired (0 = disabled, the default). |
-| `--crl-fail-closed` | `RUSTGATE_CRL_FAIL_CLOSED` | `false` | — | Reject **all** client-certificate handshakes once every loaded CRL has gone stale (its `nextUpdate` is in the past) past `--crl-grace-secs`. |
+| `--crl-fail-closed` | `RUSTGATE_CRL_FAIL_CLOSED` | — | — | Reject **all** client-certificate handshakes once every loaded CRL has gone stale (its `nextUpdate` is in the past) past `--crl-grace-secs`. |
 | `--crl-grace-secs` | `RUSTGATE_CRL_GRACE_SECS` | `0` | — | Grace window, in seconds, that the CRL set may remain continuously stale before `--crl-fail-closed` engages. |
-| `--fips-required` | `RUSTGATE_FIPS_REQUIRED` | `false` | — | Require FIPS 140-3 crypto provider. |
-| `--air-gap` | `RUSTGATE_AIR_GAP` | `false` | — | Run in air-gap mode. |
-| `--prefer-post-quantum` | `RUSTGATE_PREFER_POST_QUANTUM` | `false` | — | Deprecated: post-quantum key exchange (X25519MLKEM768) is preferred by default in every build (ADR 0037). |
+| `--fips-required` | `RUSTGATE_FIPS_REQUIRED` | — | — | Require FIPS 140-3 crypto provider. |
+| `--air-gap` | `RUSTGATE_AIR_GAP` | — | — | Run in air-gap mode. |
+| `--prefer-post-quantum` | `RUSTGATE_PREFER_POST_QUANTUM` | — | — | Deprecated: post-quantum key exchange (X25519MLKEM768) is preferred by default in every build (ADR 0037). |
 | `--crypto-profile` | `RUSTGATE_CRYPTO_PROFILE` | `pq-preferred` | — | Cryptographic posture for every TLS connection rustgate accepts or makes (#1834): compatible   - hybrid post-quantum key exchange preferred, classical fallback, TLS 1.2+, classical and ML-DSA certificates pq-preferred - as compatible, and classical fallbacks are logged and audited (default) pq-only      - post-quantum key exchange only, TLS 1.3, ML-DSA certificates only, no outbound connection without TLS cnsa2        - NSA CNSA 2.0: ML-KEM-1024, TLS 1.3 with AES-256-GCM, ML-DSA-87 certificates only custom       - no profile limits; the options below decide `--kx-groups`, `--tls-min-version`, `--cipher-suites` and `--signature-algorithms` may only narrow the profile: a value it does not allow refuses to start rather than weakening it. |
 | `--kx-groups` | `RUSTGATE_KX_GROUPS` | — | — | Comma-separated key exchange group preference order, within the crypto profile. |
 | `--cipher-suites` | `RUSTGATE_CIPHER_SUITES` | — | — | Comma-separated TLS cipher suites (rustls names, e.g. `TLS13_AES_256_GCM_SHA384`), within the crypto profile. |
 | `--signature-algorithms` | `RUSTGATE_SIGNATURE_ALGORITHMS` | — | — | Comma-separated certificate signature algorithms rustgate accepts from peers and may present itself, within the crypto profile: ml-dsa-44, ml-dsa-65, ml-dsa-87, ecdsa-p256, ecdsa-p384, ecdsa-p521, ed25519, rsa. |
-| `--cnsa2` | `RUSTGATE_CNSA2` | `false` | — | Log a CNSA 2.0 readiness report at startup: what this build delivers against the NSA CNSA 2.0 suite (ML-KEM-1024, ML-DSA-87, TLS 1.3) and what is still outstanding. |
-| `--mldsa-client-certs` | `RUSTGATE_MLDSA_CLIENT_CERTS` | `false` | — | Deprecated: ML-DSA certificate verification is on in every build (ADR 0037). |
+| `--cnsa2` | `RUSTGATE_CNSA2` | — | — | Log a CNSA 2.0 readiness report at startup: what this build delivers against the NSA CNSA 2.0 suite (ML-KEM-1024, ML-DSA-87, TLS 1.3) and what is still outstanding. |
+| `--mldsa-client-certs` | `RUSTGATE_MLDSA_CLIENT_CERTS` | — | — | Deprecated: ML-DSA certificate verification is on in every build (ADR 0037). |
 | `--cert-reload-interval` | `RUSTGATE_CERT_RELOAD_INTERVAL` | `0` | — | Interval in seconds to check for certificate file changes. |
-| `--ocsp-stapling` | `RUSTGATE_OCSP_STAPLING` | `false` | — | Enable OCSP stapling for the server certificate. |
-| `--client-ocsp` | `RUSTGATE_CLIENT_OCSP` | `false` | — | Enable client-certificate OCSP verification (Tier 1, fail-open). |
+| `--ocsp-stapling` | `RUSTGATE_OCSP_STAPLING` | — | — | Enable OCSP stapling for the server certificate. |
+| `--client-ocsp` | `RUSTGATE_CLIENT_OCSP` | — | — | Enable client-certificate OCSP verification (Tier 1, fail-open). |
 
 ## Codec
 
@@ -60,7 +60,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--nats-tls-cert` | `RUSTGATE_NATS_TLS_CERT` | — | — | Path to PEM-encoded client certificate for NATS mTLS. |
 | `--nats-tls-key` | `RUSTGATE_NATS_TLS_KEY` | — | — | Path to PEM-encoded client private key for NATS mTLS. |
 | `--nats-tls-ca` | `RUSTGATE_NATS_TLS_CA` | — | — | Path to PEM-encoded CA certificate for verifying the NATS server. |
-| `--nats-tls-required` | `RUSTGATE_NATS_TLS_REQUIRED` | `false` | — | Require TLS for NATS connections. |
+| `--nats-tls-required` | `RUSTGATE_NATS_TLS_REQUIRED` | — | — | Require TLS for NATS connections. |
 | `--nats-subscription-capacity` | `RUSTGATE_NATS_SUBSCRIPTION_CAPACITY` | `1024` | — | Maximum pending messages per NATS subscription before slow consumer detection activates. |
 | `--nats-live-stream` | `RUSTGATE_NATS_LIVE_STREAM` | `RUSTGATE_LIVE` | — | JetStream stream name for live updates. |
 | `--nats-max-ack-pending` | `RUSTGATE_NATS_MAX_ACK_PENDING` | `1000` | — | Maximum unacknowledged messages for the JetStream pull consumer. |
@@ -76,7 +76,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--lattice-config-file` | `RUSTGATE_LATTICE_CONFIG` | — | — | Path to TOML file configuring the Anduril Lattice bridge. |
 | `--ogc-sensorthings-config-file` | `RUSTGATE_OGC_SENSORTHINGS_CONFIG` | — | — | Path to TOML file configuring the OGC SensorThings v1.0 polling client. |
 | `--guard-config-file` | `RUSTGATE_GUARD_CONFIG` | — | — | Path to the TOML cross-domain guard config (`[guard]` block: per-direction throughput caps, mandatory-marking switch, dedicated audit-log path, deployment direction). |
-| `--guard-audit-chain-fail-open` | `RUSTGATE_GUARD_AUDIT_CHAIN_FAIL_OPEN` | `false` | — | Fail-open mode for the cross-domain guard's tamper-evident audit hash-chain: when the chain tip cannot be read at startup (corrupt/torn/pre-`seq` tail), continue serving by writing a sanctioned `boundary.chain_break` continuity record and resuming with the sequence number carried forward, instead of aborting. |
+| `--guard-audit-chain-fail-open` | `RUSTGATE_GUARD_AUDIT_CHAIN_FAIL_OPEN` | — | — | Fail-open mode for the cross-domain guard's tamper-evident audit hash-chain: when the chain tip cannot be read at startup (corrupt/torn/pre-`seq` tail), continue serving by writing a sanctioned `boundary.chain_break` continuity record and resuming with the sequence number carried forward, instead of aborting. |
 | `--packages-dir` | `RUSTGATE_PACKAGES_DIR` | — | — | Directory backing the lightweight TAK data-package store. |
 | `--packages-integrity-key-file` | `RUSTGATE_PACKAGES_INTEGRITY_KEY_FILE` | — | — | Path to the file holding the data-package store integrity key (64 hex characters → 32 raw bytes). |
 | `--inference-config-file` | `RUSTGATE_INFERENCE_CONFIG` | — | — | Path to the TOML edge ML inference config (`[inference]` block: `models-dir`, `reload-interval-secs`, and one or more `[[inference.pipeline]]` model stages). |
@@ -95,10 +95,10 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--data-package-dir` | `RUSTGATE_DATA_PACKAGE_DIR` | — | — | Directory for data package storage. |
 | `--package-signature-ca` | `RUSTGATE_PACKAGE_SIGNATURE_CA` | — | — | Path to PEM-encoded CA certificate for verifying data package signatures. |
 | `--package-signature-previous-ca` | `RUSTGATE_PACKAGE_SIGNATURE_PREVIOUS_CA` | — | — | Path to a PEM file with one or more previous package signature CA certificates, kept after rotating `--package-signature-ca`. |
-| `--package-strict-signatures` | `RUSTGATE_PACKAGE_STRICT_SIGNATURES` | `false` | — | Reject unsigned data package uploads, and do not serve or list a stored package that has no signature, including one uploaded before this was set. |
+| `--package-strict-signatures` | `RUSTGATE_PACKAGE_STRICT_SIGNATURES` | — | — | Reject unsigned data package uploads, and do not serve or list a stored package that has no signature, including one uploaded before this was set. |
 | `--revocation-db` | `RUSTGATE_REVOCATION_DB` | — | — | Path to the certificate revocation database (JSON file). |
 | `--crl-validity-days` | `RUSTGATE_CRL_VALIDITY_DAYS` | `7` | — | CRL validity period in days (default 7). |
-| `--est-enabled` | `RUSTGATE_EST_ENABLED` | `false` | — | Enable EST (RFC 7030) enrollment endpoints on the enrollment server. |
+| `--est-enabled` | `RUSTGATE_EST_ENABLED` | — | — | Enable EST (RFC 7030) enrollment endpoints on the enrollment server. |
 
 ## Metrics
 
@@ -106,8 +106,8 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 |---|---|---|---|---|
 | `--metrics-bind` | `RUSTGATE_METRICS_BIND` | — | — | Bind address for the Prometheus metrics HTTP server (e.g. 127.0.0.1:9090). |
 | `--metrics-token-file` | `RUSTGATE_METRICS_TOKEN_FILE` | — | — | Path to a file containing a bearer token for the `/metrics` endpoint. |
-| `--metrics-no-auth` | `RUSTGATE_METRICS_NO_AUTH` | `false` | — | Secure-by-default warm-up opt-out (ADR 0036, #1559). |
-| `--metrics-per-identity` | `RUSTGATE_METRICS_PER_IDENTITY` | `false` | — | Enable Tier 2 per-identity Prometheus metrics (handshake failures, session duration, bytes sent/received) labelled by `identity_cn`. |
+| `--metrics-no-auth` | `RUSTGATE_METRICS_NO_AUTH` | — | — | Secure-by-default warm-up opt-out (ADR 0036, #1559). |
+| `--metrics-per-identity` | `RUSTGATE_METRICS_PER_IDENTITY` | — | — | Enable Tier 2 per-identity Prometheus metrics (handshake failures, session duration, bytes sent/received) labelled by `identity_cn`. |
 | `--metrics-identity-allowlist` | `RUSTGATE_METRICS_IDENTITY_ALLOWLIST` | — | — | Path to a file listing CNs that are exempt from `"other"` bucketing in per-identity metric labels. |
 | `--metrics-max-connections` | `RUSTGATE_METRICS_MAX_CONNECTIONS` | `128` | — | Maximum concurrent connections to the metrics HTTP server. |
 
@@ -122,7 +122,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--max-queued-bytes` | `RUSTGATE_MAX_QUEUED_BYTES` | `536870912` | — | Global admission-control high-water mark in bytes. |
 | `--max-queued-bytes-low-water` | `RUSTGATE_MAX_QUEUED_BYTES_LOW_WATER` | — | — | Optional low-water mark (in bytes) for the admission-control gate. |
 | `--backpressure-resume-dwell-ms` | `RUSTGATE_BACKPRESSURE_RESUME_DWELL_MS` | `1000` | — | Minimum milliseconds the queued-bytes counter must stay at/below the low-water mark before the accept loop resumes after a block. |
-| `--insecure-unbounded-rate-limits` | `RUSTGATE_INSECURE_UNBOUNDED_RATE_LIMITS` | `false` | — | Secure-by-default warm-up opt-out (ADR 0036, #1559). |
+| `--insecure-unbounded-rate-limits` | `RUSTGATE_INSECURE_UNBOUNDED_RATE_LIMITS` | — | — | Secure-by-default warm-up opt-out (ADR 0036, #1559). |
 
 ## WebSocket
 
@@ -138,8 +138,8 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--ws-rate-limit-max`, `--ws-conn-rate-limit` | `RUSTGATE_WS_RATE_LIMIT_MAX` | `10` | — | WebSocket per-IP connection rate limit: max accepted connections per sliding window before further connections from the same peer IP are rejected before TLS. |
 | `--ws-rate-limit-window-secs`, `--ws-conn-rate-window-secs` | `RUSTGATE_WS_RATE_LIMIT_WINDOW_SECS` | `10` | — | WebSocket per-IP connection rate-limit window in seconds. |
 | `--ws-subprotocols` | `RUSTGATE_WS_SUBPROTOCOLS` | — | — | Comma-separated list of WebSocket subprotocol tokens the server advertises during the upgrade handshake, in server-preference order. |
-| `--ws-subprotocol-strict` | `RUSTGATE_WS_SUBPROTOCOL_STRICT` | `false` | — | When set, a WebSocket client whose `Sec-WebSocket-Protocol` offer does not intersect `--websocket-subprotocols` is rejected with a 400 Bad Request. |
-| `--ws-compression-disabled` | `RUSTGATE_WS_COMPRESSION_DISABLED` | `false` | — | Disable `permessage-deflate` (RFC 7692) negotiation entirely. |
+| `--ws-subprotocol-strict` | `RUSTGATE_WS_SUBPROTOCOL_STRICT` | — | — | When set, a WebSocket client whose `Sec-WebSocket-Protocol` offer does not intersect `--websocket-subprotocols` is rejected with a 400 Bad Request. |
+| `--ws-compression-disabled` | `RUSTGATE_WS_COMPRESSION_DISABLED` | — | — | Disable `permessage-deflate` (RFC 7692) negotiation entirely. |
 | `--ws-ping-interval-secs` | `RUSTGATE_WS_PING_INTERVAL_SECS` | `0` | — | Interval in seconds between active WebSocket Ping health-check frames. |
 | `--ws-pong-timeout-secs` | `RUSTGATE_WS_PONG_TIMEOUT_SECS` | `0` | — | Additional grace seconds beyond `--ws-ping-interval-secs` before a session with no Pong is dropped. |
 
@@ -245,8 +245,8 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--federation-id` | `RUSTGATE_FEDERATION_ID` | `rustgate-federation-1` | — | Unique federation server identity. |
 | `--federation-peers-file` | `RUSTGATE_FEDERATION_PEERS_FILE` | — | — | Path to JSON file containing federation peer configurations. |
 | `--federation-peers-reload-interval` | `RUSTGATE_FEDERATION_PEERS_RELOAD_INTERVAL` | `0` | — | Interval in seconds to poll the federation peers file for changes. |
-| `--federation-skip-hostname-verify` | `RUSTGATE_FEDERATION_SKIP_HOSTNAME_VERIFY` | `false` | — | Skip TLS hostname verification for federation peers. |
-| `--federation-require-peer-cn-match` | `RUSTGATE_FEDERATION_REQUIRE_PEER_CN_MATCH` | `false` | — | Require every outbound federation peer's presented certificate CN to match a pinned identity (SEC-1). |
+| `--federation-skip-hostname-verify` | `RUSTGATE_FEDERATION_SKIP_HOSTNAME_VERIFY` | — | — | Skip TLS hostname verification for federation peers. |
+| `--federation-require-peer-cn-match` | `RUSTGATE_FEDERATION_REQUIRE_PEER_CN_MATCH` | — | — | Require every outbound federation peer's presented certificate CN to match a pinned identity (SEC-1). |
 | `--federation-max-hops` | `RUSTGATE_FEDERATION_MAX_HOPS` | `8` | — | Maximum federation hops before an inbound message is dropped (loop prevention). |
 | `--federation-store-path` | `RUSTGATE_FEDERATION_STORE_PATH` | — | — | Path to persistent federate store (JSON file). |
 | `--federation-trust-store-dir` | `RUSTGATE_FEDERATION_TRUST_STORE_DIR` | — | — | Directory containing additional trusted CA certificates for federation. |
@@ -257,7 +257,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--federation-replay-max-bytes` | `RUSTGATE_FEDERATION_REPLAY_MAX_BYTES` | `67108864` | — | Global byte cap for the persistent federation replay store (drop-oldest eviction). |
 | `--federation-max-groups-per-peer` | `RUSTGATE_FEDERATION_MAX_GROUPS_PER_PEER` | `1000` | — | Maximum groups a single federation V2 peer can advertise. |
 | `--federation-max-group-name-length` | `RUSTGATE_FEDERATION_MAX_GROUP_NAME_LENGTH` | `256` | — | Maximum federation V2 group name length in bytes. |
-| `--federation-trust-peer-groups` | `RUSTGATE_FEDERATION_TRUST_PEER_GROUPS` | `false` | — | Trust wire-claimed `federate_groups` on inbound federated events as the authoritative group set for the originating client. |
+| `--federation-trust-peer-groups` | `RUSTGATE_FEDERATION_TRUST_PEER_GROUPS` | — | — | Trust wire-claimed `federate_groups` on inbound federated events as the authoritative group set for the originating client. |
 | `--federation-ha-nats-url` | `RUSTGATE_FEDERATION_HA_NATS_URL` | — | — | NATS URL for federation HA coordination (enables distributed peer ownership). |
 | `--federation-pod-id` | `RUSTGATE_FEDERATION_POD_ID` | — | — | Pod identifier for federation HA mode. |
 | `--federation-region` | `RUSTGATE_FEDERATION_REGION` | — | — | Geographic region for this federation server (e.g. "us-east", "eu-west"). |
@@ -289,10 +289,10 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--authz-policy-file` | `RUSTGATE_AUTHZ_POLICY_FILE` | — | — | Path to a JSON rustgate-authz policy file. |
 | `--authz-policy-format` | `RUSTGATE_AUTHZ_POLICY_FORMAT` | `native` | — | Authz policy format. |
 | `--authz-reload-interval` | `RUSTGATE_AUTHZ_RELOAD_INTERVAL` | `5` | — | Interval in seconds to check the authz policy file for changes. |
-| `--authz-fail-open` | `RUSTGATE_AUTHZ_FAIL_OPEN` | `false` | — | Fail-open mode: when the initial policy load fails, the server continues to start without an engine installed (no PEP) instead of aborting. |
-| `--authz-no-policy-allow` | `RUSTGATE_AUTHZ_NO_POLICY_ALLOW` | `false` | — | Secure-by-default warm-up opt-out (ADR 0036, #1559). |
-| `--authz-allow-unknown-obligations` | `RUSTGATE_AUTHZ_ALLOW_UNKNOWN_OBLIGATIONS` | `false` | — | Allow the router to continue delivery when the authz engine returns an `Obligation` variant the transport build cannot actuate (e.g. a deliberately skewed rolling upgrade where new policy uses a future obligation the running binary does not understand yet). |
-| `--require-classification-marking` | `RUSTGATE_REQUIRE_CLASSIFICATION_MARKING` | `false` | — | Refs #849 item 4: when `true`, every inbound message that lacks a CAPCO classification marking on its envelope is rejected at admission with a `classification.missing` audit record. |
+| `--authz-fail-open` | `RUSTGATE_AUTHZ_FAIL_OPEN` | — | — | Fail-open mode: when the initial policy load fails, the server continues to start without an engine installed (no PEP) instead of aborting. |
+| `--authz-no-policy-allow` | `RUSTGATE_AUTHZ_NO_POLICY_ALLOW` | — | — | Secure-by-default warm-up opt-out (ADR 0036, #1559). |
+| `--authz-allow-unknown-obligations` | `RUSTGATE_AUTHZ_ALLOW_UNKNOWN_OBLIGATIONS` | — | — | Allow the router to continue delivery when the authz engine returns an `Obligation` variant the transport build cannot actuate (e.g. a deliberately skewed rolling upgrade where new policy uses a future obligation the running binary does not understand yet). |
+| `--require-classification-marking` | `RUSTGATE_REQUIRE_CLASSIFICATION_MARKING` | — | — | Refs #849 item 4: when `true`, every inbound message that lacks a CAPCO classification marking on its envelope is rejected at admission with a `classification.missing` audit record. |
 | `--default-classification` | `RUSTGATE_DEFAULT_CLASSIFICATION` | — | — | Refs #849 item 4: per-listener default CAPCO classification banner. |
 | `--position-replay-rate-per-sec` | `RUSTGATE_POSITION_REPLAY_RATE_PER_SEC` | `100` | — | Sustained per-CN replay rate (events per second) for `Router::replay_positions` (issue #724). |
 | `--position-replay-burst` | `RUSTGATE_POSITION_REPLAY_BURST` | `200` | — | Burst capacity for the per-CN replay rate limit (issue #724). |
@@ -317,16 +317,16 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | Flag | Environment | Default | Feature | Description |
 |---|---|---|---|---|
 | `--audit-log` | `RUSTGATE_AUDIT_LOG` | — | — | Write audit events as JSON lines to a dedicated file. |
-| `--audit-allow-chain-break` | `RUSTGATE_AUDIT_ALLOW_CHAIN_BREAK` | `false` | — | Override the fail-closed continuity check that compares the persisted anchor (`<audit-log>.anchor`) with the live chain tip at startup. |
+| `--audit-allow-chain-break` | `RUSTGATE_AUDIT_ALLOW_CHAIN_BREAK` | — | — | Override the fail-closed continuity check that compares the persisted anchor (`<audit-log>.anchor`) with the live chain tip at startup. |
 | `--access-log` | `RUSTGATE_ACCESS_LOG` | — | — | Write per-message access events as JSON lines to a dedicated file. |
-| `--audit-delivery` | `RUSTGATE_AUDIT_DELIVERY` | `false` | — | Emit per-recipient `message.delivered` and `message.dropped` audit events for chain-of-custody trails on classified traffic. |
+| `--audit-delivery` | `RUSTGATE_AUDIT_DELIVERY` | — | — | Emit per-recipient `message.delivered` and `message.dropped` audit events for chain-of-custody trails on classified traffic. |
 | `--client-queue-dir` | `RUSTGATE_CLIENT_QUEUE_DIR` | — | — | Directory in which to keep the per-client store-and-forward queue database. |
 | `--client-queue-max-bytes` | `RUSTGATE_CLIENT_QUEUE_MAX_BYTES` | `104857600` | — | Global byte cap for the client store-and-forward queue. |
 | `--client-queue-key-file` | `RUSTGATE_CLIENT_QUEUE_KEY_FILE` | — | — | Path to a file containing the 32-byte HMAC-SHA256 key that integrity-protects stored offline messages. |
-| `--client-queue-wipe-on-start` | `RUSTGATE_CLIENT_QUEUE_WIPE_ON_START` | `false` | — | Explicitly wipe the on-disk store-and-forward queue at startup before generating a fresh ephemeral HMAC key. |
+| `--client-queue-wipe-on-start` | `RUSTGATE_CLIENT_QUEUE_WIPE_ON_START` | — | — | Explicitly wipe the on-disk store-and-forward queue at startup before generating a fresh ephemeral HMAC key. |
 | `--otel-endpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` | — | — | OTLP gRPC endpoint for OpenTelemetry trace export (e.g. http://localhost:4317). |
 | `--otel-service-name` | `OTEL_SERVICE_NAME` | `rustgate` | — | OpenTelemetry service name reported in traces. |
-| `--otlp-metrics` | `RUSTGATE_OTLP_METRICS` | `false` | — | Enable pushing metrics over OTLP alongside the Prometheus `/metrics` endpoint. |
+| `--otlp-metrics` | `RUSTGATE_OTLP_METRICS` | — | — | Enable pushing metrics over OTLP alongside the Prometheus `/metrics` endpoint. |
 | `--otlp-metrics-interval` | `RUSTGATE_OTLP_METRICS_INTERVAL` | `60` | — | Push interval in seconds for the OTLP metrics exporter. |
 | `--siem-endpoint` | `RUSTGATE_SIEM_ENDPOINT` | — | — | Forward every audit event to a SIEM collector at `host:port` over syslog-over-TLS (RFC 5425). |
 | `--siem-ca` | `RUSTGATE_SIEM_CA` | — | — | PEM file of CA certificates the SIEM collector's certificate must chain to. |
@@ -334,7 +334,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--siem-key` | `RUSTGATE_SIEM_KEY` | — | — | Private key (PEM) for `--siem-cert`. |
 | `--siem-format` | `RUSTGATE_SIEM_FORMAT` | `cef` | — | Payload format inside each syslog message: `cef` (ArcSight Common Event Format) or `json`. |
 | `--siem-queue-size` | `RUSTGATE_SIEM_QUEUE_SIZE` | `10000` | — | Audit events held in memory while the SIEM collector is slow or unreachable. |
-| `--siem-include-classified` | `RUSTGATE_SIEM_INCLUDE_CLASSIFIED` | `false` | — | Forward classification-linked audit events in full. |
+| `--siem-include-classified` | `RUSTGATE_SIEM_INCLUDE_CLASSIFIED` | — | — | Forward classification-linked audit events in full. |
 
 ## Deduplication
 
@@ -342,8 +342,8 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 |---|---|---|---|---|
 | `--dedup-window-secs` | `RUSTGATE_DEDUP_WINDOW_SECS` | `0` | — | Cross-path deduplication window in seconds. |
 | `--dedup-cache-size` | `RUSTGATE_DEDUP_CACHE_SIZE` | `100000` | — | Maximum number of entries retained in the cross-path dedup cache. |
-| `--dedup-cross-tenant` | `RUSTGATE_DEDUP_CROSS_TENANT` | `false` | — | Opt into cross-tenant duplicate suppression. |
-| `--cot-delta-encoding` | `RUSTGATE_COT_DELTA_ENCODING` | `false` | — | Enable per-UID delta encoding for outbound CoT events on XML sessions. |
+| `--dedup-cross-tenant` | `RUSTGATE_DEDUP_CROSS_TENANT` | — | — | Opt into cross-tenant duplicate suppression. |
+| `--cot-delta-encoding` | `RUSTGATE_COT_DELTA_ENCODING` | — | — | Enable per-UID delta encoding for outbound CoT events on XML sessions. |
 | `--cot-delta-cache-size` | `RUSTGATE_COT_DELTA_CACHE_SIZE` | `512` | — | Per-session LRU cache capacity for the CoT delta encoder (entries). |
 | `--cot-delta-epsilon-meters` | `RUSTGATE_COT_DELTA_EPSILON_METERS` | `1` | — | Ground distance in meters below which position-only CoT updates are suppressed entirely. |
 
