@@ -30,12 +30,12 @@ use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Method, Response, StatusCode};
 use rustgate_router::Router;
-use serde::Serialize;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::acl_config::{GroupAclEntry, GroupAclFile};
 use crate::acl_reloader::AclReloader;
+use crate::http_response::{json_error, json_ok};
 
 /// Shared state for the ACL REST API.
 ///
@@ -61,40 +61,6 @@ impl std::fmt::Debug for AclApiState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AclApiState").finish()
     }
-}
-
-#[derive(Serialize)]
-struct SuccessResponse<T: Serialize> {
-    data: T,
-}
-
-#[derive(Serialize)]
-struct ErrorResponse<'a> {
-    error: &'a str,
-}
-
-fn internal_error_response() -> Response<Full<Bytes>> {
-    let mut resp = Response::new(Full::new(Bytes::from("internal server error")));
-    *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
-    resp
-}
-
-fn json_ok<T: Serialize>(data: &T) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&SuccessResponse { data }).unwrap_or_default();
-    Response::builder()
-        .status(StatusCode::OK)
-        .header("content-type", "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
-}
-
-fn json_error(status: StatusCode, message: &str) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&ErrorResponse { error: message }).unwrap_or_default();
-    Response::builder()
-        .status(status)
-        .header("content-type", "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
 }
 
 /// Convert an in-memory [`GroupAclFile`] into a runtime [`rustgate_router::GroupAclPolicy`].
