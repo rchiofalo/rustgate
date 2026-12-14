@@ -1148,31 +1148,39 @@ mod tests {
         let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
             .await
             .unwrap();
-        let body = b"PK\x03\x04cancelled";
-        let meta_path = dir.path().join(format!("{}.meta.json", hex_sha256(body)));
-        let mut upload = Box::pin(store.upload(body, "a.zip", "op"));
-        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-        // Poll until the sidecar is on disk, then drop the call before it
-        // is polled again, as a dropped connection would.
-        for _ in 0..2000 {
-            if meta_path.exists() {
-                break;
+        let mut expected = 0u64;
+        // The upload may complete in the poll that sees its sidecar land,
+        // leaving nothing to cancel; try fresh bodies until one is
+        // dropped with its sidecar written.
+        for attempt in 0..20u32 {
+            let body = format!("PK\x03\x04cancelled-{attempt}").into_bytes();
+            expected += body.len() as u64;
+            let meta_path = dir.path().join(format!("{}.meta.json", hex_sha256(&body)));
+            let mut upload = Box::pin(store.upload(&body, "a.zip", "op"));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            let mut finished = false;
+            for _ in 0..2000 {
+                if meta_path.exists() {
+                    break;
+                }
+                if upload.as_mut().poll(&mut cx).is_ready() {
+                    finished = true;
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
-            assert!(
-                upload.as_mut().poll(&mut cx).is_pending(),
-                "the upload finished before it could be cancelled"
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            assert!(meta_path.exists(), "the sidecar was never written");
+            drop(upload);
+            if finished {
+                continue;
+            }
+            assert_eq!(store.current_total_bytes().await, expected);
+            assert!(store.download(&hex_sha256(&body)).await.is_ok());
+            return;
         }
-        assert!(meta_path.exists(), "the sidecar was never written");
-        drop(upload);
-
-        assert_eq!(store.current_total_bytes().await, body.len() as u64);
-        assert!(store.download(&hex_sha256(body)).await.is_ok());
+        panic!("every upload finished before it could be cancelled");
     }
 
-    /// A body replaced by a link is refused unread, even when the link
-    /// points at the right bytes.
     #[cfg(unix)]
     #[tokio::test]
     async fn download_refuses_a_linked_body() {
