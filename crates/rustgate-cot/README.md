@@ -71,7 +71,6 @@ flowchart LR
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_cot["rustgate-cot"]
-  c_rustgate_2d_guard["rustgate-guard"] --> c_rustgate_2d_cot
   c_rustgate_2d_http["rustgate-http"] --> c_rustgate_2d_cot
   c_rustgate_2d_nats["rustgate-nats"] --> c_rustgate_2d_cot
   c_rustgate_2d_router["rustgate-router"] --> c_rustgate_2d_cot
@@ -81,12 +80,10 @@ flowchart LR
   c_rustgate_2d_cot --> c_rustgate_2d_core["rustgate-core"]
   c_rustgate_2d_cot -.-> c_rustgate_2d_metrics["rustgate-metrics"]
   class c_rustgate_2d_server ops
-  class c_rustgate_2d_guard pipeline
   class c_rustgate_2d_http,c_rustgate_2d_nats,c_rustgate_2d_websocket transports
   class c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_metrics,c_rustgate_2d_router,c_rustgate_2d_transport foundation
   class c_rustgate_2d_cot focus
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
-  click c_rustgate_2d_guard href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-guard/README.md" "Open the rustgate-guard README"
   click c_rustgate_2d_http href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-http/README.md" "Open the rustgate-http README"
   click c_rustgate_2d_metrics href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-metrics/README.md" "Open the rustgate-metrics README"
   click c_rustgate_2d_nats href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md" "Open the rustgate-nats README"
@@ -101,7 +98,7 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md)
 
-**Used by:** [`rustgate-guard`](../rustgate-guard/README.md), [`rustgate-http`](../rustgate-http/README.md), [`rustgate-nats`](../rustgate-nats/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-server`](../rustgate-server/README.md), [`rustgate-transport`](../rustgate-transport/README.md), [`rustgate-websocket`](../rustgate-websocket/README.md)
+**Used by:** [`rustgate-http`](../rustgate-http/README.md), [`rustgate-nats`](../rustgate-nats/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-server`](../rustgate-server/README.md), [`rustgate-transport`](../rustgate-transport/README.md), [`rustgate-websocket`](../rustgate-websocket/README.md)
 
 ## Inside the crate
 

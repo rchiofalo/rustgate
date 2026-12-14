@@ -21,7 +21,7 @@ default = []
 # router → bridge → router path without a real Lattice endpoint
 # available. The mock backend is a `tokio::sync::mpsc` round trip —
 # no network, no SDK, no auth — so it stays out of the default build.
-lattice-mock = []
+lattice-mock = ["dep:tokio-stream"]
 # Reserved for the real Anduril Lattice gRPC client. The Lattice SDK
 # is gated behind partnership / NDA at the time of this crate's
 # initial PR; the feature is declared so a follow-up PR can drop in
@@ -40,7 +40,7 @@ futures = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "macros", "time"] }
-tokio-stream = { workspace = true }
+tokio-stream = { workspace = true, optional = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
