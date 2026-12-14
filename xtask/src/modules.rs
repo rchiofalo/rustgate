@@ -484,14 +484,14 @@ fn collect(item: &syn::Item, cfg: &[String], out: &mut Vec<Function>) {
             let gates = joined(cfg, &cfg_gates(&m.attrs));
             let mut found = Vec::new();
             macro_rules_fns(m.mac.tokens.clone(), &mut found);
-            for (fname, vis) in found {
+            for (fname, vis, doc) in found {
                 out.push(Function {
                     name: fname,
                     kind: "fn in macro".to_string(),
                     owner: Some(format!("macro {name}!")),
                     visibility: vis,
                     cfg: gates.clone(),
-                    doc: None,
+                    doc,
                 });
             }
         }
@@ -579,7 +579,7 @@ fn push(
 
 /// Functions a `macro_rules!` defines: those in each rule's expansion (the
 /// part after `=>`), not in the pattern it matches.
-fn macro_rules_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) {
+fn macro_rules_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<MacroFn>) {
     use proc_macro2::TokenTree;
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (i, tt) in trees.iter().enumerate() {
@@ -593,10 +593,14 @@ fn macro_rules_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, Stri
     }
 }
 
+/// A function a macro expansion defines: its name, the visibility written
+/// before it, and the first sentence of its doc comment.
+type MacroFn = (String, String, Option<String>);
+
 /// `fn name` definitions inside a macro expansion, with the visibility
-/// written before them. `$name` metavariables are skipped, since they are
-/// not names, and so are functions marked as tests.
-fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) {
+/// written before them and their doc comment. `$name` metavariables are
+/// skipped, since they are not names, and so are functions marked as tests.
+fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<MacroFn>) {
     use proc_macro2::{Delimiter, TokenTree};
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (i, tt) in trees.iter().enumerate() {
@@ -630,8 +634,9 @@ fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) 
                     (_, Some(TokenTree::Ident(p))) if p == "pub" => ("pub".to_string(), j - 1),
                     _ => ("private".to_string(), j),
                 };
-                // Attributes before it: `#[...]` pairs.
+                // Attributes before it: `#[...]` pairs, read back to front.
                 let mut test = false;
+                let mut metas = Vec::new();
                 while k >= 2 {
                     let (TokenTree::Punct(hash), TokenTree::Group(attr)) =
                         (&trees[k - 2], &trees[k - 1])
@@ -641,11 +646,15 @@ fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) 
                     if hash.as_char() != '#' || attr.delimiter() != Delimiter::Bracket {
                         break;
                     }
-                    test |= syn::parse2::<syn::Meta>(attr.stream()).is_ok_and(|m| meta_is_test(&m));
+                    if let Ok(meta) = syn::parse2::<syn::Meta>(attr.stream()) {
+                        test |= meta_is_test(&meta);
+                        metas.push(meta);
+                    }
                     k -= 2;
                 }
                 if !test {
-                    out.push((name.unraw().to_string(), vis));
+                    metas.reverse();
+                    out.push((name.unraw().to_string(), vis, doc_summary_of(metas.iter())));
                 }
             }
             _ => {}
@@ -770,12 +779,21 @@ fn normalize_tokens(tokens: &str) -> String {
 /// The first sentence of an item's doc comment: its first paragraph, up
 /// to the first full stop followed by a space or the end.
 pub(crate) fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
+    doc_summary_of(attrs.iter().map(|a| &a.meta))
+}
+
+/// [`doc_summary`] over attribute contents. A doc attribute whose value is
+/// not a string literal, such as `#[doc = include_str!("..")]`, documents
+/// the item although its text cannot be read here, so it gives an empty
+/// summary rather than none.
+fn doc_summary_of<'a>(metas: impl IntoIterator<Item = &'a syn::Meta>) -> Option<String> {
     let mut lines = Vec::new();
-    for a in attrs {
-        if !a.path().is_ident("doc") {
+    let mut opaque = false;
+    for meta in metas {
+        if !meta.path().is_ident("doc") {
             continue;
         }
-        let syn::Meta::NameValue(nv) = &a.meta else {
+        let syn::Meta::NameValue(nv) = meta else {
             continue;
         };
         let syn::Expr::Lit(syn::ExprLit {
@@ -783,6 +801,7 @@ pub(crate) fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
             ..
         }) = &nv.value
         else {
+            opaque = true;
             continue;
         };
         let value = s.value();
@@ -801,10 +820,12 @@ pub(crate) fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
             }
         }
     }
-    if lines.is_empty() {
-        None
-    } else {
+    if !lines.is_empty() {
         summary(&lines.join(" "))
+    } else if opaque {
+        Some(String::new())
+    } else {
+        None
     }
 }
 
@@ -1160,6 +1181,39 @@ mod tests {
             names,
             vec!["m::bare".to_string(), "m::S::method".to_string()]
         );
+    }
+
+    #[test]
+    fn functions_a_macro_defines_carry_their_doc_comment() {
+        let src = "\
+            macro_rules! make {\n\
+                () => {\n\
+                    /// Made by the macro.\n\
+                    pub fn documented() {}\n\
+                    pub fn bare() {}\n\
+                };\n\
+            }\n";
+        let fns = functions(src);
+        let doc = |name: &str| {
+            fns.iter()
+                .find(|f| f.name == name)
+                .map(|f| f.doc.clone())
+                .unwrap()
+        };
+        assert_eq!(doc("documented"), Some("Made by the macro.".to_string()));
+        assert_eq!(doc("bare"), None);
+    }
+
+    #[test]
+    fn a_doc_attribute_with_an_expression_counts_as_documented() {
+        let src = "\
+            #[doc = include_str!(\"doc.md\")]\n\
+            pub fn included() {}\n\
+            #[doc = concat!(\"Built \", \"here.\")]\n\
+            pub fn concatenated() {}\n";
+        for f in functions(src) {
+            assert_eq!(f.doc, Some(String::new()), "{}", f.name);
+        }
     }
 
     fn functions(src: &str) -> Vec<Function> {
