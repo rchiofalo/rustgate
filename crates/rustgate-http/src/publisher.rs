@@ -1150,8 +1150,14 @@ async fn fan_out(
 /// - dropping the guard any other way (an early return, a cancelled or
 ///   aborted future, a panic) releases the slot as well.
 ///
-/// All three are harmless for a request admitted while the circuit was
-/// closed, so callers need not know which state admitted them.
+/// A request admitted while the circuit was closed ends the same way,
+/// and while the circuit is still closed that is harmless: a success
+/// resets the failure count and a release does nothing. But results
+/// carry no window identity, so if the circuit has gone half-open in the
+/// meantime (a slow request or a long retry wait can outlast a
+/// cooldown), its success or release lands in that window and can free
+/// the slot a real probe holds, letting one extra probe in. That is the
+/// breaker's documented limit, not something this guard can tell apart.
 #[must_use = "an admission must end in a success, a failure or a release"]
 struct Admission<'a> {
     circuit: &'a CircuitBreaker,
@@ -1602,8 +1608,8 @@ async fn publish_with_retry(
 /// does NOT pace drain with back-pressure on the outbound HTTP —
 /// `send_request` already carries timeout, retry, and circuit logic,
 /// so a target that drops back into the open state mid-drain simply
-/// starts re-DLQ'ing entries and the pass ends cleanly on the next
-/// `allow_request()` check.
+/// has each remaining entry refused by `replay_entry`'s read-only
+/// `would_allow()` check and re-DLQ'd for the next recovery.
 async fn drain_worker(
     mut rx: mpsc::Receiver<String>,
     targets: Arc<Vec<TargetState>>,
