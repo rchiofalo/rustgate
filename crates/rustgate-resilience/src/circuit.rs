@@ -1346,18 +1346,36 @@ mod tests {
             fn exit(&self, _: &Id) {}
         }
 
-        let (observer, log) = capture_transitions();
-        let cb = breaker(1, 0).with_on_state_change(observer);
-        let tripped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            tracing::subscriber::with_default(PanicOnEvent, || cb.record_failure())
-        }));
-        assert!(tripped.is_err(), "the log layer should have panicked");
-        assert_eq!(*log.lock().unwrap(), vec![(STATE_CLOSED, STATE_OPEN)]);
+        /// Run `f` with a log layer that panics, and check that it did.
+        fn under_panicking_log(f: impl FnOnce()) {
+            let logged = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                tracing::subscriber::with_default(PanicOnEvent, f);
+            }));
+            assert!(logged.is_err(), "the log layer should have panicked");
+        }
 
+        let (observer, log) = capture_transitions();
+        let cb = breaker_full(1, 0, 1, 1).with_on_state_change(observer);
+
+        // Every path that logs a transition: a failure trips a Closed
+        // circuit and reopens a HalfOpen one, and a success closes it.
+        under_panicking_log(|| assert!(cb.record_failure()));
         assert!(cb.allow_request());
+        under_panicking_log(|| assert!(cb.record_failure()));
+        assert!(cb.allow_request());
+        under_panicking_log(|| assert!(cb.record_success()));
+        assert!(cb.record_failure());
+
         assert_eq!(
             *log.lock().unwrap(),
-            vec![(STATE_CLOSED, STATE_OPEN), (STATE_OPEN, STATE_HALF_OPEN)]
+            vec![
+                (STATE_CLOSED, STATE_OPEN),
+                (STATE_OPEN, STATE_HALF_OPEN),
+                (STATE_HALF_OPEN, STATE_OPEN),
+                (STATE_OPEN, STATE_HALF_OPEN),
+                (STATE_HALF_OPEN, STATE_CLOSED),
+                (STATE_CLOSED, STATE_OPEN),
+            ]
         );
     }
 
