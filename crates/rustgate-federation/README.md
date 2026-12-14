@@ -330,7 +330,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-576 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+578 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -954,12 +954,14 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>trust_store</code> (<code>src/trust_store.rs</code>): 26 functions</summary>
+<summary><code>trust_store</code> (<code>src/trust_store.rs</code>): 28 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/trust_store.rs) | trait impl method | `Debug for TrustStore` | trait |  |
 | [`new`](src/trust_store.rs) | method | `TrustStore` | pub | Create a new empty trust store with optional disk persistence. |
+| [`record_other_trust`](src/trust_store.rs) | method | `TrustStore` | pub | Record the trust the federation manager layers outside this store, so `Self::still_trusted_by` can tell an API caller that removing a CA here did not stop it being trusted. |
+| [`still_trusted_by`](src/trust_store.rs) | method | `TrustStore` | pub | What still trusts the certificate with `fingerprint` (as in `CertInfo::fingerprint`) after it leaves this store. |
 | [`load_from_directory`](src/trust_store.rs) | method | `TrustStore` | pub | Load certificates from a directory. |
 | [`add_certificate_from_pem`](src/trust_store.rs) | method | `TrustStore` | pub | Add a certificate from PEM-encoded data. |
 | [`insert`](src/trust_store.rs) | method | `TrustStore` | private | Index one certificate, recording `source` as a file that holds it. |

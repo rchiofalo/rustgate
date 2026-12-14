@@ -506,6 +506,17 @@ impl FederationManager {
             ca_pem
         };
 
+        // Let the API tell a caller when removing a CA from the store does
+        // not stop it being trusted: it is also in the CA file, or V2, which
+        // cannot reload, loaded it from the merged PEM above.
+        if let Some(ref ts) = trust_store {
+            #[cfg(feature = "v2")]
+            let v2_pem = self.config.v2_enabled.then_some(ca_pem.as_bytes());
+            #[cfg(not(feature = "v2"))]
+            let v2_pem: Option<&[u8]> = None;
+            ts.record_other_trust(base_ca_pem.as_bytes(), v2_pem);
+        }
+
         self.trust_store = trust_store;
 
         // Create outbound connector (used by V1 clients).
@@ -2751,6 +2762,9 @@ mod tests {
         // Write an additional CA to the trust store directory
         let extra_ca = TestCa::new("Extra Federation CA");
         std::fs::write(trust_dir.join("extra-ca.pem"), &extra_ca.cert_pem).expect("write extra ca");
+        // The base CA is in the trust store too, so removing it there leaves
+        // it trusted through the CA file; start must record that.
+        std::fs::write(trust_dir.join("base-copy.pem"), &ca.cert_pem).expect("write base copy");
 
         let config = FederationConfig {
             federate_id: "test-trust-store".into(),
@@ -2773,6 +2787,22 @@ mod tests {
             .expect("start with trust store");
         assert!(manager.is_running());
         assert!(manager.status().v1_server_active);
+
+        let ts = manager.trust_store().expect("trust store").clone();
+        let fp = |cn: &str| {
+            ts.find_certificates(cn).expect("lookup")[0]
+                .fingerprint
+                .clone()
+        };
+        assert_eq!(
+            ts.still_trusted_by(&fp("Base CA")),
+            vec![crate::trust_store::StillTrustedBy::CaFile],
+            "a CA also in --ca stays trusted after removal from the store"
+        );
+        assert!(
+            ts.still_trusted_by(&fp("Extra Federation CA")).is_empty(),
+            "a store-only CA is no longer trusted once removed (V2 is off here)"
+        );
 
         manager.shutdown().await;
     }

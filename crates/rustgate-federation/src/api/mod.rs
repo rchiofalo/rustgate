@@ -669,6 +669,67 @@ mod tests {
         assert!(body.contains("API Test CA"));
     }
 
+    /// A removal answers 200 either way, so the body must say when the CA
+    /// is still trusted from outside the store (the `--ca` file here).
+    #[test]
+    fn delete_certificate_reports_when_the_ca_is_still_trusted() {
+        use rustgate_test_utils::certs::TestCa;
+
+        let in_ca_file = TestCa::new("Also In CA File");
+        let store_only = TestCa::new("Store Only");
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let trust_store = TrustStore::new(Some(tmp.path().to_path_buf()));
+        trust_store.record_other_trust(in_ca_file.cert_pem.as_bytes(), None);
+        let state = ApiState {
+            store: Arc::new(std::sync::RwLock::new(FileStore::new(None))),
+            trust_store: Some(Arc::new(trust_store)),
+            status_fn: Arc::new(|| FederationStatus {
+                running: false,
+                v1_server_active: false,
+                v2_server_active: false,
+                total_peers: 0,
+                connected_peers: 0,
+                peers: vec![],
+                ha_enabled: false,
+                pod_id: None,
+            }),
+            peer_status_fn: Arc::new(|_| None),
+            jwks_fn: Arc::new(|| None),
+        };
+        for ca in [&in_ca_file, &store_only] {
+            let resp = handle_add_certificate(&state, ca.cert_pem.as_bytes());
+            assert_eq!(resp.status(), StatusCode::CREATED);
+        }
+
+        let resp = handle_delete_certificate(&state, "Also In CA File");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_str(&body_string(resp)).expect("json");
+        assert_eq!(
+            body["data"]["still_trusted"],
+            serde_json::json!(true),
+            "{body}"
+        );
+        assert_eq!(
+            body["data"]["still_trusted_by"],
+            serde_json::json!(["ca_file"]),
+            "{body}"
+        );
+
+        let resp = handle_delete_certificate(&state, "Store Only");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_str(&body_string(resp)).expect("json");
+        assert_eq!(
+            body["data"]["still_trusted"],
+            serde_json::json!(false),
+            "{body}"
+        );
+        assert_eq!(
+            body["data"]["still_trusted_by"],
+            serde_json::json!([]),
+            "{body}"
+        );
+    }
+
     #[test]
     fn get_certificate_not_found() {
         let state = make_state();

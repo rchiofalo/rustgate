@@ -334,10 +334,17 @@ pub(crate) fn handle_delete_certificate<S: FederateStore>(
         Err(resp) => return resp,
     };
     match trust_store.remove_certificate(id) {
-        Ok(Removal::Removed(info)) => json_ok(&serde_json::json!({
-            "deleted": info.common_name,
-            "fingerprint": info.fingerprint,
-        })),
+        Ok(Removal::Removed(info)) => {
+            // A 200 alone would read as "no longer trusted"; say so when
+            // something outside the store still trusts this CA.
+            let still_trusted_by = trust_store.still_trusted_by(&info.fingerprint);
+            json_ok(&serde_json::json!({
+                "deleted": info.common_name,
+                "fingerprint": info.fingerprint,
+                "still_trusted": !still_trusted_by.is_empty(),
+                "still_trusted_by": still_trusted_by,
+            }))
+        }
         Ok(Removal::NotPersisted(_, error)) => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!(
