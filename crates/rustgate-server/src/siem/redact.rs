@@ -27,8 +27,6 @@
 //! `--siem-include-classified` turns this off and forwards these events,
 //! and `authz.classified_delivery`, unchanged.
 
-use std::fmt::Write as _;
-
 use super::layer::AuditRecord;
 
 /// Fields replaced by a pseudonym, per event.
@@ -130,9 +128,7 @@ impl Redactor {
             token.push_str("unavailable");
             return token;
         };
-        for byte in tag.iter().take(TOKEN_HEX_LEN / 2) {
-            let _ = write!(token, "{byte:02x}");
-        }
+        token.push_str(&hex::encode(tag.get(..TOKEN_HEX_LEN / 2).unwrap_or(&tag)));
         token
     }
 }
