@@ -33,13 +33,13 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Poll `list_connections` until `done` accepts the listing, bounded by
 /// [`LIST_TIMEOUT`], and return that listing.
 ///
-/// A single `list_connections` call is not a reliable snapshot under
-/// load. It scans the bucket with async-nats `Store::keys()`, an ordered
-/// push consumer, and that scan occasionally ends early, without an
-/// error, before yielding every key, even keys whose `put` has already
-/// been acknowledged. Instrumented runs of this suite under parallel load
-/// showed exactly that: no key-stream error, no failed `entry` read, just
-/// a short key list. A later scan sees every key, so the tests wait for
+/// A single `list_connections` call is not a reliable snapshot. It scans
+/// the bucket with async-nats `Store::keys()`, which silently omits any key
+/// re-put while the scan runs (the server stops counting that key in
+/// `pending`, and the scan ends at `pending == 0`; see #1924). The
+/// registry's own refresh loop re-puts every registration, so a listing
+/// that overlaps a refresh can come back short. Load only makes the
+/// overlap more likely. A later scan sees every key, so the tests wait for
 /// the listing to converge rather than asserting on one scan.
 async fn wait_for_listing(
     cr: &ConnectionRegistry,
