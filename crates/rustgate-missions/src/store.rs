@@ -258,7 +258,7 @@ impl PackageStore {
         if let Ok(existing) = read_envelope(&meta_path).await
             && verify_sidecar(&existing, &self.inner.integrity_key, &hash).is_ok()
         {
-            if fs::read(&pkg_path).await.ok().as_deref() != Some(data) {
+            if !body_matches(&pkg_path, data).await {
                 tracing::warn!(hash = %hash, "stored package body was missing or damaged; rewriting it");
                 write_atomically(&pkg_path, data).await?;
             }
@@ -299,9 +299,15 @@ impl PackageStore {
         // durably present.
         write_atomically(&pkg_path, data).await?;
         let envelope_bytes = serde_json::to_vec(&envelope)?;
-        write_atomically(&meta_path, &envelope_bytes).await?;
-
-        *total_guard = new_total;
+        // Count the package before its sidecar is written: the write runs
+        // as a blocking task that finishes even if this call is cancelled,
+        // and a sidecar on disk is a stored package. Only an error, which
+        // means the sidecar was not renamed into place, undoes the count.
+        let previous_total = std::mem::replace(&mut *total_guard, new_total);
+        if let Err(e) = write_atomically(&meta_path, &envelope_bytes).await {
+            *total_guard = previous_total;
+            return Err(e);
+        }
         tracing::info!(
             hash = %envelope.meta.hash,
             name = %envelope.meta.name,
@@ -327,6 +333,11 @@ impl PackageStore {
     ///   sidecar is missing.
     /// - [`MissionsError::Hmac`] if the sidecar tag fails to verify
     ///   against the stored metadata (post-upload tampering).
+    /// - [`MissionsError::Tampered`] if the sidecar records another
+    ///   package's hash or a media type other than `application/zip`, or
+    ///   the body is not a regular file of the recorded size whose
+    ///   SHA-256 is its name. The body is checked before it is read, so
+    ///   an oversized file, a FIFO or a link is refused unread.
     /// - [`MissionsError::Io`] for read failures.
     pub async fn download(&self, hash: &str) -> Result<(PackageMeta, Vec<u8>)> {
         if !is_valid_hex_hash(hash) {
@@ -346,12 +357,17 @@ impl PackageStore {
                 verify_sidecar(&envelope, &self.inner.integrity_key, hash).map(|()| envelope)
             })
             .map_err(|e| audit_refusal(hash, e))?;
-        let data = fs::read(&pkg_path)
-            .await
-            .map_err(|e| MissionsError::io(&pkg_path, e))?;
-        // The body is stored under its own SHA-256, so a replaced
-        // file no longer matches its name.
-        if data.len() as u64 != envelope.meta.size || hex_sha256(&data) != hash {
+        // The body is stored under its own SHA-256, so a replaced file no
+        // longer matches its name. Reading and hashing up to the package
+        // cap is blocking, CPU-bound work: keep it off the async workers.
+        let (read_path, size, owned_hash) =
+            (pkg_path.clone(), envelope.meta.size, hash.to_string());
+        let body =
+            tokio::task::spawn_blocking(move || read_body_blocking(&read_path, size, &owned_hash))
+                .await
+                .map_err(|e| MissionsError::io(&pkg_path, std::io::Error::other(e)))?
+                .map_err(|e| MissionsError::io(&pkg_path, e))?;
+        let Some(data) = body else {
             return Err(audit_refusal(
                 hash,
                 MissionsError::Tampered {
@@ -359,7 +375,7 @@ impl PackageStore {
                     reason: "content_mismatch",
                 },
             ));
-        }
+        };
         Ok((envelope.meta, data))
     }
 
@@ -370,8 +386,9 @@ impl PackageStore {
     ///
     /// # Errors
     ///
-    /// Same as [`PackageStore::download`] minus the body-read
-    /// failures.
+    /// Same as [`PackageStore::download`] minus the body checks:
+    /// [`MissionsError::Hmac`] or [`MissionsError::Tampered`] for a
+    /// sidecar that fails verification.
     pub async fn metadata(&self, hash: &str) -> Result<PackageMeta> {
         if !is_valid_hex_hash(hash) {
             return Err(MissionsError::InvalidHash);
@@ -390,8 +407,15 @@ impl PackageStore {
     /// Delete a package and its sidecar.
     ///
     /// Returns the deleted [`PackageMeta`] so callers can emit an
-    /// audit event with the package's display name. Deleting an
-    /// unknown hash returns [`MissionsError::NotFound`].
+    /// audit event with the package's display name.
+    ///
+    /// # Errors
+    ///
+    /// - [`MissionsError::NotFound`] for an unknown hash.
+    /// - [`MissionsError::Hmac`] or [`MissionsError::Tampered`] if the
+    ///   sidecar fails verification; nothing is deleted. Uploading the
+    ///   original bytes again restores a valid sidecar.
+    /// - [`MissionsError::Io`] for filesystem failures.
     pub async fn delete(&self, hash: &str) -> Result<PackageMeta> {
         if !is_valid_hex_hash(hash) {
             return Err(MissionsError::InvalidHash);
@@ -432,7 +456,8 @@ impl PackageStore {
     /// List every stored package's metadata, sorted by `upload_time`
     /// descending (newest first).
     ///
-    /// Sidecars that fail HMAC verification are skipped and logged
+    /// Sidecars that fail verification (a bad tag, or metadata for
+    /// another package or another media type) are skipped and logged
     /// at warn — they are surfaced as a separate "needs admin
     /// attention" condition rather than failing the whole listing.
     pub async fn list(&self) -> Result<Vec<PackageMeta>> {
@@ -679,9 +704,42 @@ fn write_atomically_blocking(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
             .parent()
             .filter(|dir| !dir.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        std::fs::File::open(dir)?.sync_all()?;
+        // The new file is in place, so the write has happened: callers
+        // count it as stored. A directory that cannot be flushed only
+        // weakens durability across a power loss, so it is not an error.
+        if let Err(e) = std::fs::File::open(dir).and_then(|dir| dir.sync_all()) {
+            tracing::warn!(
+                path = %path.display(),
+                error = %e,
+                "could not flush the package directory after a write"
+            );
+        }
     }
     Ok(())
+}
+
+/// Read the package body at `path` if it is a regular file of `size`
+/// bytes whose SHA-256 is `hash`; `None` if it is not. The file type and
+/// length are checked before reading, so an oversized file, a FIFO or a
+/// link planted at the path is never read.
+fn read_body_blocking(path: &Path, size: u64, hash: &str) -> std::io::Result<Option<Vec<u8>>> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() || meta.len() != size {
+        return Ok(None);
+    }
+    let data = std::fs::read(path)?;
+    Ok((data.len() as u64 == size && hex_sha256(&data) == hash).then_some(data))
+}
+
+/// Whether the body stored at `path` is a regular file holding exactly
+/// `data`. Checked without following a link or reading a file of the
+/// wrong length.
+async fn body_matches(path: &Path, data: &[u8]) -> bool {
+    match fs::symlink_metadata(path).await {
+        Ok(meta) if meta.file_type().is_file() && meta.len() == data.len() as u64 => {}
+        _ => return false,
+    }
+    fs::read(path).await.ok().as_deref() == Some(data)
 }
 
 /// Read and JSON-parse a sidecar file.
@@ -1058,6 +1116,112 @@ mod tests {
             .collect();
         assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
         assert_eq!(names.len(), 2, "{names:?}");
+    }
+
+    /// A sidecar that could not be written leaves the package uncounted,
+    /// so a failed upload does not use up capacity.
+    #[tokio::test]
+    async fn failed_sidecar_write_is_not_counted() {
+        let dir = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let body = b"PK\x03\x04no-sidecar";
+        let meta_path = dir.path().join(format!("{}.meta.json", hex_sha256(body)));
+        // A directory where the sidecar goes makes its rename fail.
+        std::fs::create_dir(&meta_path).unwrap();
+        assert!(store.upload(body, "a.zip", "op").await.is_err());
+        assert_eq!(store.current_total_bytes().await, 0);
+
+        std::fs::remove_dir(&meta_path).unwrap();
+        let _ = store.upload(body, "a.zip", "op").await.unwrap();
+        assert_eq!(store.current_total_bytes().await, body.len() as u64);
+    }
+
+    /// An upload cancelled while its sidecar is being written (the client
+    /// went away) still counts the package the write stores.
+    #[tokio::test]
+    async fn cancelled_upload_still_counts_its_package() {
+        use std::future::Future;
+
+        let dir = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let body = b"PK\x03\x04cancelled";
+        let meta_path = dir.path().join(format!("{}.meta.json", hex_sha256(body)));
+        let mut upload = Box::pin(store.upload(body, "a.zip", "op"));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        // Poll until the sidecar is on disk, then drop the call before it
+        // is polled again, as a dropped connection would.
+        for _ in 0..2000 {
+            if meta_path.exists() {
+                break;
+            }
+            assert!(
+                upload.as_mut().poll(&mut cx).is_pending(),
+                "the upload finished before it could be cancelled"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(meta_path.exists(), "the sidecar was never written");
+        drop(upload);
+
+        assert_eq!(store.current_total_bytes().await, body.len() as u64);
+        assert!(store.download(&hex_sha256(body)).await.is_ok());
+    }
+
+    /// A body replaced by a link is refused unread, even when the link
+    /// points at the right bytes.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn download_refuses_a_linked_body() {
+        let dir = temp_dir();
+        let elsewhere = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let body = b"PK\x03\x04linked";
+        let meta = store.upload(body, "a.zip", "op").await.unwrap();
+        let target = elsewhere.path().join("copy.zip");
+        std::fs::write(&target, body).unwrap();
+        let pkg_path = dir.path().join(format!("{}.zip", meta.hash));
+        std::fs::remove_file(&pkg_path).unwrap();
+        std::os::unix::fs::symlink(&target, &pkg_path).unwrap();
+
+        match store.download(&meta.hash).await.unwrap_err() {
+            MissionsError::Tampered { reason, .. } => assert_eq!(reason, "content_mismatch"),
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    /// Uploading the same bytes again replaces a link at the body's path
+    /// with the body itself, rather than trusting what the link points to.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reupload_replaces_a_linked_body() {
+        let dir = temp_dir();
+        let elsewhere = temp_dir();
+        let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        let body = b"PK\x03\x04relinked";
+        let meta = store.upload(body, "a.zip", "op").await.unwrap();
+        let target = elsewhere.path().join("copy.zip");
+        std::fs::write(&target, body).unwrap();
+        let pkg_path = dir.path().join(format!("{}.zip", meta.hash));
+        std::fs::remove_file(&pkg_path).unwrap();
+        std::os::unix::fs::symlink(&target, &pkg_path).unwrap();
+
+        let _ = store.upload(body, "a.zip", "op").await.unwrap();
+        assert!(
+            std::fs::symlink_metadata(&pkg_path)
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+        assert_eq!(store.current_total_bytes().await, body.len() as u64);
+        assert!(store.download(&meta.hash).await.is_ok());
     }
 
     /// Captures formatted tracing output for audit assertions.

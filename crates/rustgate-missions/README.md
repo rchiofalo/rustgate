@@ -200,7 +200,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-34 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+36 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -241,7 +241,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>store</code> (<code>src/store.rs</code>): 27 functions</summary>
+<summary><code>store</code> (<code>src/store.rs</code>): 29 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -270,6 +270,8 @@ No functions: this module only declares types, constants or child modules.
 | [`audit_refusal`](src/store.rs) | fn |  | private | Log and audit a download refused because the package failed an integrity check, and return the error. |
 | [`write_atomically`](src/store.rs) | async fn |  | private | Write `bytes` to `path` through a temporary file, `fsync` and a rename, so a crash leaves the old file or the new one, never a truncated one. |
 | [`write_atomically_blocking`](src/store.rs) | fn |  | private |  |
+| [`read_body_blocking`](src/store.rs) | fn |  | private | Read the package body at `path` if it is a regular file of `size` bytes whose SHA-256 is `hash`; `None` if it is not. |
+| [`body_matches`](src/store.rs) | async fn |  | private | Whether the body stored at `path` is a regular file holding exactly `data`. |
 | [`read_envelope`](src/store.rs) | async fn |  | private | Read and JSON-parse a sidecar file. |
 | [`compute_initial_total`](src/store.rs) | async fn |  | private | Walk the base directory at construction time and sum every verified sidecar's `size`. |
 
