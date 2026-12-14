@@ -49,6 +49,12 @@
 //! window, never forever. With a zero cooldown a full window expires at
 //! once, so the probe limit does not bind.
 //!
+//! That bound is for slots abandoned now and then. A caller that, on
+//! every request, calls `allow_request` once to look and again to send
+//! takes each fresh window's first slot with its look; with a limit of
+//! one, every send is then refused and the circuit never closes. Look
+//! with [`CircuitBreaker::would_allow`] instead.
+//!
 //! # What the limit counts
 //!
 //! Results carry no window identity. A success, failure or release
@@ -61,6 +67,14 @@
 //! them, and probes written off by an expired window may still be
 //! running: in the worst case `max_half_open_probes` new probes start
 //! per cooldown.
+//!
+//! A window's age runs from when it started, not from its last result.
+//! So when the HalfOpen phase outlasts a cooldown (a `success_threshold`
+//! well above the limit, with slow probes), a full window can be
+//! restarted while its probes are still running and about to report:
+//! the next request is admitted beside them, and their results then
+//! free slots in the new window. Until the circuit closes, more probes
+//! than the limit can then be in flight.
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -637,9 +651,10 @@ impl CircuitBreaker {
     /// request would have to stall between loading the word and
     /// re-reading it across a whole multiple of 2^31 of them (not 2^31
     /// visible reopenings) to take one window for another, and even then
-    /// the age it checks under the lock is the current window's. `Relaxed` is enough: only the uniqueness
-    /// of each value matters, and the word is published by the `AcqRel`
-    /// swap or compare-exchange that follows.
+    /// the age it checks under the lock is the current window's.
+    /// `Relaxed` is enough: only the uniqueness of each value matters,
+    /// and the word is published by the `AcqRel` swap or
+    /// compare-exchange that follows.
     fn next_open_word(&self) -> u64 {
         let generation = self
             .open_generation

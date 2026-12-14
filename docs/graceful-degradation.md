@@ -27,7 +27,7 @@ rustgate is designed so that subsystem failures degrade functionality without cr
 
 **Recovery:** After the circuit breaker timeout (`--federation-circuit-breaker-timeout`, default 60 seconds), the circuit transitions to `HalfOpen` and allows one probe message through. If it succeeds, the circuit closes and normal forwarding resumes. If it fails, the circuit reopens for another timeout period. The probe is the first message after the timeout that the peer would normally receive: a message outside the peer's tenant or outbound groups, or one that cannot be converted for a V2 peer, is skipped without using up the probe.
 
-With `Standby` peers configured, an `Active` peer that is due its probe counts as available: Standbys are held back for the probe message, and if the probe fails they are promoted again from the next message until the timeout elapses once more.
+With `Standby` peers configured, an `Active` peer that is due its probe counts as available: Standbys are held back for the probe message, and if the probe fails they are promoted again from the next message until the timeout elapses once more. Messages are forwarded concurrently, so when two arrive together just as the probe falls due, only one can be the probe: the other skips the Active peer with Standbys already held back, and is kept only in the replay buffer (replayed when the peer reconnects).
 
 **Operator action:** Watch for `circuit breaker tripped` warning logs and the `rustgate_federation_circuit_breaker_trips_total` metric. Investigate the remote peer's health. The system will self-heal once the peer recovers.
 
