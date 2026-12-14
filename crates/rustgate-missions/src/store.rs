@@ -43,6 +43,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
 use tokio::fs;
@@ -188,6 +189,7 @@ impl PackageStore {
         fs::create_dir_all(&base_dir)
             .await
             .map_err(|e| MissionsError::io(&base_dir, e))?;
+        remove_stale_temp_files(&base_dir).await;
 
         let initial_total = compute_initial_total(&base_dir, &integrity_key).await?;
 
@@ -679,13 +681,16 @@ async fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
 fn write_atomically_blocking(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
 
+    // A random name, created exclusively, so two replicas sharing the
+    // directory never write through or delete each other's temporary
+    // file: a fixed name let one upload remove the other's half-written
+    // file and rename it into place. Leftovers are swept at startup.
+    let mut nonce = [0u8; 8];
+    aws_lc_rs::rand::fill(&mut nonce)
+        .map_err(|_| std::io::Error::other("no randomness for a temporary file name"))?;
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    tmp.push(format!(".{}.tmp", hex::encode(nonce)));
     let tmp = PathBuf::from(tmp);
-    match std::fs::remove_file(&tmp) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -719,27 +724,118 @@ fn write_atomically_blocking(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Read the package body at `path` if it is a regular file of `size`
-/// bytes whose SHA-256 is `hash`; `None` if it is not. The file type and
-/// length are checked before reading, so an oversized file, a FIFO or a
-/// link planted at the path is never read.
+/// bytes whose SHA-256 is `hash`; `None` if it is not.
 fn read_body_blocking(path: &Path, size: u64, hash: &str) -> std::io::Result<Option<Vec<u8>>> {
-    let meta = std::fs::symlink_metadata(path)?;
+    Ok(read_regular_file_of_size(path, size)?.filter(|data| hex_sha256(data) == hash))
+}
+
+/// Read `path` if it is a regular file of exactly `size` bytes; `None`
+/// if it is a link, a FIFO or another special file, or another length.
+///
+/// The file is opened once, without following a link at the path and
+/// without blocking on a FIFO, and its type and length are checked on
+/// that handle; at most `size + 1` bytes are read. Checking the path and
+/// then opening it again would let a file swapped in between hold a
+/// blocking-pool thread on a FIFO, or be read whole into memory.
+fn read_regular_file_of_size(path: &Path, size: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+
+    let Some(file) = open_no_follow_nonblocking(path)? else {
+        return Ok(None);
+    };
+    let meta = file.metadata()?;
     if !meta.file_type().is_file() || meta.len() != size {
         return Ok(None);
     }
-    let data = std::fs::read(path)?;
-    Ok((data.len() as u64 == size && hex_sha256(&data) == hash).then_some(data))
+    let mut data = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    let _ = file.take(size.saturating_add(1)).read_to_end(&mut data)?;
+    Ok((data.len() as u64 == size).then_some(data))
+}
+
+/// Open `path` read-only without following a link at the path and without
+/// blocking if it is a FIFO. `None` when the path is a link.
+#[cfg(unix)]
+fn open_no_follow_nonblocking(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    use rustix::fs::{Mode, OFlags};
+
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    match rustix::fs::open(path, flags, Mode::empty()) {
+        Ok(fd) => Ok(Some(std::fs::File::from(fd))),
+        // Linux and the BSDs answer ELOOP for a link under O_NOFOLLOW;
+        // some macOS versions answer EMLINK.
+        Err(e) if e == rustix::io::Errno::LOOP || e == rustix::io::Errno::MLINK => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Elsewhere: check the path without following a link, then open it.
+/// No FIFOs to block on, so only the link check matters.
+#[cfg(not(unix))]
+fn open_no_follow_nonblocking(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Ok(None);
+    }
+    std::fs::File::open(path).map(Some)
 }
 
 /// Whether the body stored at `path` is a regular file holding exactly
-/// `data`. Checked without following a link or reading a file of the
-/// wrong length.
+/// `data`, read as [`read_regular_file_of_size`] does.
 async fn body_matches(path: &Path, data: &[u8]) -> bool {
-    match fs::symlink_metadata(path).await {
-        Ok(meta) if meta.file_type().is_file() && meta.len() == data.len() as u64 => {}
-        _ => return false,
+    let (path, size) = (path.to_path_buf(), data.len() as u64);
+    let stored = tokio::task::spawn_blocking(move || read_regular_file_of_size(&path, size)).await;
+    matches!(stored, Ok(Ok(Some(stored))) if stored == data)
+}
+
+/// Age past which a temporary file in the package directory is left over
+/// from an interrupted write and removed at startup. No write takes this
+/// long, so a write in progress in another replica is never removed.
+const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
+
+/// Remove temporary files ([`write_atomically`]) older than
+/// [`STALE_TEMP_AGE`] from `dir`. A write removes its own temporary file
+/// when it fails, but not when the process dies. Best effort.
+async fn remove_stale_temp_files(dir: &Path) {
+    let Ok(mut entries) = fs::read_dir(dir).await else {
+        return;
+    };
+    let mut removed = 0usize;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        let is_temp = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_temp_file_name);
+        if !is_temp {
+            continue;
+        }
+        let stale = entry
+            .metadata()
+            .await
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+            .is_some_and(|age| age > STALE_TEMP_AGE);
+        if stale && fs::remove_file(&path).await.is_ok() {
+            removed += 1;
+        }
     }
-    fs::read(path).await.ok().as_deref() == Some(data)
+    if removed > 0 {
+        tracing::info!(
+            removed,
+            "removed temporary files left by interrupted package writes"
+        );
+    }
+}
+
+/// Whether `name` is a temporary file from [`write_atomically`]: a
+/// 64-character hex hash, a `.`, and a `.tmp` ending.
+fn is_temp_file_name(name: &str) -> bool {
+    name.ends_with(".tmp")
+        && name
+            .get(..64)
+            .is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
+        && name.as_bytes().get(64) == Some(&b'.')
 }
 
 /// Read and JSON-parse a sidecar file.
@@ -1099,16 +1195,23 @@ mod tests {
     }
 
     /// Writes go through a temporary file; none is left behind, and one
-    /// left by a crash does not block the next write.
+    /// an interrupted write left over an hour ago is swept at startup.
     #[tokio::test]
     async fn writes_leave_no_temporary_files() {
         let dir = temp_dir();
+        let body = b"PK\x03\x04atomic";
+        let hash = hex_sha256(body);
+        let stale = dir.path().join(format!("{hash}.zip.0011223344556677.tmp"));
+        std::fs::write(&stale, b"stale").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&stale)
+            .unwrap()
+            .set_modified(SystemTime::now() - 2 * STALE_TEMP_AGE)
+            .unwrap();
         let store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
             .await
             .unwrap();
-        let body = b"PK\x03\x04atomic";
-        let hash = hex_sha256(body);
-        std::fs::write(dir.path().join(format!("{hash}.zip.tmp")), b"stale").unwrap();
         let _ = store.upload(body, "a.zip", "op").await.unwrap();
         let names: Vec<String> = std::fs::read_dir(dir.path())
             .unwrap()
@@ -1116,6 +1219,44 @@ mod tests {
             .collect();
         assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
         assert_eq!(names.len(), 2, "{names:?}");
+    }
+
+    /// A temporary file younger than [`STALE_TEMP_AGE`] may be another
+    /// replica's write in progress, so startup leaves it alone.
+    #[tokio::test]
+    async fn startup_keeps_a_recent_temporary_file() {
+        let dir = temp_dir();
+        let fresh = dir
+            .path()
+            .join(format!("{}.zip.8899aabbccddeeff.tmp", "a".repeat(64)));
+        std::fs::write(&fresh, b"in progress").unwrap();
+        let _store = PackageStore::new(dir.path().into(), sample_key(), StoreLimits::default())
+            .await
+            .unwrap();
+        assert!(fresh.exists(), "a write in progress must not be removed");
+    }
+
+    /// A FIFO at a body's path is refused without blocking: the file is
+    /// opened non-blocking and its type checked on the open handle.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn read_refuses_a_fifo_without_blocking() {
+        let dir = temp_dir();
+        let fifo = dir.path().join("body.zip");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(status.success(), "mkfifo failed");
+        let read = tokio::time::timeout(
+            Duration::from_secs(5),
+            tokio::task::spawn_blocking(move || read_regular_file_of_size(&fifo, 0)),
+        )
+        .await
+        .expect("reading a FIFO must not block")
+        .unwrap()
+        .unwrap();
+        assert!(read.is_none());
     }
 
     /// A sidecar that could not be written leaves the package uncounted,
