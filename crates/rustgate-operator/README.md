@@ -403,7 +403,7 @@ No functions: this module only declares types, constants or child modules.
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`reporter`](src/events.rs) | fn |  | pub | Reporter identity baked into every Event. |
-| [`new`](src/events.rs) | method | `EventRecorder` | pub |  |
+| [`new`](src/events.rs) | method | `EventRecorder` | pub | Creates a recorder that publishes Kubernetes Events through `client` as `rustgate-operator`. |
 | [`info`](src/events.rs) | async method | `EventRecorder` | pub | Emit a `Normal` Event on the given cluster. |
 | [`warning`](src/events.rs) | async method | `EventRecorder` | pub | Emit a `Warning` Event on the given cluster. |
 | [`publish`](src/events.rs) | async method | `EventRecorder` | private |  |
@@ -452,12 +452,12 @@ No functions: this module only declares types, constants or child modules.
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`new`](src/leader.rs) | method | `LeaderConfig` | pub | Build a default config given the operator's running namespace and pod name. |
-| [`new`](src/leader.rs) | method | `LeaderGate` | pub |  |
+| [`new`](src/leader.rs) | method | `LeaderGate` | pub | Creates a gate in the not-leader state; the `LeaderElector` flips it when the lease is held. |
 | [`new_held`](src/leader.rs) | method | `LeaderGate` | pub | Construct a gate that's already in the held state. |
 | [`is_leader`](src/leader.rs) | async method | `LeaderGate` | pub | Returns true when this replica currently holds the lease. |
 | [`set`](src/leader.rs) | async method | `LeaderGate` | private |  |
 | [`fmt`](src/leader.rs) | trait impl method | `Debug for LeaderElector` | trait |  |
-| [`new`](src/leader.rs) | method | `LeaderElector` | pub |  |
+| [`new`](src/leader.rs) | method | `LeaderElector` | pub | Creates an elector that contends for the lease described by `cfg` and reports the result to `gate`. |
 | [`run`](src/leader.rs) | async method | `LeaderElector` | pub | Run the election loop. |
 | [`tick`](src/leader.rs) | async method | `LeaderElector` | private |  |
 | [`patch_spec`](src/leader.rs) | async method | `LeaderElector` | private |  |
