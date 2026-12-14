@@ -137,7 +137,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-118 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+116 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 30 functions</summary>
@@ -160,8 +160,8 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`how_is_spec_conformant`](src/lib.rs) | fn |  | pub | Returns `true` if `how` matches one of the values defined by MP090284. |
 | [`parse`](src/lib.rs) | fn |  | pub | Parses a CoT XML byte slice into a `CotEvent`. |
 | [`parse_inner`](src/lib.rs) | fn |  | private |  |
-| [`parse_f64`](src/lib.rs) | fn |  | private |  |
-| [`check_range`](src/lib.rs) | fn |  | private | Reject values outside `[min, max]` (inclusive). |
+| [`parse_f64`](src/lib.rs) | fn |  | pub(crate) | Parse a CoT attribute as `f64`, reporting `field` on failure. |
+| [`check_range`](src/lib.rs) | fn |  | pub(crate) | Reject values outside `[min, max]` (inclusive). |
 | [`map_event_type`](src/lib.rs) | fn |  | private |  |
 | [`compute_ttl`](src/lib.rs) | fn |  | private |  |
 | [`parse_iso8601`](src/lib.rs) | fn |  | private |  |
@@ -240,7 +240,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 </details>
 
 <details>
-<summary><code>entity</code> (<code>src/entity.rs</code>): 19 functions</summary>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 17 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -253,8 +253,6 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`detail_attr_prefix`](src/entity.rs) | fn |  | private | Dotted-path prefix for the current depth in the detail tree. |
 | [`read_point_attrs`](src/entity.rs) | fn |  | private | Read `lat`, `lon`, `hae`, `ce`, `le` attributes off a `<point>` tag. |
 | [`read_track_attrs`](src/entity.rs) | fn |  | private | Read `speed` and `course` attributes off a `<track>` tag and return both the `Velocity` and the per-attribute key/value pairs for the attribute bag. |
-| [`parse_f64`](src/entity.rs) | fn |  | private |  |
-| [`check_range`](src/entity.rs) | fn |  | private |  |
 | [`parse_iso8601_to_systemtime`](src/entity.rs) | fn |  | private | Best-effort ISO-8601 → `SystemTime`. |
 | [`day_of_year`](src/entity.rs) | fn |  | private |  |
 | [`encode_cot`](src/entity.rs) | fn |  | private | Encode an `Entity` back into a minimal CoT XML payload. |
