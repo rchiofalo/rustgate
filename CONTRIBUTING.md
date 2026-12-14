@@ -568,6 +568,14 @@ must pass before a PR is mergeable:
 - `cargo-deny` advisory checks — license, advisory, ban, and source
   audits run as the `audit` job.
 
+The `lint` job also checks that `fuzz/Cargo.lock` matches `Cargo.lock`.
+Any change to `Cargo.lock`, including a Dependabot update (Dependabot
+updates the root lock only), must regenerate it in the same PR:
+
+```bash
+cp Cargo.lock fuzz/Cargo.lock && cargo metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+```
+
 ### 8. Review and merge
 
 - Maintainers may request changes. Push follow-up commits to the same
