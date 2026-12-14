@@ -281,7 +281,7 @@ companions to `rustgate_http_dlq_replayed_total`.
 | `http.rate_limited` | `target`, `source_cn`, `action`, `result` | Message shed by the per-target rate limiter. |
 | `http.dlq_failed` | `target`, `error`, `action`, `result` | DLQ write failed. |
 | `http.dlq_drain_started` | `target`, `segments`, `action`, `result` | Auto-drain pass began after circuit recovery. |
-| `http.dlq_drain_completed` | `target`, `replayed`, `failed`, `action`, `result` | Auto-drain pass finished. |
+| `http.dlq_drain_completed` | `target`, `replayed`, `failed`, `deferred`, `action`, `result` | Auto-drain pass finished. `deferred` counts entries re-dead-lettered unsent because shutdown began mid-pass. |
 
 ## `mqtt` — MQTT broker events
 

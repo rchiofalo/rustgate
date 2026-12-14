@@ -133,7 +133,13 @@ pub struct HttpPublisher {
 /// deletes the source segment — losing the entry. So `shutdown` raises
 /// `stopping`, wakes the worker, and awaits `handle` before sealing.
 /// The worker checks `stopping` between entries and defers the rest of
-/// the pass, which bounds the wait to the one replay already in flight.
+/// the pass. That bounds the wait to the replay already in flight plus
+/// re-persisting the unsent remainder of the current segment (up to the
+/// DLQ's per-file size cap); later segments are not read.
+///
+/// `shutdown` takes `handle` once. Call it once per publisher: a second,
+/// concurrent call on a clone finds the handle gone and seals without
+/// waiting.
 struct DrainShutdown {
     notify: Arc<tokio::sync::Notify>,
     stopping: Arc<AtomicBool>,
@@ -615,6 +621,9 @@ impl HttpPublisher {
     /// back into the DLQ once shutdown starts), then seals DLQ writers so
     /// encrypted terminators are written (readers reject unterminated
     /// files). Logs an error if either worker panicked.
+    ///
+    /// Call this once per publisher, not once per clone: clones share the
+    /// workers, and only the first call waits for them.
     pub async fn shutdown(&self) {
         self.shutdown.notify_one();
         // The drain worker (when a DLQ is configured) waits on its own
@@ -652,8 +661,9 @@ impl HttpPublisher {
         // Wait for an in-flight drain pass before sealing: a replay
         // failure re-DLQs its entry, and that write must land in a
         // writer `finish` will seal, not after it (see `DrainShutdown`).
-        // The worker saw `stopping` above, so this waits for at most the
-        // one replay request already in flight.
+        // The worker saw `stopping` above, so this waits for the replay
+        // already in flight plus re-persisting the rest of the current
+        // segment, never for the whole backlog.
         let drain_handle = self
             .drain_shutdown
             .as_ref()
@@ -1546,6 +1556,9 @@ async fn drain_worker(
 /// the current segment are re-DLQ'd unsent under reason
 /// `"replay_deferred_shutdown"` and later segments are left sealed on
 /// disk, so [`HttpPublisher::shutdown`] never waits on a whole backlog.
+/// Deferred entries are re-persisted with their original `delivery_id`
+/// but a new timestamp and reason, so on the next pass they replay after
+/// any older segments that shutdown left unread.
 async fn drain_target(
     target_name: &str,
     targets: &[TargetState],
@@ -1576,7 +1589,7 @@ async fn drain_target(
     );
 
     if segments.is_empty() {
-        rustgate_core::audit::http_dlq_drain_completed(target_name, 0, 0);
+        rustgate_core::audit::http_dlq_drain_completed(target_name, 0, 0, 0);
         return;
     }
 
@@ -1614,6 +1627,10 @@ async fn drain_target(
             // losing anything.
             if stopping.load(Ordering::Acquire) {
                 deferred += 1;
+                #[cfg(feature = "metrics")]
+                crate::metrics::dlq_replayed()
+                    .with_label_values(&[target.name.as_str(), "deferred"])
+                    .inc();
                 requeue_failed_entry(dlq, target_name, &entry, "replay_deferred_shutdown");
                 continue;
             }
@@ -1650,7 +1667,7 @@ async fn drain_target(
         let _ = dlq.remove_segment(&segment);
     }
 
-    rustgate_core::audit::http_dlq_drain_completed(target_name, replayed, failed);
+    rustgate_core::audit::http_dlq_drain_completed(target_name, replayed, failed, deferred);
     tracing::info!(
         target = %sanitize_for_log(target_name),
         replayed,
