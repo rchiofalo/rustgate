@@ -3500,6 +3500,7 @@ impl Cli {
         if !has_routing_policy && !self.authz.authz_no_policy_allow {
             tracing::warn!(
                 target: "audit",
+                event_type = "config.secure_default_warmup",
                 flip = "no-policy-deny",
                 opt_out = "--authz-no-policy-allow",
                 "secure-by-default warm-up (ADR 0036): no routing policy is configured \
@@ -3518,6 +3519,7 @@ impl Cli {
         {
             tracing::warn!(
                 target: "audit",
+                event_type = "config.secure_default_warmup",
                 flip = "metrics-require-auth",
                 opt_out = "--metrics-no-auth",
                 "secure-by-default warm-up (ADR 0036): the metrics endpoint is bound \
@@ -3538,6 +3540,7 @@ impl Cli {
         if (ws_unbounded || udp_unbounded) && !self.limits.insecure_unbounded_rate_limits {
             tracing::warn!(
                 target: "audit",
+                event_type = "config.secure_default_warmup",
                 flip = "finite-rate-limit-defaults",
                 opt_out = "--insecure-unbounded-rate-limits",
                 ws_max_frames_per_sec = self.websocket.ws_max_frames_per_sec,

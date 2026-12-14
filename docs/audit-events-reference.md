@@ -1,7 +1,7 @@
 # Audit Events Reference
 
 This is the canonical catalogue of every audit event rustgate emits.
-**113 event types across 36 domains**. Most are registered in
+**114 event types across 36 domains**. Most are registered in
 `crates/rustgate-core/src/audit.rs` and emitted via the `audit!` macro
 to the `audit` tracing target at `INFO` level. The rest — the ACL,
 configuration-reload and mission-package events — are logged straight
@@ -97,7 +97,7 @@ For trace spans, see [observability.md](observability.md).
 28. [`archive` — encrypted archive key rotation](#archive--encrypted-archive-key-rotation) (2)
 29. [`audit` — hash-chain integrity](#audit--hash-chain-integrity) (3)
 30. [`acl` — group ACL changes](#acl--group-acl-changes) (4)
-31. [`config` — hot reload](#config--hot-reload) (1)
+31. [`config` — reloads and startup warnings](#config--reloads-and-startup-warnings) (2)
 32. [`missions` & `marti` — mission packages](#missions--marti--mission-packages) (2)
 33. [`admin` & `mgmt` — operator control plane](#admin--mgmt--operator-control-plane) (2)
 34. [`server` — process lifecycle](#server--process-lifecycle) (1)
@@ -494,16 +494,19 @@ than through `audit!`; the API events carry no `action` or `result`.
 | `acl.reload_success` | `path`, `groups` | The file watcher saw the ACL file change and installed it (`groups` = group count). |
 | `acl.reload_failed` | `path`, `error` | The file watcher could not reload the ACL file, or its reload task panicked; the previous policy stays in force. Logged at `WARN`. |
 
-## `config` — hot reload
+## `config` — reloads and startup warnings
 
-One event type for every runtime reload — on `SIGHUP`, on a timer, or
+`config.reload` covers every runtime reload — on `SIGHUP`, on a timer, or
 from a discovery backend — with `component` saying what was reloaded and
 `result` how it went (`success`, `failure`, or `warning`). Failures are
 logged at `WARN` and leave the previous configuration in force.
+`config.secure_default_warmup` names, once at startup, each insecure
+default the next release will change.
 
 | Event | Fields | Purpose |
 |---|---|---|
 | `config.reload` | `component`, `result`, plus `error` on failure and per-component fields | A reload finished. `component` is `cert` (`rotated`), `acl` (`swapped`), `crl` (`path`, `crl_count`, `crl_max_age_seconds`; a stale CRL gives `result = "warning"` with `reason = "expired"` and `stale_count`), `federation_peers` (`path`, `added`, `removed`, `unchanged`, `failed`, or `swapped` on `SIGHUP`) or `federation_peer_discovery` (`backend`, `discovered`, `added`, `removed`, `unchanged`, `failed`). |
+| `config.secure_default_warmup` | `flip`, `opt_out`, plus the limits for `finite-rate-limit-defaults` | Logged at `WARN` at startup for each default that a later release will make stricter (ADR 0036) and that this configuration would trip: `flip` names the change (`no-policy-deny`, `metrics-require-auth` or `finite-rate-limit-defaults`) and `opt_out` the flag that keeps today's behaviour and silences it. |
 
 ## `missions` & `marti` — mission packages
 

@@ -142,6 +142,7 @@ const SEVERITY: &[(&str, u8)] = &[
     ("acl.api_upsert", 5),
     ("audit.untyped", 5),
     ("config.reload", 3),
+    ("config.secure_default_warmup", 4),
     ("acl.reload_success", 3),
     ("marti.sync_upload", 3),
     ("missions.package_deleted", 4),
