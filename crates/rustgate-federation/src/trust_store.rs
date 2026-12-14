@@ -355,9 +355,18 @@ impl TrustStore {
         if failure.is_empty() {
             return Ok(Removal::Removed(removed.info));
         }
+        // The errors name the files, and uploaded files are named after the
+        // certificate's CN, so they go only to the authenticated API caller
+        // (in `NotPersisted`), never to the log (#1769).
         warn!(
             cn = %hash_cn(&removed.info.common_name),
-            errors = ?failure,
+            failed_files = failure.len(),
+            dir = %removed
+                .sources
+                .first()
+                .and_then(|p| p.parent())
+                .map(|d| d.display().to_string())
+                .unwrap_or_default(),
             "certificate removed from memory but not from disk; it will be trusted again after a \
              restart"
         );
@@ -609,7 +618,9 @@ fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
         std::io::Write::write_all(&mut file, contents)?;
         file.sync_all()
     });
-    let result = written.and_then(|()| fs::rename(&tmp, path));
+    let result = written
+        .and_then(|()| fs::rename(&tmp, path))
+        .and_then(|()| sync_parent_dir(path));
     if let Err(e) = result {
         let _ = fs::remove_file(&tmp);
         return Err(FederationError::io(
@@ -617,6 +628,24 @@ fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
             e,
         ));
     }
+    Ok(())
+}
+
+/// Flush the directory holding `path`, so a rename or unlink just made in
+/// it survives a power loss. Without this a removed CA can reappear after
+/// a crash even though the API reported it removed. Not needed on
+/// platforms without directory handles.
+#[cfg(unix)]
+fn sync_parent_dir(path: &Path) -> std::io::Result<()> {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => fs::File::open(dir)?.sync_all(),
+        _ => Ok(()),
+    }
+}
+
+/// See the unix version: directory entries cannot be flushed this way here.
+#[cfg(not(unix))]
+fn sync_parent_dir(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -640,7 +669,7 @@ fn remove_cert_from_file(path: &Path, fingerprint_hex: &str) -> Result<()> {
         .filter(|der| fingerprint(der) != fingerprint_hex)
         .collect();
     if keep.is_empty() {
-        return match fs::remove_file(path) {
+        return match fs::remove_file(path).and_then(|()| sync_parent_dir(path)) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(FederationError::io(
@@ -693,6 +722,17 @@ mod tests {
     use rustgate_test_utils::certs::TestCa;
 
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_parent_dir_accepts_a_real_directory_and_a_bare_name() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("ca.pem");
+        fs::write(&file, b"x").expect("write");
+        sync_parent_dir(&file).expect("flush the containing directory");
+        // A bare file name has an empty parent: nothing to flush.
+        sync_parent_dir(Path::new("ca.pem")).expect("bare name");
+    }
 
     /// Generate a self-signed CA certificate for testing.
     fn test_ca_pem() -> Vec<u8> {
