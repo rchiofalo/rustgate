@@ -316,6 +316,7 @@ flowchart LR
   c_m_20_lib_20_api -.-> c_m_20_lib_20_trust__store
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_api_3a__3a_helpers
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_api_3a__3a_types
+  c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_error
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_store
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_trust__store
   c_m_20_lib_20_api_3a__3a_helpers -.-> c_m_20_lib_20_api_3a__3a_types
@@ -329,7 +330,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-572 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+574 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -953,7 +954,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>trust_store</code> (<code>src/trust_store.rs</code>): 22 functions</summary>
+<summary><code>trust_store</code> (<code>src/trust_store.rs</code>): 24 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -965,6 +966,7 @@ No functions: this module only declares types, constants or child modules.
 | [`remove_certificate`](src/trust_store.rs) | method | `TrustStore` | pub | Remove the certificate `id` names: a SHA-256 fingerprint (colon-separated or plain hex), or a common name that exactly one certificate has. |
 | [`find_certificates`](src/trust_store.rs) | method | `TrustStore` | pub | Metadata for the certificates `id` names: the one with that SHA-256 fingerprint (colon-separated or plain hex), or else every one with that common name. |
 | [`certificates_pem`](src/trust_store.rs) | method | `TrustStore` | pub | Every stored certificate as concatenated PEM blocks, for TLS configurations that take a CA bundle rather than this store. |
+| [`lock_changes`](src/trust_store.rs) | method | `TrustStore` | private |  |
 | [`read`](src/trust_store.rs) | method | `TrustStore` | private |  |
 | [`write`](src/trust_store.rs) | method | `TrustStore` | private |  |
 | [`list_certificates`](src/trust_store.rs) | method | `TrustStore` | pub | List metadata for all stored certificates. |
@@ -977,6 +979,7 @@ No functions: this module only declares types, constants or child modules.
 | [`resolve`](src/trust_store.rs) | fn |  | private | Store keys of the certificates `id` names: the one with that SHA-256 fingerprint (colon-separated or plain hex, any case), or else every one with that common name, sorted. |
 | [`fingerprint`](src/trust_store.rs) | fn |  | private | SHA-256 fingerprint of a DER certificate as colon-separated lowercase hex. |
 | [`persist_cert_to_disk`](src/trust_store.rs) | fn |  | private | Write one certificate to `dir` as `{CN}-{fingerprint prefix}.pem` and return the path. |
+| [`write_atomically`](src/trust_store.rs) | fn |  | private | Replace `path` with `contents` so a crash leaves the old file or the new one, never a truncated mix. |
 | [`remove_cert_from_file`](src/trust_store.rs) | fn |  | private | Remove the certificate with `fingerprint` from the PEM file at `path`: delete the file if nothing else is left in it, else rewrite it with the remaining certificates. |
 | [`sanitize_filename`](src/trust_store.rs) | fn |  | private | Sanitize a certificate common name for use as a filename. |
 
