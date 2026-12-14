@@ -29,9 +29,10 @@
 //! - `GET    /api/federation/certificates/{cn}` -- get certificate info
 //! - `DELETE /api/federation/certificates/{cn}` -- remove certificate
 //!
-//! `{cn}` is a percent-encoded UTF-8 path segment: `%C3%A9` is `é` and
-//! `+` is a literal plus. A malformed escape or a segment that does not
-//! decode to UTF-8 gets `400 Bad Request`.
+//! Every `{id}` and `{cn}` is a percent-encoded UTF-8 path segment:
+//! `%C3%A9` is `é`, `%2F` a `/` inside the id, and `+` a literal plus. A
+//! malformed escape or a segment that does not decode to UTF-8 gets
+//! `400 Bad Request`.
 //!
 //! ### Status
 //! - `GET /api/federation/stats`  -- aggregated statistics

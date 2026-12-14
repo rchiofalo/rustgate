@@ -221,6 +221,7 @@ Get a specific peer connection by ID.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Peer status object |
+| `400 Bad Request` | `{"error": "invalid connection id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "connection not found"}` |
 
 ```bash
@@ -319,6 +320,7 @@ Get details for a specific federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Federate info object |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -354,6 +356,7 @@ All fields are optional.
 |--------|-------------|
 | `200 OK` | Updated federate info object |
 | `400 Bad Request` | `{"error": "invalid JSON: ..."}` |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -377,6 +380,7 @@ Remove a federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | `{"data": {"deleted": "peer-1"}}` |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -398,6 +402,7 @@ Enable a federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Updated federate info object (with `"enabled": true`) |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -419,6 +424,7 @@ Disable a federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Updated federate info object (with `"enabled": false`) |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -447,6 +453,7 @@ Set the routing mode for a federate.
 |--------|-------------|
 | `200 OK` | Updated federate info object |
 | `400 Bad Request` | `{"error": "invalid JSON: ..."}` |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -1351,7 +1358,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9090/api/version
 | `201 Created` | Resource created | Federation: create federate, add certificate |
 | `202 Accepted` | Request accepted, completion deferred | Management API: `/api/config/reload`, `/api/drain` |
 | `204 No Content` | Success with no body | Enrollment: profile endpoint |
-| `400 Bad Request` | Invalid input | Federation: invalid JSON, malformed certificate CN path segment; Enrollment: invalid CSR, malformed percent-escape in a query parameter |
+| `400 Bad Request` | Invalid input | Federation: invalid JSON, malformed certificate CN, federate id or connection id path segment; Management: malformed client CN path segment; Enrollment: invalid CSR, malformed percent-escape in a query parameter |
 | `401 Unauthorized` | Missing or invalid credentials | Enrollment: signing, upload; Management API: any route |
 | `404 Not Found` | Resource not found | Federation: unknown peer/cert; Enrollment: unknown path; Management API: unknown CN |
 | `405 Method Not Allowed` | Wrong verb on a known endpoint | Management API |
