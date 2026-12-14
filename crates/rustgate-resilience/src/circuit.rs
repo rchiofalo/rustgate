@@ -93,9 +93,10 @@ rustgate_core::on_callback!(
     ///
     /// Receives `(old_state, new_state)` using the `STATE_*` numeric
     /// constants (0=Closed, 1=Open, 2=HalfOpen). Invoked synchronously from
-    /// inside the transition code path, so implementations MUST NOT block
-    /// on locks held by the caller of `record_success` / `record_failure`
-    /// / `allow_request`. Dispatch heavy work via `tokio::spawn` or the
+    /// inside a breaker call, and not always the call that made the
+    /// transition (see below), so implementations MUST NOT block on locks
+    /// held by any caller of `record_success` / `record_failure` /
+    /// `allow_request` on this breaker. Dispatch heavy work via `tokio::spawn` or the
     /// workspace's `spawn_background` helper inside the callback body.
     ///
     /// Transitions are reported one at a time, in the order they
@@ -106,6 +107,10 @@ rustgate_core::on_callback!(
     /// transition, and may run after the call that made it has
     /// returned. It runs with no breaker lock held, so it may call back
     /// into the breaker.
+    ///
+    /// A callback that panics loses its own report. Reports other
+    /// threads queued while it ran are not lost, but they wait until the
+    /// next transition is reported.
     ///
     /// The primary use case is letting downstream crates react to
     /// `Open → HalfOpen` (target recovered, kick off a DLQ drain) without
@@ -386,6 +391,8 @@ impl CircuitBreaker {
         queue.delivering = true;
         // Clears `delivering` if a callback panics, so a panicking
         // observer loses its own report but does not stop later ones.
+        // Reports queued by other threads while it ran stay queued until
+        // the next transition delivers them.
         let _unwinding = DeliveringGuard::new(self);
         loop {
             let expected = queue.next;
@@ -556,8 +563,11 @@ impl CircuitBreaker {
             };
             match closed {
                 Ok(seq) => {
-                    tracing::info!("circuit breaker recovered to closed");
+                    // Report before logging: a sequence number that is
+                    // taken but never reported (a panicking tracing
+                    // layer) would hold back every later report.
                     self.notify_state_change(seq, STATE_HALF_OPEN, STATE_CLOSED);
+                    tracing::info!("circuit breaker recovered to closed");
                     return true;
                 }
                 Err(current) => cell = current,
@@ -585,10 +595,10 @@ impl CircuitBreaker {
             // HalfOpen probe failed — immediately re-open.
             match self.publish_open(Some(cell)) {
                 Ok((_, seq)) => {
-                    tracing::warn!("circuit breaker tripped to open");
                     if let Some(seq) = seq {
                         self.notify_state_change(seq, STATE_HALF_OPEN, STATE_OPEN);
                     }
+                    tracing::warn!("circuit breaker tripped to open");
                     return true;
                 }
                 // Another probe took a slot or reported a result first.
@@ -666,8 +676,8 @@ impl CircuitBreaker {
         // With no expected word the publish is a swap and cannot fail.
         let (prev, seq) = self.publish_open(None).unwrap_or_else(|prev| (prev, None));
         if let Some(seq) = seq {
-            tracing::warn!("circuit breaker tripped to open");
             self.notify_state_change(seq, unpack_state(prev), STATE_OPEN);
+            tracing::warn!("circuit breaker tripped to open");
         }
     }
 
@@ -725,10 +735,16 @@ impl CircuitBreaker {
             // After the publish, like `publish_open`: a stall in here
             // makes the window last longer, never shorter.
             *started_at = Some(Instant::now());
+            if from_open {
+                // Under the lock: the circuit can close only under it, so
+                // this reset cannot land after a later close and erase
+                // failures counted while Closed, however long this thread
+                // stalls.
+                self.consecutive_failures.store(0, Ordering::Release);
+            }
             from_open.then(|| self.take_transition())
         };
         if let Some(seq) = seq {
-            self.consecutive_failures.store(0, Ordering::Release);
             // Fire observer — this is the load-bearing transition the
             // DLQ auto-drain hook watches for. Only the compare-exchange
             // winner gets here, so it fires once per Open → HalfOpen
@@ -1298,6 +1314,46 @@ mod tests {
         assert_eq!(*log.lock().unwrap(), vec![(STATE_CLOSED, STATE_OPEN)]);
 
         // Delivery was left idle, so the next transition is reported too.
+        assert!(cb.allow_request());
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![(STATE_CLOSED, STATE_OPEN), (STATE_OPEN, STATE_HALF_OPEN)]
+        );
+    }
+
+    /// A log layer that panics on the transition's log line costs at most
+    /// that line: the transition has already been reported, so the next
+    /// one is reported too. Logging first used to leave the sequence
+    /// number taken but never reported, holding back every later report.
+    #[test]
+    fn a_panicking_log_layer_does_not_hold_back_later_reports() {
+        use tracing::span::{Attributes, Id, Record};
+
+        struct PanicOnEvent;
+        impl tracing::Subscriber for PanicOnEvent {
+            fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+                true
+            }
+            fn new_span(&self, _: &Attributes<'_>) -> Id {
+                Id::from_u64(1)
+            }
+            fn record(&self, _: &Id, _: &Record<'_>) {}
+            fn record_follows_from(&self, _: &Id, _: &Id) {}
+            fn event(&self, _: &tracing::Event<'_>) {
+                panic!("log layer failed");
+            }
+            fn enter(&self, _: &Id) {}
+            fn exit(&self, _: &Id) {}
+        }
+
+        let (observer, log) = capture_transitions();
+        let cb = breaker(1, 0).with_on_state_change(observer);
+        let tripped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            tracing::subscriber::with_default(PanicOnEvent, || cb.record_failure())
+        }));
+        assert!(tripped.is_err(), "the log layer should have panicked");
+        assert_eq!(*log.lock().unwrap(), vec![(STATE_CLOSED, STATE_OPEN)]);
+
         assert!(cb.allow_request());
         assert_eq!(
             *log.lock().unwrap(),
