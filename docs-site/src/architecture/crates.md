@@ -237,7 +237,7 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 | Crate | Purpose |
 |---|---|
 | [`rustgate-enrollment`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-enrollment/README.md) | Certificate enrollment server: signs PKCS#10 CSRs and issues PKCS#12 bundles; optionally serves EST (RFC 7030, `est` feature), data packages and revocation |
-| [`rustgate-federation`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md) | Server-to-server federation over mTLS (v1 length-prefixed XML; v2 gRPC, HA and peer discovery as optional features), with JWT auth and a replay buffer |
+| [`rustgate-federation`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-federation/README.md) | Server-to-server federation over mTLS (v1 length-prefixed XML; v2 gRPC, HA and peer discovery as optional features), with optional JWT auth and a replay buffer |
 | [`rustgate-http`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-http/README.md) | HTTP/webhook egress bridge for rustgate message routing |
 | [`rustgate-mqtt`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-mqtt/README.md) | MQTT 5.0/3.1.1 transport adapter with mTLS for rustgate |
 | [`rustgate-nats`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md) | NATS/JetStream bridge: publishes routed messages to NATS subjects and consumes them for delivery to connected clients, for stateless horizontal scaling |

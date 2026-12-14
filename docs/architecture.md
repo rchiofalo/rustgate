@@ -62,7 +62,7 @@ crate's group is declared in its own `Cargo.toml`
 | `rustgate-lattice` | Anduril Lattice bidirectional adapter (partner-gated SDK) |
 | `rustgate-foundry` | Palantir Foundry / Gotham REST/WebSocket bridge (partner-gated) |
 | `rustgate-dds` | DDS Pub/Sub bridge for NGVA (STANAG 4754) / VICTORY |
-| `rustgate-ogc-sensorthings` | OGC SensorThings v1.0 HTTP polling client |
+| `rustgate-ogc-sensorthings` | OGC SensorThings v1.0 HTTP polling client, with optional MQTT push (`mqtt-push`) |
 
 ### Higher-order pipeline
 
