@@ -11,11 +11,8 @@
 # shared function, delete its line. Add a line only for a copy that is
 # deliberate, with a comment above it saying why.
 
-rustgate-admin src/acl_api.rs json_error = rustgate-admin src/management_api.rs json_error = rustgate-server src/mgmt_api.rs json_error
-rustgate-admin src/acl_api.rs json_ok = rustgate-admin src/management_api.rs json_ok = rustgate-federation src/api/helpers.rs json_ok = rustgate-server src/mgmt_api.rs json_ok
 rustgate-asterix src/cat021.rs decode_icao_6bit_char = rustgate-asterix src/cat048.rs decode_icao_6bit_char
 rustgate-asterix src/entity.rs clamp_to_i32 = rustgate-meshtastic src/codec.rs clamp_to_i32 = rustgate-meshtastic src/proto.rs clamp_to_i32
-rustgate-codec-schema src/codec.rs hex_nibble = rustgate-core src/traceparent.rs hex_nibble
 rustgate-cot src/entity.rs day_of_year = rustgate-cot src/lib.rs day_of_year
 rustgate-dds src/mapper.rs apply_overlay = rustgate-foundry src/mapper.rs apply_overlay
 rustgate-dds src/mapper.rs attribute_to_json = rustgate-foundry src/mapper.rs attribute_to_json
