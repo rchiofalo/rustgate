@@ -22,7 +22,6 @@ rustgate-dds src/wiring.rs spawn_outbound = rustgate-foundry src/wiring.rs spawn
 rustgate-enrollment src/datapackage.rs extract_multipart_field = rustgate-missions src/multipart.rs extract_multipart_field
 rustgate-enrollment src/datapackage.rs extract_multipart_filename = rustgate-missions src/multipart.rs extract_multipart_filename
 rustgate-enrollment src/datapackage.rs split_parts = rustgate-missions src/multipart.rs split_parts
-rustgate-enrollment src/handlers/util.rs hex_nibble = rustgate-federation src/api/helpers.rs hex_nibble
 rustgate-enrollment src/response.rs xml_escape = rustgate-federation src/v2/convert/mod.rs xml_escape
 rustgate-federation src/dedup.rs message_key = rustgate-router src/replay.rs message_key
 rustgate-federation src/manager.rs FederationManager::create_v1_replay_drain = rustgate-federation src/manager.rs FederationManager::create_v2_replay_drain
