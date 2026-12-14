@@ -37,6 +37,7 @@ pub struct TakFrameCodec {
 }
 
 impl TakFrameCodec {
+    /// Creates a codec with no partially read frame header.
     pub fn new() -> Self {
         Self::default()
     }
