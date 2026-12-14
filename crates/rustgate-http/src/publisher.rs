@@ -1160,8 +1160,10 @@ async fn fan_out(
 ///
 /// A probe's result counts for the rest of its half-open episode, so a
 /// request slower than the cooldown still closes or reopens the circuit,
-/// but it frees a slot only in the probe window that admitted it, and a
-/// request admitted before the circuit tripped does not count at all.
+/// but it frees a slot only in the probe window that admitted it. A
+/// request admitted while the circuit was closed does not count if it
+/// ends while the circuit is open or half-open; if the circuit has
+/// closed again by then, it counts in that closed period.
 /// The guard adds one case the permit does not cover: a request sent
 /// without asking the breaker ([`unadmitted`](Self::unadmitted)).
 #[must_use = "an admission must end in a success, a failure or a release"]
@@ -1246,8 +1248,8 @@ fn shed_circuit_open(target: &TargetState, msg: &RoutableMessage, dlq: Option<&D
 /// The breaker is asked twice. A read-only `would_allow` look comes
 /// first, so a message that arrives while the circuit refuses traffic is
 /// dead-lettered as `circuit_open` before any other work, exactly as it
-/// always was. The request is admitted (`allow_request`, which takes a
-/// probe slot while the circuit is half-open) only after the size check
+/// always was. The request is admitted ([`Admission::admit`], whose
+/// permit takes a probe slot while the circuit is half-open) only after the size check
 /// and serialization, so a message that is dropped by either never holds
 /// a slot. From admission on, the [`Admission`] guard owns the outcome.
 async fn dispatch_to_target(

@@ -1231,6 +1231,10 @@ impl FederationManager {
                 }
                 Err(e) => {
                     if admitted.failure() {
+                        // The trip counter is bumped by the breaker's
+                        // observer, which may run later on another
+                        // thread that is reporting an earlier transition,
+                        // so this count can be one behind.
                         let trips = peer.circuit_trip_count();
                         warn!(
                             peer_id = %id,
