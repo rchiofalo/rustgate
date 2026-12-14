@@ -18,7 +18,11 @@ Regenerate a stale lock from the workspace lock:
     cp Cargo.lock fuzz/Cargo.lock
     cargo metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
 
-Exit status: 0 when the locks agree, 1 when they do not.
+CI's fuzz jobs rebuild `fuzz/Cargo.lock` this way before they run, so
+CI runs this with `--warn`: drift is reported as warnings and the exit
+status is 0. Without `--warn`, drift exits 1.
+
+Exit status: 0 when the locks agree (or with `--warn`), 1 when they do not.
 """
 
 import sys
@@ -39,6 +43,8 @@ def versions(path: Path) -> dict[str, set[str]]:
 
 
 def main() -> int:
+    warn_only = "--warn" in sys.argv[1:]
+    level = "warning" if warn_only else "error"
     workspace = versions(ROOT / "Cargo.lock")
     fuzz = versions(ROOT / "fuzz" / "Cargo.lock")
     problems = [
@@ -48,7 +54,7 @@ def main() -> int:
         if name in workspace and not held <= workspace[name]
     ]
     for problem in problems:
-        print(f"::error file=fuzz/Cargo.lock::{problem}")
+        print(f"::{level} file=fuzz/Cargo.lock::{problem}")
     if problems:
         print(
             "fuzz/Cargo.lock is stale; regenerate it with "
@@ -56,7 +62,7 @@ def main() -> int:
             "--manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null`",
             file=sys.stderr,
         )
-        return 1
+        return 0 if warn_only else 1
     print(f"fuzz/Cargo.lock agrees with Cargo.lock ({len(fuzz)} packages)")
     return 0
 

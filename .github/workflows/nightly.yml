@@ -140,6 +140,13 @@ jobs:
             cargo +nightly install cargo-fuzz --locked
           fi
 
+      - name: Build the fuzzers against the workspace lock
+        # Fuzz the dependency versions rustgate ships, whatever the committed
+        # fuzz/Cargo.lock says (Dependabot updates only the root lock).
+        run: |
+          cp Cargo.lock fuzz/Cargo.lock
+          cargo metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+
       - name: Run fuzzer for 10 minutes
         run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=600
 
