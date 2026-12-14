@@ -13,6 +13,7 @@ use hyper::{Response, StatusCode};
 use super::ApiState;
 use super::helpers::{json_created, json_error, json_ok};
 use super::types::{CreateFederateRequest, SetRoutingModeRequest, UpdateFederateRequest};
+use crate::error::FederationError;
 use crate::store::{FederateInfo, FederateStore, FederateUpdate};
 use crate::trust_store::{CertInfo, Removal};
 
@@ -251,6 +252,11 @@ pub(crate) fn handle_add_certificate<S: FederateStore>(
     }
     match state.trust_store.add_certificate_from_pem(body) {
         Ok(info) => json_created(&info),
+        // Writing the file or taking the lock failed: the server's fault,
+        // not the request's.
+        Err(e @ (FederationError::Io { .. } | FederationError::Lock { .. })) => {
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e}"))
+        }
         Err(e) => json_error(StatusCode::BAD_REQUEST, &format!("{e}")),
     }
 }
@@ -886,6 +892,23 @@ mod tests {
             0,
             "empty-body rejection must not insert into trust store",
         );
+    }
+
+    /// A certificate that cannot be written to the trust store directory
+    /// is the server's failure, not a bad request: 500, and nothing added.
+    #[tokio::test]
+    async fn handle_add_certificate_answers_500_when_the_write_fails() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        // A regular file where the directory should be: creating the
+        // directory fails whoever runs the test.
+        let not_a_dir = tmp.path().join("trust");
+        std::fs::write(&not_a_dir, b"").expect("write");
+        let mut state = make_default_state();
+        state.trust_store = Arc::new(TrustStore::new(Some(not_a_dir.join("sub"))));
+        let ca = rustgate_test_utils::certs::TestCa::new("Write Fail CA");
+        let resp = handle_add_certificate(&state, ca.cert_pem.as_bytes());
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(state.trust_store.count().expect("count"), 0);
     }
 
     /// Pins that a non-empty-but-unparsable body routes through
