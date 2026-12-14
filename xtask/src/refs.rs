@@ -74,6 +74,9 @@ pub struct Definitions {
     enums: BTreeMap<String, Vec<(String, syn::ItemEnum)>>,
     /// Each `const` by name, with where it is defined and its expression.
     consts: BTreeMap<String, Vec<(String, syn::Expr)>>,
+    /// Each name a `pub use` re-exports, with where the `use` is and the
+    /// path it re-exports (`pub use a::B as C` files `C` under `[a, B]`).
+    reexports: BTreeMap<String, Vec<(String, Vec<String>)>>,
 }
 
 /// A default value, evaluated.
@@ -134,19 +137,43 @@ impl Definitions {
                         self.add(&format!("{at}/{}", m.ident), inner);
                     }
                 }
+                syn::Item::Use(u) if matches!(u.vis, syn::Visibility::Public(_)) => {
+                    let mut found = Vec::new();
+                    use_paths(&u.tree, &mut Vec::new(), &mut found);
+                    for (name, path) in found {
+                        self.reexports
+                            .entry(name)
+                            .or_default()
+                            .push((at.to_string(), path));
+                    }
+                }
                 _ => {}
             }
         }
     }
 
-    /// The value of `expr`, a `default_value_t` for a field of type `ty`.
-    /// `value_enum` says whether clap prints it as a `ValueEnum`.
+    /// The value of `expr`, a `default_value_t` for a field of type `ty`
+    /// in the CLI source. `value_enum` says whether clap prints it as a
+    /// `ValueEnum`.
     fn eval(
         &self,
         expr: &syn::Expr,
         ty: Option<&syn::Type>,
         value_enum: bool,
         depth: usize,
+    ) -> std::result::Result<Value, String> {
+        self.eval_in(expr, ty, value_enum, depth, cli_location())
+    }
+
+    /// [`Self::eval`] for an expression written at `from` (a location as
+    /// in [`Self::consts`]), which a bare constant name is resolved in.
+    fn eval_in(
+        &self,
+        expr: &syn::Expr,
+        ty: Option<&syn::Type>,
+        value_enum: bool,
+        depth: usize,
+        from: &str,
     ) -> std::result::Result<Value, String> {
         let unsupported = || {
             format!(
@@ -157,7 +184,7 @@ impl Definitions {
         if depth > 16 {
             return Err(unsupported());
         }
-        let next = |e: &syn::Expr| self.eval(e, None, value_enum, depth + 1);
+        let next = |e: &syn::Expr| self.eval_in(e, None, value_enum, depth + 1, from);
         match expr {
             syn::Expr::Lit(l) => match &l.lit {
                 syn::Lit::Int(i) => i
@@ -183,7 +210,7 @@ impl Definitions {
             syn::Expr::Binary(b) => {
                 arith(&next(&b.left)?, &b.op, &next(&b.right)?).ok_or_else(unsupported)
             }
-            syn::Expr::Path(p) => self.path_value(&p.path, value_enum, depth),
+            syn::Expr::Path(p) => self.path_value(&p.path, value_enum, depth, from),
             // `Type::default()`, `Default::default()`.
             syn::Expr::Call(c) if c.args.is_empty() => {
                 let syn::Expr::Path(p) = &*c.func else {
@@ -234,6 +261,7 @@ impl Definitions {
         path: &syn::Path,
         value_enum: bool,
         depth: usize,
+        from: &str,
     ) -> std::result::Result<Value, String> {
         let segs = segments(path);
         let Some((name, before)) = segs.split_last() else {
@@ -244,13 +272,13 @@ impl Definitions {
         {
             return self.variant(ty, name, &hints_of(hints), value_enum);
         }
-        let candidates = pick(self.consts.get(name), &hints_of(before));
+        let candidates = self.const_candidates(name, before, from, depth);
         if candidates.is_empty() {
             return Err(format!("no constant `{name}` in the workspace"));
         }
         let mut values: Vec<Value> = Vec::new();
-        for (_, expr) in candidates {
-            let v = self.eval(expr, None, value_enum, depth + 1)?;
+        for (at, expr) in candidates {
+            let v = self.eval_in(expr, None, value_enum, depth + 1, at)?;
             if !values.contains(&v) {
                 values.push(v);
             }
@@ -261,6 +289,50 @@ impl Definitions {
                 "`{name}` has more than one definition, with different values"
             )),
         }
+    }
+
+    /// The definitions `before::name`, written at `from`, can mean. As
+    /// Rust resolves it: a bare name is the constant defined where it is
+    /// written, if there is one; a qualified path is the definition in
+    /// the module it names, or what that module re-exports under the name.
+    /// Only failing those is every definition of the name considered, so a
+    /// constant of the same name added anywhere else cannot change a
+    /// default or make it ambiguous.
+    fn const_candidates<'a>(
+        &'a self,
+        name: &str,
+        before: &[String],
+        from: &str,
+        depth: usize,
+    ) -> Vec<&'a (String, syn::Expr)> {
+        let found = self.consts.get(name);
+        let hints = hints_of(before);
+        if hints.is_empty() {
+            let local: Vec<_> = found
+                .into_iter()
+                .flatten()
+                .filter(|(at, _)| at == from)
+                .collect();
+            if !local.is_empty() {
+                return local;
+            }
+        } else {
+            let direct = narrow(found, &hints);
+            if !direct.is_empty() {
+                return direct;
+            }
+            let targets = narrow(self.reexports.get(name), &hints);
+            if let [(_, target)] = targets.as_slice()
+                && let Some((target_name, target_before)) = target.split_last()
+                && depth < 16
+            {
+                let via = self.const_candidates(target_name, target_before, from, depth + 1);
+                if !via.is_empty() {
+                    return via;
+                }
+            }
+        }
+        pick(found, &hints)
     }
 
     /// The name clap prints for `ty::variant`.
@@ -365,10 +437,19 @@ fn hints_of(segs: &[String]) -> Vec<String> {
 /// The definitions of a name whose location matches every hint, or all of
 /// them when none does (a re-export, say).
 fn pick<'a, T>(found: Option<&'a Vec<(String, T)>>, hints: &[String]) -> Vec<&'a (String, T)> {
-    let all: Vec<&(String, T)> = found.map(|v| v.iter().collect()).unwrap_or_default();
-    let narrowed: Vec<&(String, T)> = all
-        .iter()
-        .copied()
+    let narrowed = narrow(found, hints);
+    if narrowed.is_empty() {
+        found.map(|v| v.iter().collect()).unwrap_or_default()
+    } else {
+        narrowed
+    }
+}
+
+/// The definitions of a name whose location matches every hint.
+fn narrow<'a, T>(found: Option<&'a Vec<(String, T)>>, hints: &[String]) -> Vec<&'a (String, T)> {
+    found
+        .into_iter()
+        .flatten()
         .filter(|(at, _)| {
             let parts: Vec<String> = at
                 .split('/')
@@ -376,8 +457,40 @@ fn pick<'a, T>(found: Option<&'a Vec<(String, T)>>, hints: &[String]) -> Vec<&'a
                 .collect();
             hints.iter().all(|h| parts.contains(h))
         })
-        .collect();
-    if narrowed.is_empty() { all } else { narrowed }
+        .collect()
+}
+
+/// Where the CLI source's top-level items are filed in [`Definitions`].
+fn cli_location() -> &'static str {
+    CLI_SOURCE.strip_prefix("crates/").unwrap_or(CLI_SOURCE)
+}
+
+/// The names a `use` tree brings in, each with the path it names. Globs
+/// bring in no single name and are skipped.
+fn use_paths(tree: &syn::UseTree, prefix: &mut Vec<String>, out: &mut Vec<(String, Vec<String>)>) {
+    match tree {
+        syn::UseTree::Path(p) => {
+            prefix.push(p.ident.to_string());
+            use_paths(&p.tree, prefix, out);
+            let _ = prefix.pop();
+        }
+        syn::UseTree::Name(n) => {
+            let mut path = prefix.clone();
+            path.push(n.ident.to_string());
+            out.push((n.ident.to_string(), path));
+        }
+        syn::UseTree::Rename(r) => {
+            let mut path = prefix.clone();
+            path.push(r.ident.to_string());
+            out.push((r.rename.to_string(), path));
+        }
+        syn::UseTree::Group(g) => {
+            for item in &g.items {
+                use_paths(item, prefix, out);
+            }
+        }
+        syn::UseTree::Glob(_) => {}
+    }
 }
 
 /// The name clap's `ValueEnum` derive gives variant `v` of `e`: its
@@ -1591,6 +1704,47 @@ mod tests {
     ) -> std::result::Result<String, String> {
         d.eval(&syn::parse_str(expr).unwrap(), None, value_enum, 0)
             .map(|v| v.render())
+    }
+
+    /// A constant of the same name, with another value, added anywhere in
+    /// the workspace must not change a default or make it ambiguous: names
+    /// resolve as Rust resolves them.
+    #[test]
+    fn constants_resolve_where_rust_would_find_them() {
+        let d = defs(&[
+            (
+                "rustgate-server/src/cli.rs",
+                "const WS_BUF: usize = 4; const SCALE: usize = 100;",
+            ),
+            (
+                "rustgate-resilience/src/backpressure.rs",
+                "pub const QUEUED: usize = 2 * SCALE; const SCALE: usize = 3;",
+            ),
+            (
+                "rustgate-transport/src/lib.rs",
+                "pub use rustgate_resilience::backpressure::{QUEUED, QUEUED as RENAMED};",
+            ),
+            (
+                "rustgate-unrelated/src/lib.rs",
+                "pub const WS_BUF: usize = 9; pub const QUEUED: usize = 1;",
+            ),
+        ]);
+        // A bare name is the CLI file's own constant.
+        assert_eq!(default_of(&d, "WS_BUF", false).unwrap(), "4");
+        // A crate path follows that crate's `pub use`, renamed or not.
+        assert_eq!(
+            default_of(&d, "rustgate_transport::QUEUED", false).unwrap(),
+            "6"
+        );
+        assert_eq!(
+            default_of(&d, "rustgate_transport::RENAMED", false).unwrap(),
+            "6"
+        );
+        // Inside that constant, `SCALE` is backpressure.rs's, not the CLI's.
+        assert_eq!(
+            default_of(&d, "rustgate_resilience::backpressure::QUEUED", false).unwrap(),
+            "6"
+        );
     }
 
     #[test]
