@@ -25,9 +25,9 @@ env:
   # https://github.com/nats-io/nats-server/releases for the tarball checksum.
   NATS_SERVER_VERSION: "2.10.24"
   NATS_SERVER_SHA256: "ee6500f364e3a741b496ae0296c04f2a9d53bbaabac457104ac74596b4a59d85"
-  # Every optional feature, for the clippy, docs, test, doc-test, coverage
-  # and MSRV jobs. One list, so no job lints or tests less than another;
-  # `check-features` covers the combinations. Left out: `fips` (own job,
+  # Every rustgate-server feature, for the clippy, docs, test, doc-test,
+  # coverage and MSRV jobs. One list, so no job lints or tests less than
+  # another; `check-features` covers the combinations. Left out: `fips` (own job,
   # needs Go and cmake), `jemalloc` (platform allocator), `post-quantum`
   # (a no-op since ADR 0037), and the `*-real` partner backends, which
   # conflict with their `*-mock` counterparts.
@@ -37,6 +37,17 @@ env:
   # then reorder the JSON that the config-schema drift guard and the
   # operator snapshot tests compare byte for byte. Cedar's tests (all in
   # rustgate-authz) run in their own step instead.
+  #
+  # FULL_FEATURES reaches every crate feature the server forwards, and
+  # (the workspace being virtual) every crate feature of the same name.
+  # CRATE_FEATURES lists the rest: crate features no server feature
+  # enables, which the FULL_FEATURES runs therefore never compile. The
+  # clippy, docs, test and doc-test jobs lint, document and test the
+  # CRATE_FEATURE_PACKAGES with them in steps of their own. Covered
+  # elsewhere: `mavlink-pq` (post-quantum job) and the `fuzz` features
+  # (fuzz-smoke job).
+  CRATE_FEATURES: rustgate-authz/cjadc2,rustgate-router/cjadc2,rustgate-federation/jwks,rustgate-meshtastic/meshtastic-ingress,rustgate-ogc-sensorthings/mqtt-push,rustgate-operator/controller,rustgate-stanag4586/stream,rustgate-transport/mavlink
+  CRATE_FEATURE_PACKAGES: -p rustgate-authz -p rustgate-router -p rustgate-federation -p rustgate-meshtastic -p rustgate-ogc-sensorthings -p rustgate-operator -p rustgate-stanag4586 -p rustgate-transport
   FULL_FEATURES: nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http,schema,marti-compat,missions,video,correlation,guard,mesh-routing,peer-discovery,mldsa-certs,ocsp,spiffe,cedar,inference-mock,management-api,lattice-mock,foundry-mock,dds-mock,ogc-sensorthings,meshtastic,sapient
 
 jobs:
@@ -208,6 +219,12 @@ jobs:
 
       - name: Build documentation
         run: cargo doc --workspace --no-deps --features "$FULL_FEATURES"
+
+      - name: Clippy (CRATE_FEATURES)
+        run: cargo clippy --locked $CRATE_FEATURE_PACKAGES --all-targets --features "$CRATE_FEATURES"
+
+      - name: Build documentation (CRATE_FEATURES)
+        run: cargo doc --locked $CRATE_FEATURE_PACKAGES --no-deps --features "$CRATE_FEATURES"
 
   check-features:
     if: github.event.pull_request.draft == false || github.event_name == 'push'
@@ -453,10 +470,10 @@ jobs:
         # Kept out of the workspace run above; see FULL_FEATURES.
         run: cargo nextest run --locked -p rustgate-authz --features cedar
 
-      - name: Test federation JWKS client
-        # `jwks` is not enabled by any rustgate-server feature, so the
-        # workspace run above never compiles these tests.
-        run: cargo nextest run --locked -p rustgate-federation --features jwks --test jwks_client
+      - name: Run tests (CRATE_FEATURES)
+        # Crate features no rustgate-server feature enables, so the
+        # workspace run above never compiles them; see CRATE_FEATURES.
+        run: cargo nextest run --locked $CRATE_FEATURE_PACKAGES --features "$CRATE_FEATURES"
 
       - name: Test NATS bridge without full-detail
         # The workspace run above enables `full-detail`, which switches the
@@ -469,6 +486,9 @@ jobs:
 
       - name: Run doc tests
         run: cargo test --locked --workspace --doc --features "$FULL_FEATURES"
+
+      - name: Run doc tests (CRATE_FEATURES)
+        run: cargo test --locked $CRATE_FEATURE_PACKAGES --doc --features "$CRATE_FEATURES"
 
   coverage:
     if: github.event.pull_request.draft == false || github.event_name == 'push'

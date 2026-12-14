@@ -82,7 +82,7 @@ impl LengthFieldSize {
 ///
 /// An operator supplies these from their controlled ICD; the crate never
 /// guesses them. The four delimitation parameters mirror exactly what
-/// [`rustgate_transport::HeaderLengthCodec`] consumes — the profile is the
+/// `rustgate_transport::HeaderLengthCodec` consumes — the profile is the
 /// config surface for that delimiter, not a second framing implementation.
 ///
 /// Construct with [`StreamProfile::new`] (the delimitation parameters) and
@@ -329,7 +329,7 @@ impl Stanag4586StreamDecoder {
 /// The caller has already validated (via [`StreamProfile::validate`]) that
 /// the length field lies fully inside `header`, so the fixed-width reads
 /// below are in-bounds. The big-endian path is byte-for-byte identical to
-/// [`rustgate_transport::HeaderLengthCodec`]; the little-endian path exists
+/// `rustgate_transport::HeaderLengthCodec`; the little-endian path exists
 /// only because some vendor ICDs deviate from NATO's standard byte order,
 /// and it is expressed as the mirror of the same read.
 fn read_body_length(header: &[u8], profile: &StreamProfile) -> usize {
