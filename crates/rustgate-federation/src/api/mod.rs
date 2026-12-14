@@ -766,15 +766,33 @@ mod tests {
 
     // ── Certificate CN path-segment decoding ────────────────────
 
-    /// `make_state()` with a self-signed CA named `cn` in its trust store.
+    /// `make_state()` with a self-signed CA named `cn` in its trust store,
+    /// added through the API so these tests do not depend on how
+    /// `ApiState` holds the store.
     fn state_with_ca(cn: &str) -> ApiState<FileStore> {
         let state = make_state();
         let ca = rustgate_test_utils::certs::TestCa::new(cn);
-        let _ = state
-            .trust_store
-            .add_certificate_from_pem(ca.cert_pem.as_bytes())
-            .expect("add CA");
+        let resp = handle_request(
+            &Method::POST,
+            "/api/federation/certificates",
+            ca.cert_pem.as_bytes(),
+            &state,
+        )
+        .expect("h");
+        assert_eq!(resp.status(), StatusCode::CREATED);
         state
+    }
+
+    /// Whether the certificate list holds a certificate named `cn`.
+    fn ca_listed(state: &ApiState<FileStore>, cn: &str) -> bool {
+        let resp =
+            handle_request(&Method::GET, "/api/federation/certificates", &[], state).expect("h");
+        let body: serde_json::Value = serde_json::from_str(&body_string(resp)).expect("json");
+        body["data"]
+            .as_array()
+            .expect("list")
+            .iter()
+            .any(|c| c["common_name"] == cn)
     }
 
     /// A percent-encoded multi-byte CN resolves to the stored entry. The
@@ -801,7 +819,7 @@ mod tests {
         )
         .expect("h");
         assert_eq!(resp.status(), StatusCode::OK);
-        assert!(!state.trust_store.is_trusted("Café CA").expect("lookup"));
+        assert!(!ca_listed(&state, "Café CA"));
     }
 
     /// `+` in a path segment is a literal plus (RFC 3986), not a space.
@@ -844,7 +862,7 @@ mod tests {
                 );
             }
         }
-        assert!(state.trust_store.is_trusted("my-ca").expect("lookup"));
+        assert!(ca_listed(&state, "my-ca"));
     }
 
     /// Federate ids are free-form and often CNs with spaces; every
