@@ -180,6 +180,7 @@ impl Default for PositionCache {
 }
 
 impl PositionCache {
+    /// Creates an empty position cache holding at most 100,000 entries.
     pub fn new() -> Self {
         Self::default()
     }

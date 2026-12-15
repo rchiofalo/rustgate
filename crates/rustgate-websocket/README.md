@@ -192,13 +192,13 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`identity`](src/lib.rs) | method | `WsSession` | pub |  |
-| [`identity_arc`](src/lib.rs) | method | `WsSession` | pub |  |
-| [`peer_addr`](src/lib.rs) | method | `WsSession` | pub |  |
+| [`identity`](src/lib.rs) | method | `WsSession` | pub | Returns the identity extracted from the client certificate. |
+| [`identity_arc`](src/lib.rs) | method | `WsSession` | pub | Returns a shared handle to the client identity without cloning the identity itself. |
+| [`peer_addr`](src/lib.rs) | method | `WsSession` | pub | Returns the remote address of the connected client. |
 | [`negotiated_subprotocol`](src/lib.rs) | method | `WsSession` | pub | The subprotocol token selected by the server during the WebSocket handshake, or `None` if no subprotocol was negotiated. |
 | [`negotiated_compression`](src/lib.rs) | method | `WsSession` | pub | The outcome of the RFC 7692 `permessage-deflate` negotiation, or `None` if compression was not negotiated for this session. |
-| [`into_stream`](src/lib.rs) | method | `WsSession` | pub |  |
-| [`into_parts`](src/lib.rs) | method | `WsSession` | pub |  |
+| [`into_stream`](src/lib.rs) | method | `WsSession` | pub | Consumes the session and returns the underlying WebSocket stream, discarding the identity and address. |
+| [`into_parts`](src/lib.rs) | method | `WsSession` | pub | Consumes the session and returns its identity, WebSocket stream and remote address. |
 | [`fmt`](src/lib.rs) | trait impl method | `Debug for WsSession` | trait |  |
 | [`fmt`](src/lib.rs) | trait impl method | `Debug for WsListener` | trait |  |
 | [`fmt`](src/lib.rs) | trait impl method | `Debug for WsListenerConfig` | trait |  |

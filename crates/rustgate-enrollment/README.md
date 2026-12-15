@@ -523,7 +523,7 @@ No functions: this module only declares types, constants or child modules.
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/server.rs) | trait impl method | `Debug for EnrollmentServer` | trait |  |
-| [`new`](src/server.rs) | method | `EnrollmentServer` | pub |  |
+| [`new`](src/server.rs) | method | `EnrollmentServer` | pub | Creates an enrollment server that signs CSRs with `signer` and authenticates signing, upload and revocation requests with `credentials`. |
 | [`with_rate_limit`](src/server.rs) | method | `EnrollmentServer` | pub | Override the per-IP CSR signing rate limit. |
 | [`with_rate_limit_callback`](src/server.rs) | method | `EnrollmentServer` | pub | Register a callback fired whenever a CSR signing request is rejected for exceeding the per-IP rate limit. |
 | [`with_contacts_provider`](src/server.rs) | method | `EnrollmentServer` | pub | Set the contacts provider for Marti API compatibility endpoints. |
