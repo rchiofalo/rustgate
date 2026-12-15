@@ -1,6 +1,6 @@
 # rustgate-correlation
 
-Multi-sensor track correlation engine for rustgate. Closes #848.
+Multi-sensor track correlation engine for rustgate.
 
 ## Role in the workspace
 

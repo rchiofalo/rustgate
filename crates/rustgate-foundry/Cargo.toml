@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-foundry"
-description = "Bidirectional REST/WebSocket bridge between rustgate entities and Palantir Foundry / Gotham ontology objects"
+description = "Bridge between rustgate entities and Palantir Foundry / Gotham ontology objects: bridge trait, entity mapper and in-memory mock; no live Foundry client yet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

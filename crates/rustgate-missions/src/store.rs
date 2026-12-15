@@ -516,41 +516,21 @@ fn canonical_tag_input(meta: &PackageMeta) -> Vec<u8> {
     buf
 }
 
-/// Hex-encode a byte slice (lowercase). Local helper so we do not
-/// pull in the `hex` crate for this single use.
-fn hex_encode(bytes: &[u8]) -> String {
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        s.push_str(&format!("{b:02x}"));
-    }
-    s
-}
-
 /// Decode a lowercase-hex string to bytes.
+///
+/// Stricter than [`hex::decode`], which also accepts uppercase: tags
+/// are always written lowercase, so anything else is rejected rather
+/// than silently normalised.
 fn hex_decode(s: &str) -> Result<Vec<u8>> {
     if !s.len().is_multiple_of(2) {
         return Err(MissionsError::Config("odd-length hex string".to_string()));
     }
-    let mut out = Vec::with_capacity(s.len() / 2);
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let hi = decode_nibble(bytes[i])?;
-        let lo = decode_nibble(bytes[i + 1])?;
-        out.push((hi << 4) | lo);
-        i += 2;
-    }
-    Ok(out)
-}
-
-fn decode_nibble(b: u8) -> Result<u8> {
-    match b {
-        b'0'..=b'9' => Ok(b - b'0'),
-        b'a'..=b'f' => Ok(b - b'a' + 10),
-        _ => Err(MissionsError::Config(format!(
+    if let Some(b) = s.bytes().find(|b| !matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(MissionsError::Config(format!(
             "invalid hex nibble: 0x{b:02x}"
-        ))),
+        )));
     }
+    hex::decode(s).map_err(|e| MissionsError::Config(format!("invalid hex: {e}")))
 }
 
 /// Build a [`SidecarEnvelope`] by computing the HMAC tag over the
@@ -558,7 +538,7 @@ fn decode_nibble(b: u8) -> Result<u8> {
 fn build_envelope(meta: PackageMeta, key: &[u8]) -> Result<SidecarEnvelope> {
     let canonical = canonical_tag_input(&meta);
     let tag_bytes = rustgate_core::crypto::hmac_sha256_tag(key, &canonical)?;
-    let tag = hex_encode(&tag_bytes);
+    let tag = hex::encode(tag_bytes);
     Ok(SidecarEnvelope { meta, tag })
 }
 
@@ -819,9 +799,61 @@ mod tests {
     #[test]
     fn hex_round_trip() {
         let bytes = vec![0x00, 0x01, 0x10, 0xab, 0xff];
-        let s = hex_encode(&bytes);
+        let s = hex::encode(&bytes);
         assert_eq!(s, "000110abff");
         assert_eq!(hex_decode(&s).unwrap(), bytes);
+    }
+
+    /// Pins the persisted sidecar tag format: lowercase hex of the
+    /// HMAC, no separators. Sidecars written by earlier builds must keep
+    /// verifying, and the decoder stays strict about case.
+    #[test]
+    fn envelope_tag_is_persisted_as_lowercase_hex() {
+        let meta = PackageMeta {
+            hash: "0".repeat(64),
+            name: "a.zip".to_string(),
+            creator_uid: "uid-1".to_string(),
+            mime_type: crate::ZIP_MIME_TYPE.to_string(),
+            size: 42,
+            upload_time: 1_700_000_000,
+        };
+        // The bytes the tag covers are pinned too: changing their layout
+        // would make every stored sidecar fail to verify.
+        assert_eq!(
+            hex::encode(canonical_tag_input(&meta)),
+            format!(
+                "{}{}",
+                "30".repeat(64),
+                "00000000000000002a00612e7a6970007569642d3100000000006553f100"
+            )
+        );
+
+        // A per-run key: the format is what is pinned, not one key's tag.
+        let key = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+            .to_le_bytes()
+            .to_vec();
+        let env = build_envelope(meta, &key).unwrap();
+        // Formatted here independently of the `hex` crate.
+        let expected: String =
+            rustgate_core::crypto::hmac_sha256_tag(&key, &canonical_tag_input(&env.meta))
+                .unwrap()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+        // The key is in the message so a failure can be reproduced.
+        assert_eq!(env.tag, expected, "key {key:?}");
+        assert_eq!(env.tag.len(), 64);
+        verify_envelope(&env, &key).unwrap();
+
+        let mut upper = env.clone();
+        upper.tag = upper.tag.to_ascii_uppercase();
+        assert!(matches!(
+            verify_envelope(&upper, &key).unwrap_err(),
+            MissionsError::Config(_)
+        ));
     }
 
     #[test]

@@ -49,12 +49,7 @@ pub fn chain_key(issuer_canonical: &str, serial_hex: &str) -> String {
 /// wire) encodes the same for a certificate and for a CRL entry.
 #[must_use]
 pub fn serial_hex(serial_be: &[u8]) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::with_capacity(serial_be.len() * 2);
-    for b in serial_be {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
+    hex::encode(serial_be)
 }
 
 /// Canonical form of an issuer CN for revocation matching.

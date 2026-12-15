@@ -113,23 +113,15 @@ the queue drains in order with **last-writer-wins** collapse — duplicate
 `(topic, uid)` entries are merged so the most recent projection is the
 one that lands on the wire. On overflow the oldest entry is evicted.
 
-A persistent on-disk queue lands once the real SDK is wired up — the
+A persistent on-disk queue is not implemented yet — the
 existing `rustgate-router::store_forward` redb-backed queue is the
 natural sink, and the swap is contained to the wiring module.
 
 ## Out of scope (deferred)
 
-- **Real DDS SDK integration** — `dds-real` feature is a placeholder
-  today. Pinning a specific impl (Cyclone DDS via `cyclonedds-rs`,
-  RTI Connext via FFI, or `dust-dds` once 1.0 ships) is the contained
-  follow-up.
 - **DDS Security plugin configuration** — the DDS Security spec's
   authentication / access-control / cryptographic plugins are the
   SDK adapter's responsibility.
-- **CDR (Common Data Representation) wire format** — the MVP wiring
-  carries DDS samples as JSON-encoded property bags so the property-map
-  machinery is portable across SDKs. A real SDK adapter MAY widen this
-  to CDR by translating CDR ↔ JSON inside the implementation.
 - **DDSI-RTPS discovery tuning** — QoS profiles ride through the trait
   as a `QosProfile`; the mapping from the QoS shape to the underlying
   DDS implementation's policy bag is the real-SDK adapter's job.

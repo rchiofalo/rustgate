@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! JSON response helpers.
+//!
+//! `internal_error_response`, `json_ok` and `json_error` mirror
+//! `rustgate_admin::http_response` byte for byte. They are kept here
+//! because `rustgate-admin` depends on this crate (optionally), so this
+//! crate cannot depend on admin without a cycle.
 
 use bytes::Bytes;
 use http_body_util::Full;
