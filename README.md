@@ -302,7 +302,7 @@ manifest, run `cargo xtask sync`, and commit. CI runs
 | [`rustgate-nffi`](crates/rustgate-nffi/README.md) | NFFI (NATO Friendly Force Information, STANAG 5527) Blue Force Tracking XML codec — `<positionalData>` / `<identificationData>` decoded, 15-char APP-6A SIDC parsed, unknown siblings carried opaque |
 | [`rustgate-dis`](crates/rustgate-dis/README.md) | DIS (IEEE 1278.1) Entity State PDU codec for LVC training simulators (other PDU types land in follow-up PRs) |
 | [`rustgate-link16`](crates/rustgate-link16/README.md) | Link 16 / JREAP-C (STANAG 5518) frame codec — J2.2 Air Track today, other J-series via `JseriesMessage::Other` placeholder |
-| [`rustgate-stanag4586`](crates/rustgate-stanag4586/README.md) | STANAG 4586 codec (NATO UAS interop): LOI 2-3 telemetry and LOI 4 vehicle and payload commands |
+| [`rustgate-stanag4586`](crates/rustgate-stanag4586/README.md) | STANAG 4586 codec (NATO UAS interop): LOI 2-3 telemetry and LOI 3-4 payload and vehicle commands |
 | [`rustgate-asterix`](crates/rustgate-asterix/README.md) | ASTERIX (Eurocontrol surveillance) CAT-062 binary codec |
 | [`rustgate-lattice`](crates/rustgate-lattice/README.md) | Anduril Lattice bidirectional adapter — bridge trait, mock backend, and router wiring (real Lattice gRPC SDK is partner-NDA-gated; deferred behind the `lattice-real` feature) |
 | [`rustgate-foundry`](crates/rustgate-foundry/README.md) | Bridge between rustgate entities and Palantir Foundry / Gotham ontology objects — bridge trait, entity mapper, in-memory mock and wiring; the partner-gated REST/WebSocket client is not implemented yet (`foundry-real` is a placeholder) |

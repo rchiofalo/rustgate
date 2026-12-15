@@ -255,7 +255,7 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 | [`rustgate-meshtastic`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-meshtastic/README.md) | Meshtastic / LoRa compact-protobuf codec for position and chat messages on mesh radios |
 | [`rustgate-nffi`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nffi/README.md) | NFFI (NATO Friendly Force Information, STANAG 5527) Blue Force Tracking XML codec for rustgate |
 | [`rustgate-sapient`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-sapient/README.md) | SAPIENT (BSI Flex 335, NATO/UK MOD) autonomous-sensor-network protobuf codec for rustgate |
-| [`rustgate-stanag4586`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-stanag4586/README.md) | STANAG 4586 codec for NATO UAS interoperability: LOI 2-3 telemetry and LOI 4 vehicle and payload commands |
+| [`rustgate-stanag4586`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-stanag4586/README.md) | STANAG 4586 codec for NATO UAS interoperability: LOI 2-3 telemetry and LOI 3-4 payload and vehicle commands |
 | [`rustgate-vmf`](https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-vmf/README.md) | VMF (Variable Message Format, MIL-STD-6017) bit-level codec for rustgate |
 
 ## Foundation

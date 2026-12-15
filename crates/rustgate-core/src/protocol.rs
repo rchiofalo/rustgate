@@ -37,6 +37,7 @@ pub enum HeaderSize {
 }
 
 impl HeaderSize {
+    /// Returns the width of the length header in bytes: 1, 2 or 4.
     pub fn byte_count(self) -> usize {
         match self {
             Self::One => 1,

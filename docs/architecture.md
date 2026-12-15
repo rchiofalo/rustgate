@@ -52,7 +52,7 @@ crate's group is declared in its own `Cargo.toml`
 | `rustgate-nffi` | NFFI (STANAG 5527) NATO Friendly Force Information XML |
 | `rustgate-dis` | DIS (IEEE 1278.1) Entity State PDU codec |
 | `rustgate-link16` | Link 16 / JREAP-C (STANAG 5518) frame codec |
-| `rustgate-stanag4586` | STANAG 4586 codec (NATO UAS interop): LOI 2-3 telemetry and LOI 4 vehicle and payload commands |
+| `rustgate-stanag4586` | STANAG 4586 codec (NATO UAS interop): LOI 2-3 telemetry and LOI 3-4 payload and vehicle commands |
 | `rustgate-asterix` | ASTERIX (Eurocontrol surveillance) binary codec |
 
 ### Partner / platform integrations

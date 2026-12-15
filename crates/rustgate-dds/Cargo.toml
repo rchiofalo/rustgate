@@ -15,13 +15,11 @@ group = "partners"
 workspace = true
 
 [features]
-# Default `dds` is the trait + config + wiring scaffold. The crate is
-# intentionally split between a research-grade DDS Rust binding
-# (`dds-real`, currently a stub — `cyclonedds-rs` is unmaintained and
-# `dust-dds` is pre-1.0; pinning a specific impl is a contained
-# follow-up) and an in-memory test mock (`dds-mock`) that exercises
-# every `DdsBridge` code path the wiring touches without an actual DDS
-# domain participant. Closes #870 (DDS half; GeoJSON output landed in
+# Default `dds` is the trait + config + wiring scaffold. The real
+# backend is `dds-real` (rustdds, a pure-Rust DDS-RTPS stack, with the
+# ROS 2 layer in `src/ros2.rs`); `dds-mock` is an in-memory test mock
+# that exercises every `DdsBridge` code path the wiring touches without
+# a DDS domain participant. Closes #870 (DDS half; GeoJSON output landed in
 # #1326).
 default = []
 dds-mock = []
