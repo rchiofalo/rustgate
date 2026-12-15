@@ -60,6 +60,8 @@ use serde::Serialize;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+use crate::http_response::{internal_error_response, json_error, json_ok};
+
 /// JSON payload for `GET /api/config`. Mirrors the running CLI shape
 /// with secret fields redacted. The `rustgate-server` wiring builds
 /// this snapshot from its CLI struct after applying `serde(skip)` to
@@ -291,37 +293,8 @@ struct SuccessResponse<T: Serialize> {
     data: T,
 }
 
-#[derive(Serialize)]
-struct ErrorResponse<'a> {
-    error: &'a str,
-}
-
-fn internal_error_response() -> Response<Full<Bytes>> {
-    let mut resp = Response::new(Full::new(Bytes::from("internal server error")));
-    *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
-    resp
-}
-
-fn json_ok<T: Serialize>(data: &T) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&SuccessResponse { data }).unwrap_or_default();
-    Response::builder()
-        .status(StatusCode::OK)
-        .header("content-type", "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
-}
-
 fn json_status<T: Serialize>(status: StatusCode, data: &T) -> Response<Full<Bytes>> {
     let body = serde_json::to_vec(&SuccessResponse { data }).unwrap_or_default();
-    Response::builder()
-        .status(status)
-        .header("content-type", "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
-}
-
-fn json_error(status: StatusCode, message: &str) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&ErrorResponse { error: message }).unwrap_or_default();
     Response::builder()
         .status(status)
         .header("content-type", "application/json")
