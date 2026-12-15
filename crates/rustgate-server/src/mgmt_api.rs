@@ -49,6 +49,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Method, Response, StatusCode};
+use rustgate_admin::http_response::{internal_error_response, json_error, json_ok};
 use rustgate_router::Router;
 use rustgate_tls::CertReloader;
 use serde::Serialize;
@@ -148,40 +149,6 @@ impl std::fmt::Debug for MgmtApiState {
             .field("drain_notify_present", &true)
             .finish_non_exhaustive()
     }
-}
-
-#[derive(Serialize)]
-struct SuccessResponse<T: Serialize> {
-    data: T,
-}
-
-#[derive(Serialize)]
-struct ErrorResponse<'a> {
-    error: &'a str,
-}
-
-fn internal_error_response() -> Response<Full<Bytes>> {
-    let mut resp = Response::new(Full::new(Bytes::from("internal server error")));
-    *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
-    resp
-}
-
-fn json_ok<T: Serialize>(data: &T) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&SuccessResponse { data }).unwrap_or_default();
-    Response::builder()
-        .status(StatusCode::OK)
-        .header("content-type", "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
-}
-
-fn json_error(status: StatusCode, message: &str) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&ErrorResponse { error: message }).unwrap_or_default();
-    Response::builder()
-        .status(status)
-        .header("content-type", "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
 }
 
 /// Constant-time bearer-token check. Exposed `pub(crate)` so the

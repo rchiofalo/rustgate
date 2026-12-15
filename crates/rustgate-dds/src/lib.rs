@@ -85,9 +85,10 @@
 //!
 //! # What is deliberately absent
 //!
-//! - **Real DDS domain participant + reader / writer.** Behind
-//!   `dds-real`, currently stubbed. The trait is final; the binding
-//!   is the contained follow-up.
+//! The DDS domain participant, readers and writers themselves are
+//! implemented behind `dds-real` (rustdds; see `real.rs` and
+//! `ros2.rs`). What the crate leaves out:
+//!
 //! - **Discovery (DDSI-RTPS) tuning.** QoS profiles ride through the
 //!   trait as a [`bridge::QosProfile`]; the mapping from the QoS
 //!   shape to the underlying DDS implementation's policy bag is the
