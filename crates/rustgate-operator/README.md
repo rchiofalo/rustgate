@@ -1,6 +1,6 @@
 # rustgate-operator
 
-Kubernetes operator for the `RustgateCluster` CRD. Closes #874.
+Kubernetes operator for the `RustgateCluster` CRD.
 
 ## What it does
 
