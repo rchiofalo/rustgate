@@ -46,13 +46,13 @@ crate's group is declared in its own `Cargo.toml`
 | Crate | Protocol |
 |---|---|
 | `rustgate-mavlink` | MAVLink v1/v2 frame codec |
-| `rustgate-meshtastic` | Meshtastic / LoRa TAKPacket compact-protobuf codec |
+| `rustgate-meshtastic` | Meshtastic / LoRa compact-protobuf codec for position and chat messages |
 | `rustgate-vmf` | VMF / MIL-STD-6017 bit-level codec (K05.1 Position Reports) |
 | `rustgate-sapient` | SAPIENT (BSI Flex 335) autonomous-sensor / counter-UAS protobuf |
 | `rustgate-nffi` | NFFI (STANAG 5527) NATO Friendly Force Information XML |
 | `rustgate-dis` | DIS (IEEE 1278.1) Entity State PDU codec |
 | `rustgate-link16` | Link 16 / JREAP-C (STANAG 5518) frame codec |
-| `rustgate-stanag4586` | STANAG 4586 LOI 2-3 telemetry codec (NATO UAS interop) |
+| `rustgate-stanag4586` | STANAG 4586 codec (NATO UAS interop): LOI 2-3 telemetry and LOI 3-4 payload and vehicle commands |
 | `rustgate-asterix` | ASTERIX (Eurocontrol surveillance) binary codec |
 
 ### Partner / platform integrations
@@ -60,9 +60,9 @@ crate's group is declared in its own `Cargo.toml`
 | Crate | Backend |
 |---|---|
 | `rustgate-lattice` | Anduril Lattice bidirectional adapter (partner-gated SDK) |
-| `rustgate-foundry` | Palantir Foundry / Gotham REST/WebSocket bridge (partner-gated) |
-| `rustgate-dds` | DDS Pub/Sub bridge for NGVA (STANAG 4754) / VICTORY |
-| `rustgate-ogc-sensorthings` | OGC SensorThings v1.0 HTTP polling client |
+| `rustgate-foundry` | Palantir Foundry / Gotham bridge: trait, mapper and mock; no live client yet |
+| `rustgate-dds` | DDS bridge for NGVA (STANAG 4754) / VICTORY, with a rustdds / ROS 2 backend behind `dds-real` |
+| `rustgate-ogc-sensorthings` | OGC SensorThings v1.0 HTTP polling client, with optional MQTT push (`mqtt-push`) |
 
 ### Higher-order pipeline
 
