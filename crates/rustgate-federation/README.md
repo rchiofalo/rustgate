@@ -328,7 +328,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-564 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+562 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -1175,13 +1175,14 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>api</code> (<code>src/api/mod.rs</code>, <code>cfg(feature = "api")</code>): 3 functions</summary>
+<summary><code>api</code> (<code>src/api/mod.rs</code>, <code>cfg(feature = "api")</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/api/mod.rs) | trait impl method | `Debug for ApiState<S>` | trait |  |
 | [`handle_request`](src/api/mod.rs) | fn |  | pub | Handle a federation API request. |
 | [`route`](src/api/mod.rs) | fn |  | private | Internal routing logic. |
+| [`invalid_cn_response`](src/api/mod.rs) | fn |  | private | 400 response for a certificate CN path segment that is not valid percent-encoded UTF-8. |
 
 </details>
 
@@ -1210,7 +1211,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>api::helpers</code> (<code>src/api/helpers.rs</code>, <code>cfg(feature = "api")</code>): 7 functions</summary>
+<summary><code>api::helpers</code> (<code>src/api/helpers.rs</code>, <code>cfg(feature = "api")</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -1218,9 +1219,6 @@ No functions: this module only declares types, constants or child modules.
 | [`json_ok`](src/api/helpers.rs) | fn |  | pub(crate) | Build a 200 OK JSON response wrapping `data` in a `{"data": ...}` envelope. |
 | [`json_created`](src/api/helpers.rs) | fn |  | pub(crate) | Build a 201 Created JSON response wrapping `data` in a `{"data": ...}` envelope. |
 | [`json_error`](src/api/helpers.rs) | fn |  | pub(crate) | Build a JSON error response with the given status code and message. |
-| [`percent_decode`](src/api/helpers.rs) | fn |  | pub(crate) | Simple percent-decoding for URL path segments. |
-| [`hex_byte`](src/api/helpers.rs) | fn |  | pub(crate) |  |
-| [`hex_nibble`](src/api/helpers.rs) | fn |  | pub(crate) |  |
 
 </details>
 
