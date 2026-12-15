@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-missions"
-description = "TAK Data Packages — content-addressed package store with HMAC-SHA256 integrity tags"
+description = "Data package store: content-addressed packages with HMAC-SHA256 integrity tags"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
