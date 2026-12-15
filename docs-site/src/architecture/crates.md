@@ -103,7 +103,6 @@ flowchart LR
   c_rustgate_2d_federation --> c_rustgate_2d_transport
   c_rustgate_2d_foundry --> c_rustgate_2d_router
   c_rustgate_2d_guard --> c_rustgate_2d_archive
-  c_rustgate_2d_guard --> c_rustgate_2d_cot
   c_rustgate_2d_guard -.-> c_rustgate_2d_metrics
   c_rustgate_2d_guard --> c_rustgate_2d_resilience
   c_rustgate_2d_http --> c_rustgate_2d_archive

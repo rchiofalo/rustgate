@@ -15,15 +15,14 @@ group = "transports"
 workspace = true
 
 [package.metadata.cargo-machete]
-# `prost-types` is a runtime dep for generated gRPC code under the `v2` feature.
 # `prost-build` and `tonic-prost-build` are invoked from `build.rs` (see the
 # `#[cfg(feature = "v2")]` block); cargo-machete does not parse build scripts
 # so they would otherwise be flagged as unused. Refs #831 (F-D).
-ignored = ["prost-types", "prost-build", "tonic-prost-build"]
+ignored = ["prost-build", "tonic-prost-build"]
 
 [features]
 default = []
-v2 = ["dep:tonic", "dep:tonic-prost", "dep:tokio-stream", "dep:prost-types", "dep:prost-build", "dep:tonic-prost-build", "dep:rustgate-proto"]
+v2 = ["dep:prost", "dep:tonic", "dep:tonic-prost", "dep:tokio-stream", "dep:prost-build", "dep:tonic-prost-build", "dep:rustgate-proto"]
 ha = ["dep:async-nats"]
 api = ["dep:hyper", "dep:http-body-util", "dep:prometheus", "dep:rustgate-metrics"]
 fips = ["rustls/fips", "aws-lc-rs/fips"]
@@ -76,8 +75,7 @@ rustls-pki-types = { workspace = true }
 tokio-util = { workspace = true }
 futures = { workspace = true }
 bytes = { workspace = true }
-prost = { workspace = true }
-prost-types = { workspace = true, optional = true }
+prost = { workspace = true, optional = true }
 tonic = { workspace = true, features = ["codegen", "transport", "tls-aws-lc", "tls-webpki-roots", "gzip", "zstd"], optional = true }
 tonic-prost = { workspace = true, optional = true }
 tokio-stream = { workspace = true, optional = true }
