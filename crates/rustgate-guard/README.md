@@ -109,16 +109,14 @@ flowchart LR
   c_rustgate_2d_server["rustgate-server"] -.-> c_rustgate_2d_guard
   c_rustgate_2d_guard --> c_rustgate_2d_archive["rustgate-archive"]
   c_rustgate_2d_guard --> c_rustgate_2d_core["rustgate-core"]
-  c_rustgate_2d_guard --> c_rustgate_2d_cot["rustgate-cot"]
   c_rustgate_2d_guard -.-> c_rustgate_2d_metrics["rustgate-metrics"]
   c_rustgate_2d_guard --> c_rustgate_2d_resilience["rustgate-resilience"]
   class c_rustgate_2d_server ops
   class c_rustgate_2d_guard pipeline
-  class c_rustgate_2d_archive,c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_metrics,c_rustgate_2d_resilience foundation
+  class c_rustgate_2d_archive,c_rustgate_2d_core,c_rustgate_2d_metrics,c_rustgate_2d_resilience foundation
   class c_rustgate_2d_guard focus
   click c_rustgate_2d_archive href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-archive/README.md" "Open the rustgate-archive README"
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
-  click c_rustgate_2d_cot href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-cot/README.md" "Open the rustgate-cot README"
   click c_rustgate_2d_metrics href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-metrics/README.md" "Open the rustgate-metrics README"
   click c_rustgate_2d_resilience href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-resilience/README.md" "Open the rustgate-resilience README"
   click c_rustgate_2d_server href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-server/README.md" "Open the rustgate-server README"
@@ -127,7 +125,7 @@ flowchart LR
 
 Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an optional dependency, enabled by a feature. Dev-dependencies are not shown. Click a crate to open its README. The whole workspace is drawn in the [top-level README](../../README.md#architecture).
 
-**Depends on:** [`rustgate-archive`](../rustgate-archive/README.md), [`rustgate-core`](../rustgate-core/README.md), [`rustgate-cot`](../rustgate-cot/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md)
+**Depends on:** [`rustgate-archive`](../rustgate-archive/README.md), [`rustgate-core`](../rustgate-core/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md), [`rustgate-resilience`](../rustgate-resilience/README.md)
 
 **Used by:** [`rustgate-server`](../rustgate-server/README.md)
 
