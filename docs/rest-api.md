@@ -221,6 +221,7 @@ Get a specific peer connection by ID.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Peer status object |
+| `400 Bad Request` | `{"error": "invalid connection id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "connection not found"}` |
 
 ```bash
@@ -228,6 +229,8 @@ curl http://localhost:9090/api/federation/connections/peer-1
 ```
 
 ### Federates (Peer Management)
+
+The `{id}` in every `/api/federation/federates/{id}` and `/api/federation/connections/{id}` route is a percent-encoded UTF-8 path segment, decoded as for certificate CNs: send a space as `%20` (`Field%20Server%201`), `+` is a literal plus, and a `/` inside an id is sent as `%2F`. A malformed escape or a segment that does not decode to UTF-8 is refused with `400` (`invalid federate id in path: ...` or `invalid connection id in path: ...`).
 
 #### GET /api/federation/federates
 
@@ -317,6 +320,7 @@ Get details for a specific federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Federate info object |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -352,6 +356,7 @@ All fields are optional.
 |--------|-------------|
 | `200 OK` | Updated federate info object |
 | `400 Bad Request` | `{"error": "invalid JSON: ..."}` |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -375,6 +380,7 @@ Remove a federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | `{"data": {"deleted": "peer-1"}}` |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -396,6 +402,7 @@ Enable a federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Updated federate info object (with `"enabled": true`) |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -417,6 +424,7 @@ Disable a federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Updated federate info object (with `"enabled": false`) |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -445,6 +453,7 @@ Set the routing mode for a federate.
 |--------|-------------|
 | `200 OK` | Updated federate info object |
 | `400 Bad Request` | `{"error": "invalid JSON: ..."}` |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -1289,13 +1298,13 @@ Telemetry fields (`connected_at`, `bytes_rx`, `bytes_tx`, `source_protocol`) are
 
 ### GET /api/clients/{cn}
 
-Returns the same shape as `/api/clients` plus a per-session `queue_depth` and `rate_limit_per_sec` snapshot. Returns `404 Not Found` when no session matches the supplied CN.
+Returns the same shape as `/api/clients` plus a per-session `queue_depth` and `rate_limit_per_sec` snapshot. Returns `404 Not Found` when no session matches the supplied CN. The CN is a percent-encoded UTF-8 path segment, decoded as for the disconnect routes: send a space as `%20` (`Team%20Alpha%207`), `+` is a literal plus, and a literal `%` is sent as `%25`. A malformed escape or a segment that does not decode to UTF-8 is refused with `400` (`invalid client CN in path: ...`).
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:9090/api/clients/alice
 ```
 
-This route does NOT shadow `POST /api/clients/{cn}/disconnect` — that endpoint is owned by the legacy `mgmt_api` handler and continues to operate unchanged.
+This route does NOT shadow `POST /api/clients/{cn}/disconnect` — that endpoint is owned by the legacy `mgmt_api` handler, which decodes the CN the same way.
 
 ### GET /api/metrics/summary
 
@@ -1349,7 +1358,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9090/api/version
 | `201 Created` | Resource created | Federation: create federate, add certificate |
 | `202 Accepted` | Request accepted, completion deferred | Management API: `/api/config/reload`, `/api/drain` |
 | `204 No Content` | Success with no body | Enrollment: profile endpoint |
-| `400 Bad Request` | Invalid input | Federation: invalid JSON, malformed certificate CN path segment; Enrollment: invalid CSR, malformed percent-escape in a query parameter |
+| `400 Bad Request` | Invalid input | Federation: invalid JSON, malformed certificate CN, federate id or connection id path segment; Management: malformed client CN path segment; Enrollment: invalid CSR, malformed percent-escape in a query parameter |
 | `401 Unauthorized` | Missing or invalid credentials | Enrollment: signing, upload; Management API: any route |
 | `404 Not Found` | Resource not found | Federation: unknown peer/cert; Enrollment: unknown path; Management API: unknown CN |
 | `405 Method Not Allowed` | Wrong verb on a known endpoint | Management API |
