@@ -593,11 +593,9 @@ fn renormalised_weights(weights: &FusionWeights) -> FusionWeights {
 }
 
 fn source_protocol_attr(entity: &Entity) -> Option<String> {
-    use rustgate_core::entity::AttributeValue;
-    match entity.attributes.get("correlation.source_protocol")? {
-        AttributeValue::Str(s) => Some(s.clone()),
-        _ => None,
-    }
+    entity
+        .attr_str("correlation.source_protocol")
+        .map(str::to_owned)
 }
 
 /// Convenience constructor for an [`rustgate_router::OnRouted`]

@@ -734,32 +734,25 @@ fn encode_global_position_int(entity: &Entity) -> Result<Bytes, MavlinkEntityErr
     // unset by the decoder (#1560). Prefer the preserved raw MSL value
     // from `alt_mm`; fall back to `hae_meters` only for entities that
     // originated in an HAE-native protocol and carry no MAVLink datum.
-    let alt_mm = match entity
-        .attributes
-        .get(&format!("{MAVLINK_PREFIX}global_position_int.alt_mm"))
-    {
-        Some(AttributeValue::Int(v)) => i32::try_from(*v).unwrap_or(0),
-        _ => position
+    let gpi = entity.attr_namespace(MAVLINK_PREFIX);
+    let alt_mm = match gpi.int("global_position_int.alt_mm") {
+        Some(v) => i32::try_from(v).unwrap_or(0),
+        None => position
             .hae_meters
             .map(|m| scale_to_i32(m, 1.0e3, "hae_meters"))
             .transpose()?
             .unwrap_or(0),
     };
 
-    let time_boot_ms = match entity
-        .attributes
-        .get(&format!("{MAVLINK_PREFIX}global_position_int.time_boot_ms"))
-    {
+    let time_boot_ms = match gpi.int("global_position_int.time_boot_ms") {
         // i64::try_into into u32 would silently wrap; clamp instead so
         // we never panic on a hostile attribute value.
-        Some(AttributeValue::Int(v)) => u32::try_from(*v).unwrap_or(0),
-        _ => 0,
+        Some(v) => u32::try_from(v).unwrap_or(0),
+        None => 0,
     };
-    let relative_alt_mm = match entity.attributes.get(&format!(
-        "{MAVLINK_PREFIX}global_position_int.relative_alt_mm"
-    )) {
-        Some(AttributeValue::Int(v)) => i32::try_from(*v).unwrap_or(0),
-        _ => alt_mm,
+    let relative_alt_mm = match gpi.int("global_position_int.relative_alt_mm") {
+        Some(v) => i32::try_from(v).unwrap_or(0),
+        None => alt_mm,
     };
     let (vx_cm_s, vy_cm_s, vz_cm_s, hdg_cdeg) = velocity_to_wire(entity);
 
@@ -805,14 +798,11 @@ fn encode_global_position_int(entity: &Entity) -> Result<Bytes, MavlinkEntityErr
 /// `hdg_cdeg` attributes from `to_entity` so a same-codec round-trip
 /// recovers the original integer encoding without lossy float math.
 fn velocity_to_wire(entity: &Entity) -> (i16, i16, i16, u16) {
-    let from_attr_i = |key: &str| match entity.attributes.get(key) {
-        Some(AttributeValue::Int(v)) => Some(*v),
-        _ => None,
-    };
-    let vx = from_attr_i(&format!("{MAVLINK_PREFIX}global_position_int.vx_cm_s"));
-    let vy = from_attr_i(&format!("{MAVLINK_PREFIX}global_position_int.vy_cm_s"));
-    let vz = from_attr_i(&format!("{MAVLINK_PREFIX}global_position_int.vz_cm_s"));
-    let hdg = from_attr_i(&format!("{MAVLINK_PREFIX}global_position_int.hdg_cdeg"));
+    let gpi = entity.attr_namespace(MAVLINK_PREFIX);
+    let vx = gpi.int("global_position_int.vx_cm_s");
+    let vy = gpi.int("global_position_int.vy_cm_s");
+    let vz = gpi.int("global_position_int.vz_cm_s");
+    let hdg = gpi.int("global_position_int.hdg_cdeg");
 
     if let (Some(vx), Some(vy)) = (vx, vy) {
         // Round-trip case: integer wire values were carried on the
