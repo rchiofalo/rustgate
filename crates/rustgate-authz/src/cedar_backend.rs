@@ -117,17 +117,7 @@ fn stable_id(source: &str) -> SmolStr {
     let mut hasher = Sha256::new();
     hasher.update(source.as_bytes());
     let digest = hasher.finalize();
-    SmolStr::new(hex_encode(&digest))
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
+    SmolStr::new(hex::encode(digest))
 }
 
 fn action_name(action: Action) -> &'static str {
@@ -582,8 +572,8 @@ mod tests {
     //! principal / action / resource mapping end-to-end through Cedar's
     //! evaluator. These unit tests complement that surface by pinning
     //! the pure helpers that feed that mapping — [`stable_id`],
-    //! [`hex_encode`], [`action_name`], [`resource_uid_str`], and
-    //! [`escape`] — so a refactor that silently changed (say) the
+    //! [`action_name`], [`resource_uid_str`], and [`escape`] — so a
+    //! refactor that silently changed (say) the
     //! set of characters stripped from a principal CN, or the Cedar
     //! namespace used for a [`Resource`] variant, would fail here
     //! before the integration layer notices.
@@ -636,7 +626,7 @@ mod tests {
     }
 
     // ------------------------------------------------------------------
-    // stable_id / hex_encode — pure helpers.
+    // stable_id — pure helper.
     // ------------------------------------------------------------------
 
     #[test]
@@ -680,26 +670,16 @@ mod tests {
     }
 
     #[test]
-    fn hex_encode_empty_slice_returns_empty_string() {
-        assert_eq!(hex_encode(&[]), "");
-    }
-
-    #[test]
-    fn hex_encode_known_bytes_produce_expected_hex() {
-        // 0x0f => "0f" (lower nibble alone); 0xa0 => "a0" (upper nibble
-        // alone); 0xde => "de" (full byte). This pins the nibble order
-        // (high-nibble first) and the lowercase alphabet. A regression
-        // that flipped endianness or switched to uppercase would
-        // change `policy_id` formatting workspace-wide.
-        assert_eq!(hex_encode(&[0x0f, 0xa0, 0xde]), "0fa0de");
-    }
-
-    #[test]
-    fn hex_encode_zero_and_ff_are_padded_correctly() {
-        // Zero-padding catches the bug where `format!("{:x}", 0x00)`
-        // would render as "0" (one digit) — here we hand-roll the hex
-        // loop, so both nibbles are always emitted.
-        assert_eq!(hex_encode(&[0x00, 0xff]), "00ff");
+    fn stable_id_is_lowercase_hex_sha256_of_source() {
+        // Pins the exact `policy_id` format against the published
+        // SHA-256("abc") vector: high nibble first, zero-padded,
+        // lowercase, no separators. Operators correlate this value
+        // with an offline hash of the policy file, so a change in case
+        // or byte order would break that correlation.
+        assert_eq!(
+            stable_id("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 
     // ------------------------------------------------------------------

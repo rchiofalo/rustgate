@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-stanag4586"
-description = "STANAG 4586 LOI 2-3 telemetry codec for NATO UAS interoperability"
+description = "STANAG 4586 codec for NATO UAS interoperability: LOI 2-3 telemetry and LOI 3-4 payload and vehicle commands"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

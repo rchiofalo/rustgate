@@ -180,10 +180,12 @@ mod humantime_serde_compat {
 
     use serde::{Deserialize, Deserializer, Serializer};
 
+    /// Serializes a `Duration` as whole seconds, dropping any fractional part.
     pub fn serialize<S: Serializer>(value: &Duration, ser: S) -> Result<S::Ok, S::Error> {
         ser.serialize_u64(value.as_secs())
     }
 
+    /// Deserializes a non-negative integer number of seconds into a `Duration`.
     pub fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Duration, D::Error> {
         let secs = u64::deserialize(de)?;
         Ok(Duration::from_secs(secs))

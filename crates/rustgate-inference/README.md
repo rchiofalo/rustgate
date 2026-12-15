@@ -1,6 +1,6 @@
 # rustgate-inference
 
-Edge ML inference pipeline for rustgate. Closes #858.
+Edge ML inference pipeline for rustgate.
 
 This crate provides the model-execution surface for attaching
 machine-learning–derived attributes (classification, anomaly score,
