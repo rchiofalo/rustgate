@@ -113,17 +113,7 @@ impl TraceContext {
     /// stay grep-friendly and the SIEM index does not have to special-
     /// case the four `-`-separated fields.
     pub fn trace_id_hex(&self) -> String {
-        let mut out = String::with_capacity(32);
-        for byte in &self.trace_id {
-            // 02x is the canonical W3C lowercase rendering — same shape
-            // as the `Display` impl uses for the banner string.
-            use std::fmt::Write;
-            // justification: the `write!` to a `String` is infallible;
-            // a `Result::ok()` on the side keeps the builder pattern
-            // panic-free under the workspace `clippy::unwrap_used` deny.
-            let _ = write!(&mut out, "{byte:02x}");
-        }
-        out
+        hex::encode(self.trace_id)
     }
 }
 

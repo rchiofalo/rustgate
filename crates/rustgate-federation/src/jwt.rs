@@ -1203,10 +1203,7 @@ fn generate_jti(peer_id: &str, timestamp: u64) -> String {
     h.update(timestamp.to_le_bytes());
     let hash = h.finalize();
     // Use first 16 bytes as hex for a short unique ID
-    hash[..16]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>()
+    hex::encode(&hash[..16])
 }
 
 #[cfg(test)]

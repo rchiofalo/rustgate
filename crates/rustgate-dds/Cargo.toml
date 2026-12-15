@@ -32,6 +32,7 @@ dds-mock = []
 dds-real = ["dep:rustdds", "dep:ros2-client"]
 
 [dependencies]
+hex = { workspace = true }
 rustgate-core = { workspace = true }
 rustgate-router = { workspace = true }
 serde = { workspace = true }

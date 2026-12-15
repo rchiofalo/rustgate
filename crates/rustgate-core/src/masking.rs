@@ -118,15 +118,8 @@ pub fn mask_ip(ip: &str) -> String {
 /// assert_ne!(hash_cn("alice"), hash_cn("bob"));
 /// ```
 pub fn hash_cn(cn: &str) -> String {
-    use std::fmt::Write;
-
     use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(cn.as_bytes());
-    let mut out = String::with_capacity(12);
-    for b in &digest[..6] {
-        let _ = write!(out, "{b:02x}");
-    }
-    out
+    hex::encode(&Sha256::digest(cn.as_bytes())[..6])
 }
 
 /// Mask a credential string, showing only the first 2 characters.

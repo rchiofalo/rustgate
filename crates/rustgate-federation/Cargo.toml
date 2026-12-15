@@ -62,6 +62,7 @@ otel = ["dep:opentelemetry", "dep:tracing-opentelemetry"]
 mesh-routing = []
 
 [dependencies]
+hex = { workspace = true }
 rustgate-core = { workspace = true, features = ["pem", "tls-provider"] }
 rustgate-metrics = { workspace = true, optional = true }
 rustgate-proto = { workspace = true, optional = true }
