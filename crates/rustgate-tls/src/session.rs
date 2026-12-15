@@ -33,18 +33,22 @@ impl AuthenticatedSession {
         }
     }
 
+    /// Returns the identity extracted from the client certificate.
     pub fn identity(&self) -> &Identity {
         &self.identity
     }
 
+    /// Returns a shared handle to the client identity without cloning the identity itself.
     pub fn identity_arc(&self) -> Arc<Identity> {
         Arc::clone(&self.identity)
     }
 
+    /// Returns the remote address of the connected client.
     pub fn peer_addr(&self) -> SocketAddr {
         self.peer_addr
     }
 
+    /// Splits the session into independent read and write halves that share the client identity.
     pub fn split(self) -> (SessionReader, SessionWriter) {
         let (read_half, write_half) = tokio::io::split(self.stream);
         (
@@ -95,6 +99,7 @@ pub struct SessionReader {
 }
 
 impl SessionReader {
+    /// Returns the identity of the client this read half belongs to.
     pub fn identity(&self) -> &Identity {
         &self.identity
     }
@@ -117,6 +122,7 @@ pub struct SessionWriter {
 }
 
 impl SessionWriter {
+    /// Returns the identity of the client this write half belongs to.
     pub fn identity(&self) -> &Identity {
         &self.identity
     }
