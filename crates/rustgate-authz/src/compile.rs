@@ -440,8 +440,7 @@ fn compute_policy_id(set: &RuleSet) -> Result<SmolStr, AuthzError> {
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
     let digest = hasher.finalize();
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    Ok(SmolStr::new(hex))
+    Ok(SmolStr::new(hex::encode(digest)))
 }
 
 impl CompiledResourcePred {

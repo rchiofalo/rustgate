@@ -527,6 +527,7 @@ fn populate_attributes(
 /// present so cross-codec entities do not gain spurious zero-valued
 /// transponder codes.
 fn encode_cat062_datablock(entity: &Entity) -> Result<Bytes, AsterixEntityError> {
+    let attrs = entity.attr_namespace(ASTERIX_PREFIX);
     let position = entity.position.ok_or_else(|| {
         AsterixEntityError::UnsupportedEntityKind("entity has no Position".into())
     })?;
@@ -564,9 +565,9 @@ fn encode_cat062_datablock(entity: &Entity) -> Result<Bytes, AsterixEntityError>
     // required items" wording), FRN 19 (I062/135, when Mode-C attrs
     // are present).
     let has_velocity = entity.velocity.is_some();
-    let has_mode_3a = attr_int(entity, "mode_3a.raw").is_some();
-    let has_mode_c = attr_int(entity, "mode_c_altitude_raw_25ft_units").is_some();
-    let has_time_of_day = attr_float(entity, "time_of_day_seconds").is_some();
+    let has_mode_3a = attrs.int("mode_3a.raw").is_some();
+    let has_mode_c = attrs.int("mode_c_altitude_raw_25ft_units").is_some();
+    let has_time_of_day = attrs.float("time_of_day_seconds").is_some();
     let has_geometric_altitude = position.hae_meters.is_some();
 
     // Octet 1 carries FRNs 1..7 in b8..b2; FX is b1.
@@ -622,13 +623,14 @@ fn encode_cat062_datablock(entity: &Entity) -> Result<Bytes, AsterixEntityError>
     // FRN 3 — I062/015 Service Identification (1 byte). Default 0
     // when no carry is present; same-codec round-trip preserves the
     // value through the `asterix.service_identification` attribute.
-    let service_id = attr_int(entity, "service_identification")
+    let service_id = attrs
+        .int("service_identification")
         .and_then(|v| u8::try_from(v).ok())
         .unwrap_or(0);
     record.push(service_id);
     // FRN 4 — I062/070 Time of Day (3 bytes, LSB 1/128 s).
     if has_time_of_day {
-        let seconds = attr_float(entity, "time_of_day_seconds").unwrap_or(0.0);
+        let seconds = attrs.float("time_of_day_seconds").unwrap_or(0.0);
         let raw = (seconds.clamp(0.0, 86_400.0 - 1.0 / 128.0) * 128.0).round() as u32;
         record.push(((raw >> 16) & 0xFF) as u8);
         record.push(((raw >> 8) & 0xFF) as u8);
@@ -650,17 +652,18 @@ fn encode_cat062_datablock(entity: &Entity) -> Result<Bytes, AsterixEntityError>
     }
     // FRN 9 — I062/060 Mode-3/A Code (2 bytes).
     if has_mode_3a {
-        let raw = attr_int(entity, "mode_3a.raw")
+        let raw = attrs
+            .int("mode_3a.raw")
             .and_then(|v| u16::try_from(v).ok())
             .unwrap_or(0);
         let mut hi = ((raw >> 8) & 0x0F) as u8;
-        if attr_bool(entity, "mode_3a.validation_failed").unwrap_or(false) {
+        if attrs.bool("mode_3a.validation_failed").unwrap_or(false) {
             hi |= 0x80;
         }
-        if attr_bool(entity, "mode_3a.garbled").unwrap_or(false) {
+        if attrs.bool("mode_3a.garbled").unwrap_or(false) {
             hi |= 0x40;
         }
-        if attr_bool(entity, "mode_3a.from_local_track").unwrap_or(false) {
+        if attrs.bool("mode_3a.from_local_track").unwrap_or(false) {
             hi |= 0x20;
         }
         record.push(hi);
@@ -681,7 +684,8 @@ fn encode_cat062_datablock(entity: &Entity) -> Result<Bytes, AsterixEntityError>
     }
     // FRN 19 — I062/135 Mode-C Altitude (2 bytes).
     if has_mode_c {
-        let raw_25 = attr_int(entity, "mode_c_altitude_raw_25ft_units")
+        let raw_25 = attrs
+            .int("mode_c_altitude_raw_25ft_units")
             .and_then(|v| i16::try_from(v).ok())
             .unwrap_or(0);
         // Pack as 15-bit two's-complement in the low 15 bits with
@@ -730,9 +734,16 @@ fn parse_uid(uid: &str) -> Option<(u8, u8, u16)> {
 /// a fallback when the UID was synthesized by a non-ASTERIX codec but
 /// the attributes were populated through a previous decode.
 fn sac_sic_track_from_attrs(entity: &Entity) -> Option<(u8, u8, u16)> {
-    let sac = attr_int(entity, "data_source.sac").and_then(|v| u8::try_from(v).ok())?;
-    let sic = attr_int(entity, "data_source.sic").and_then(|v| u8::try_from(v).ok())?;
-    let track = attr_int(entity, "track_number").and_then(|v| u16::try_from(v).ok())?;
+    let attrs = entity.attr_namespace(ASTERIX_PREFIX);
+    let sac = attrs
+        .int("data_source.sac")
+        .and_then(|v| u8::try_from(v).ok())?;
+    let sic = attrs
+        .int("data_source.sic")
+        .and_then(|v| u8::try_from(v).ok())?;
+    let track = attrs
+        .int("track_number")
+        .and_then(|v| u16::try_from(v).ok())?;
     Some((sac, sic, track))
 }
 
@@ -744,12 +755,9 @@ fn sac_sic_track_from_attrs(entity: &Entity) -> Option<(u8, u8, u16)> {
 /// the polar `(speed, course)` pair using the inverse of
 /// `cartesian_to_velocity`.
 fn velocity_to_cartesian(entity: &Entity, velocity: Velocity) -> (f64, f64) {
-    let from_attr = |key: &str| match entity.attributes.get(&format!("{ASTERIX_PREFIX}{key}")) {
-        Some(AttributeValue::Float(v)) => Some(*v),
-        _ => None,
-    };
-    let vx = from_attr("velocity_cartesian.vx_mps");
-    let vy = from_attr("velocity_cartesian.vy_mps");
+    let attrs = entity.attr_namespace(ASTERIX_PREFIX);
+    let vx = attrs.float("velocity_cartesian.vx_mps");
+    let vy = attrs.float("velocity_cartesian.vy_mps");
     if let (Some(vx), Some(vy)) = (vx, vy) {
         return (vx, vy);
     }
@@ -759,30 +767,6 @@ fn velocity_to_cartesian(entity: &Entity, velocity: Velocity) -> (f64, f64) {
     let vx = velocity.speed_m_s * course_rad.sin();
     let vy = velocity.speed_m_s * course_rad.cos();
     (vx, vy)
-}
-
-/// Look up an integer attribute under the `asterix.<key>` namespace.
-fn attr_int(entity: &Entity, key: &str) -> Option<i64> {
-    match entity.attributes.get(&format!("{ASTERIX_PREFIX}{key}")) {
-        Some(AttributeValue::Int(v)) => Some(*v),
-        _ => None,
-    }
-}
-
-/// Look up a float attribute under the `asterix.<key>` namespace.
-fn attr_float(entity: &Entity, key: &str) -> Option<f64> {
-    match entity.attributes.get(&format!("{ASTERIX_PREFIX}{key}")) {
-        Some(AttributeValue::Float(v)) => Some(*v),
-        _ => None,
-    }
-}
-
-/// Look up a boolean attribute under the `asterix.<key>` namespace.
-fn attr_bool(entity: &Entity, key: &str) -> Option<bool> {
-    match entity.attributes.get(&format!("{ASTERIX_PREFIX}{key}")) {
-        Some(AttributeValue::Bool(v)) => Some(*v),
-        _ => None,
-    }
 }
 
 /// Clamp an `f64` to the `i32` envelope without panicking on values
