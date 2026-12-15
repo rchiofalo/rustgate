@@ -253,6 +253,139 @@ pub enum AttributeValue {
     Bool(bool),
 }
 
+// The typed readers below are deliberately strict: each returns `Some`
+// only for its own variant and never coerces between variants (an
+// `Int` is not read as a float, a `Str` is not parsed as a number).
+// Every codec round-trips its own attributes with the exact variant it
+// wrote, so a type mismatch means the attribute came from somewhere
+// else and is treated as absent rather than reinterpreted.
+impl AttributeValue {
+    /// The string payload, if this is [`AttributeValue::Str`].
+    #[must_use]
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Str(v) => Some(v.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The integer payload, if this is [`AttributeValue::Int`].
+    /// Floats are not truncated into integers.
+    #[must_use]
+    pub fn as_int(&self) -> Option<i64> {
+        match self {
+            Self::Int(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// The float payload, if this is [`AttributeValue::Float`].
+    /// Integers are not widened into floats.
+    #[must_use]
+    pub fn as_float(&self) -> Option<f64> {
+        match self {
+            Self::Float(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// The boolean payload, if this is [`AttributeValue::Bool`].
+    #[must_use]
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Bool(v) => Some(*v),
+            _ => None,
+        }
+    }
+}
+
+impl Entity {
+    /// Look up a string attribute by its full key. Returns `None` when
+    /// the key is missing or holds a different variant (see
+    /// [`AttributeValue::as_str`]).
+    #[must_use]
+    pub fn attr_str(&self, key: &str) -> Option<&str> {
+        self.attributes.get(key).and_then(AttributeValue::as_str)
+    }
+
+    /// Look up an integer attribute by its full key. Strict: a
+    /// [`AttributeValue::Float`] under `key` yields `None`.
+    #[must_use]
+    pub fn attr_int(&self, key: &str) -> Option<i64> {
+        self.attributes.get(key).and_then(AttributeValue::as_int)
+    }
+
+    /// Look up a float attribute by its full key. Strict: an
+    /// [`AttributeValue::Int`] under `key` yields `None`.
+    #[must_use]
+    pub fn attr_float(&self, key: &str) -> Option<f64> {
+        self.attributes.get(key).and_then(AttributeValue::as_float)
+    }
+
+    /// Look up a boolean attribute by its full key.
+    #[must_use]
+    pub fn attr_bool(&self, key: &str) -> Option<bool> {
+        self.attributes.get(key).and_then(AttributeValue::as_bool)
+    }
+
+    /// A view over the attributes a codec stores under `prefix`
+    /// (e.g. `"dis."`), so lookups can name the key without repeating
+    /// the codec's namespace.
+    #[must_use]
+    pub fn attr_namespace<'e, 'p>(&'e self, prefix: &'p str) -> AttributeNamespace<'e, 'p> {
+        AttributeNamespace {
+            entity: self,
+            prefix,
+        }
+    }
+}
+
+/// Typed, prefix-scoped reads of an [`Entity`]'s attributes, created by
+/// [`Entity::attr_namespace`].
+///
+/// Each reader looks up `"{prefix}{key}"` and applies the same strict
+/// per-variant semantics as the corresponding [`Entity`] reader.
+/// Returned borrows live as long as the entity (`'e`), not the view
+/// or the prefix (`'p`), so a prefix built on the fly does not limit
+/// how long a borrowed value can be held.
+#[derive(Debug, Clone, Copy)]
+pub struct AttributeNamespace<'e, 'p> {
+    entity: &'e Entity,
+    prefix: &'p str,
+}
+
+impl<'e> AttributeNamespace<'e, '_> {
+    /// The raw value stored under `"{prefix}{key}"`, of any variant.
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&'e AttributeValue> {
+        self.entity.attributes.get(&format!("{}{key}", self.prefix))
+    }
+
+    /// String value under `"{prefix}{key}"`; see [`Entity::attr_str`].
+    #[must_use]
+    pub fn str(&self, key: &str) -> Option<&'e str> {
+        self.get(key).and_then(AttributeValue::as_str)
+    }
+
+    /// Integer value under `"{prefix}{key}"`; see [`Entity::attr_int`].
+    #[must_use]
+    pub fn int(&self, key: &str) -> Option<i64> {
+        self.get(key).and_then(AttributeValue::as_int)
+    }
+
+    /// Float value under `"{prefix}{key}"`; see [`Entity::attr_float`].
+    #[must_use]
+    pub fn float(&self, key: &str) -> Option<f64> {
+        self.get(key).and_then(AttributeValue::as_float)
+    }
+
+    /// Boolean value under `"{prefix}{key}"`; see [`Entity::attr_bool`].
+    #[must_use]
+    pub fn bool(&self, key: &str) -> Option<bool> {
+        self.get(key).and_then(AttributeValue::as_bool)
+    }
+}
+
 /// Maximum byte length of [`Tasking::task_id`]. 256 mirrors the
 /// `MAX_CN_LENGTH` cap in `crate::identity` (the same upper bound
 /// applied to every operator-facing string identifier rustgate
@@ -932,6 +1065,125 @@ mod tests {
             dbg.contains("cot"),
             "Debug must include registered protocol keys, got {dbg}",
         );
+    }
+
+    // ----- Typed attribute readers -----
+
+    fn entity_with_attrs(pairs: &[(&str, AttributeValue)]) -> Entity {
+        Entity {
+            uid: "uid-attrs".into(),
+            kind: EntityKind::Track,
+            position: None,
+            velocity: None,
+            timestamp: SystemTime::UNIX_EPOCH,
+            callsign: None,
+            mil_std_2525_sidc: None,
+            attributes: pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), v.clone()))
+                .collect(),
+            taskings: Vec::new(),
+            files: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn attribute_value_readers_match_only_their_own_variant() {
+        let s = AttributeValue::Str("7".into());
+        let i = AttributeValue::Int(7);
+        let f = AttributeValue::Float(7.0);
+        let b = AttributeValue::Bool(true);
+
+        assert_eq!(s.as_str(), Some("7"));
+        assert_eq!(i.as_str(), None);
+
+        assert_eq!(i.as_int(), Some(7));
+        assert_eq!(f.as_int(), None, "float must not truncate to int");
+        assert_eq!(s.as_int(), None, "string must not parse to int");
+
+        assert_eq!(f.as_float(), Some(7.0));
+        assert_eq!(i.as_float(), None, "int must not widen to float");
+        assert_eq!(s.as_float(), None);
+
+        assert_eq!(b.as_bool(), Some(true));
+        assert_eq!(i.as_bool(), None);
+    }
+
+    #[test]
+    fn entity_readers_look_up_full_key_strictly() {
+        let e = entity_with_attrs(&[
+            ("x.s", AttributeValue::Str("hello".into())),
+            ("x.i", AttributeValue::Int(-3)),
+            ("x.f", AttributeValue::Float(1.5)),
+            ("x.b", AttributeValue::Bool(false)),
+        ]);
+
+        assert_eq!(e.attr_str("x.s"), Some("hello"));
+        assert_eq!(e.attr_int("x.i"), Some(-3));
+        assert_eq!(e.attr_float("x.f"), Some(1.5));
+        assert_eq!(e.attr_bool("x.b"), Some(false));
+
+        // Missing key.
+        assert_eq!(e.attr_str("x.missing"), None);
+        assert_eq!(e.attr_int("x.missing"), None);
+        assert_eq!(e.attr_float("x.missing"), None);
+        assert_eq!(e.attr_bool("x.missing"), None);
+
+        // Wrong variant is treated as absent, never coerced.
+        assert_eq!(e.attr_float("x.i"), None);
+        assert_eq!(e.attr_int("x.f"), None);
+        assert_eq!(e.attr_str("x.i"), None);
+        assert_eq!(e.attr_bool("x.s"), None);
+
+        // The un-prefixed key is not a match.
+        assert_eq!(e.attr_str("s"), None);
+    }
+
+    #[test]
+    fn attr_namespace_prepends_prefix_and_stays_strict() {
+        let e = entity_with_attrs(&[
+            ("dis.force_id", AttributeValue::Int(1)),
+            ("dis.x", AttributeValue::Float(2.5)),
+            ("dis.name", AttributeValue::Str("alpha".into())),
+            ("dis.flag", AttributeValue::Bool(true)),
+            ("other.force_id", AttributeValue::Int(9)),
+        ]);
+        let ns = e.attr_namespace("dis.");
+
+        assert_eq!(ns.int("force_id"), Some(1));
+        assert_eq!(ns.float("x"), Some(2.5));
+        assert_eq!(ns.str("name"), Some("alpha"));
+        assert_eq!(ns.bool("flag"), Some(true));
+        assert_eq!(ns.get("x"), Some(&AttributeValue::Float(2.5)));
+
+        assert_eq!(ns.float("force_id"), None, "int must not widen to float");
+        assert_eq!(ns.int("x"), None, "float must not truncate to int");
+        assert_eq!(ns.int("missing"), None);
+        assert_eq!(ns.get("missing"), None);
+
+        // Another codec's namespace is not visible through this view.
+        assert_eq!(e.attr_namespace("other.").int("force_id"), Some(9));
+        assert_eq!(e.attr_namespace("nope.").int("force_id"), None);
+    }
+
+    #[test]
+    fn attr_namespace_str_borrow_outlives_the_view() {
+        let e = entity_with_attrs(&[("p.k", AttributeValue::Str("v".into()))]);
+        let s: Option<&str> = {
+            let ns = e.attr_namespace("p.");
+            ns.str("k")
+        };
+        assert_eq!(s, Some("v"));
+    }
+
+    #[test]
+    fn attr_namespace_str_borrow_outlives_a_short_lived_prefix() {
+        let e = entity_with_attrs(&[("p.k", AttributeValue::Str("v".into()))]);
+        let s: Option<&str> = {
+            let prefix = String::from("p.");
+            e.attr_namespace(&prefix).str("k")
+        };
+        assert_eq!(s, Some("v"));
     }
 
     // ----- Tasking / FileRef tests -----

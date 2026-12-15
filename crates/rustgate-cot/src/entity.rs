@@ -609,26 +609,28 @@ fn day_of_year(month: i64, day: i64) -> i64 {
 /// one level fold via the dotted-path scheme on decode and unfold
 /// flat on encode.
 fn encode_cot(entity: &Entity) -> Result<Bytes, ParseError> {
+    let attrs = entity.attr_namespace(COT_PREFIX);
     let mut out: Vec<u8> = Vec::with_capacity(256);
     let mut writer = Writer::new(&mut out);
 
     let mut event = BytesStart::new("event");
-    event.push_attribute(("version", attr_str(entity, "version").unwrap_or("2.0")));
+    event.push_attribute(("version", attrs.str("version").unwrap_or("2.0")));
     event.push_attribute(("uid", entity.uid.as_str()));
-    let event_type = attr_str(entity, "event_type")
+    let event_type = attrs
+        .str("event_type")
         .map(str::to_owned)
         .unwrap_or_else(|| kind_to_event_type(&entity.kind));
     event.push_attribute(("type", event_type.as_str()));
-    if let Some(time) = attr_str(entity, "time") {
+    if let Some(time) = attrs.str("time") {
         event.push_attribute(("time", time));
     }
-    if let Some(start) = attr_str(entity, "start") {
+    if let Some(start) = attrs.str("start") {
         event.push_attribute(("start", start));
     }
-    if let Some(stale) = attr_str(entity, "stale") {
+    if let Some(stale) = attrs.str("stale") {
         event.push_attribute(("stale", stale));
     }
-    if let Some(how) = attr_str(entity, "how") {
+    if let Some(how) = attrs.str("how") {
         event.push_attribute(("how", how));
     }
     writer
@@ -643,15 +645,15 @@ fn encode_cot(entity: &Entity) -> Result<Bytes, ParseError> {
         point.push_attribute(("lon", lon.as_str()));
         let hae = pos
             .hae_meters
-            .or_else(|| attr_float(entity, "point.hae"))
+            .or_else(|| attrs.float("point.hae"))
             .unwrap_or(0.0);
         let hae_s = format_f64(hae);
         point.push_attribute(("hae", hae_s.as_str()));
-        let ce_s = attr_float(entity, "point.ce").map(format_f64);
+        let ce_s = attrs.float("point.ce").map(format_f64);
         if let Some(ref ce) = ce_s {
             point.push_attribute(("ce", ce.as_str()));
         }
-        let le_s = attr_float(entity, "point.le").map(format_f64);
+        let le_s = attrs.float("point.le").map(format_f64);
         if let Some(ref le) = le_s {
             point.push_attribute(("le", le.as_str()));
         }
@@ -787,24 +789,6 @@ fn kind_to_event_type(kind: &EntityKind) -> String {
         EntityKind::Sensor => "t-x-d".to_string(),
         EntityKind::Track => "a-u-G".to_string(),
         EntityKind::Unknown(s) => s.clone(),
-    }
-}
-
-/// Look up a string attribute under the `cot.<key>` namespace.
-fn attr_str<'a>(entity: &'a Entity, key: &str) -> Option<&'a str> {
-    let full = format!("{COT_PREFIX}{key}");
-    match entity.attributes.get(&full) {
-        Some(AttributeValue::Str(s)) => Some(s.as_str()),
-        _ => None,
-    }
-}
-
-/// Look up a float attribute under the `cot.<key>` namespace.
-fn attr_float(entity: &Entity, key: &str) -> Option<f64> {
-    let full = format!("{COT_PREFIX}{key}");
-    match entity.attributes.get(&full) {
-        Some(AttributeValue::Float(v)) => Some(*v),
-        _ => None,
     }
 }
 
