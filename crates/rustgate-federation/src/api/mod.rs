@@ -96,8 +96,12 @@ pub type JwkSetFn = Arc<dyn Fn() -> Option<JwkSet> + Send + Sync>;
 pub struct ApiState<S: FederateStore> {
     /// The federation peer store.
     pub store: Arc<std::sync::RwLock<S>>,
-    /// The CA trust store.
-    pub trust_store: Arc<TrustStore>,
+    /// The federation manager's live CA trust store
+    /// ([`crate::manager::FederationManager::trust_store`]), so that a
+    /// certificate added or removed here changes what its verifiers
+    /// trust. `None` when no trust store directory is configured; the
+    /// certificate routes then answer `503`.
+    pub trust_store: Option<Arc<TrustStore>>,
     /// A closure that returns the current federation status snapshot.
     pub status_fn: Arc<dyn Fn() -> FederationStatus + Send + Sync>,
     /// A closure that returns a specific peer's status by ID.
@@ -255,7 +259,7 @@ mod tests {
 
         ApiState {
             store: Arc::new(std::sync::RwLock::new(store)),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: Arc::new(|| FederationStatus {
                 running: true,
                 v1_server_active: true,
@@ -374,7 +378,7 @@ mod tests {
 
         let state = ApiState {
             store: Arc::new(std::sync::RwLock::new(store)),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: Arc::new(|| FederationStatus {
                 running: true,
                 v1_server_active: true,
@@ -672,7 +676,7 @@ mod tests {
 
         let state = ApiState {
             store: Arc::new(std::sync::RwLock::new(FileStore::new(None))),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: Arc::new(|| FederationStatus {
                 running: false,
                 v1_server_active: false,
@@ -696,6 +700,67 @@ mod tests {
         let resp = handle_list_certificates(&state);
         let body = body_string(resp);
         assert!(body.contains("API Test CA"));
+    }
+
+    /// A removal answers 200 either way, so the body must say when the CA
+    /// is still trusted from outside the store (the `--ca` file here).
+    #[test]
+    fn delete_certificate_reports_when_the_ca_is_still_trusted() {
+        use rustgate_test_utils::certs::TestCa;
+
+        let in_ca_file = TestCa::new("Also In CA File");
+        let store_only = TestCa::new("Store Only");
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let trust_store = TrustStore::new(Some(tmp.path().to_path_buf()));
+        trust_store.record_other_trust(in_ca_file.cert_pem.as_bytes(), None);
+        let state = ApiState {
+            store: Arc::new(std::sync::RwLock::new(FileStore::new(None))),
+            trust_store: Some(Arc::new(trust_store)),
+            status_fn: Arc::new(|| FederationStatus {
+                running: false,
+                v1_server_active: false,
+                v2_server_active: false,
+                total_peers: 0,
+                connected_peers: 0,
+                peers: vec![],
+                ha_enabled: false,
+                pod_id: None,
+            }),
+            peer_status_fn: Arc::new(|_| None),
+            jwks_fn: Arc::new(|| None),
+        };
+        for ca in [&in_ca_file, &store_only] {
+            let resp = handle_add_certificate(&state, ca.cert_pem.as_bytes());
+            assert_eq!(resp.status(), StatusCode::CREATED);
+        }
+
+        let resp = handle_delete_certificate(&state, "Also In CA File");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_str(&body_string(resp)).expect("json");
+        assert_eq!(
+            body["data"]["still_trusted"],
+            serde_json::json!(true),
+            "{body}"
+        );
+        assert_eq!(
+            body["data"]["still_trusted_by"],
+            serde_json::json!(["ca_file"]),
+            "{body}"
+        );
+
+        let resp = handle_delete_certificate(&state, "Store Only");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_str(&body_string(resp)).expect("json");
+        assert_eq!(
+            body["data"]["still_trusted"],
+            serde_json::json!(false),
+            "{body}"
+        );
+        assert_eq!(
+            body["data"]["still_trusted_by"],
+            serde_json::json!([]),
+            "{body}"
+        );
     }
 
     #[test]
@@ -1175,7 +1240,7 @@ mod tests {
         let jwks = JwkSet { keys: vec![jwk] };
         let state = ApiState {
             store: Arc::new(std::sync::RwLock::new(store)),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: Arc::new(|| FederationStatus {
                 running: false,
                 v1_server_active: false,
@@ -1232,7 +1297,7 @@ mod tests {
         let trust_store = TrustStore::new(None);
         let state = ApiState {
             store: Arc::new(std::sync::RwLock::new(store)),
-            trust_store: Arc::new(trust_store),
+            trust_store: Some(Arc::new(trust_store)),
             status_fn: state.status_fn.clone(),
             peer_status_fn: state.peer_status_fn.clone(),
             jwks_fn: Arc::new(|| Some(crate::jwks::JwkSet { keys: vec![] })),

@@ -159,7 +159,13 @@ When NATS is enabled alongside federation:
 
 ## Trust Store
 
-The dynamic trust store allows adding and removing trusted CA certificates at runtime without restarting rustgate. New CAs take effect on the next TLS handshake.
+The dynamic trust store allows adding and removing trusted CA certificates at runtime without restarting rustgate. A change takes effect on the next V1 TLS handshake, inbound and outbound.
+
+What a change does not reach:
+
+- **Connections already established.** A peer whose CA is removed stays connected until it disconnects; restart rustgate to drop it at once.
+- **V2 (gRPC) peers.** They verify against the CA bundle built at startup, so a change reaches them only after a restart.
+- **Other HA pods.** Each pod holds its own copy of the store and does not watch the directory, so make the change on every pod or restart them.
 
 ### REST API
 

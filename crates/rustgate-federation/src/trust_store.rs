@@ -16,11 +16,11 @@
 //! hold it, so removing it also removes it from the operator's own files
 //! and it is not trusted again after a restart.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, RwLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, RwLock};
 
 use rustgate_core::masking::hash_cn;
 use rustls::RootCertStore;
@@ -93,6 +93,31 @@ pub struct TrustStore {
     /// never interleave: two removals rewriting one bundle would otherwise
     /// each write back the certificate the other removed.
     changes: Mutex<()>,
+    /// Trust outside this store that a removal does not undo, recorded
+    /// once by the federation manager at start. Unset in a store nobody
+    /// layers other trust under (tests, tools).
+    other_trust: OnceLock<OtherTrust>,
+}
+
+/// CAs trusted outside the store, by SHA-256 fingerprint (as in
+/// [`CertInfo::fingerprint`]).
+#[derive(Debug, Default)]
+struct OtherTrust {
+    /// The `--ca` file, which every verifier layers under this store.
+    ca_file: HashSet<String>,
+    /// What V2 (tonic) loaded at start: it cannot reload, so it keeps
+    /// trusting these until a restart. Empty when V2 is off.
+    v2_until_restart: HashSet<String>,
+}
+
+/// Why a certificate removed from the store can still be trusted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StillTrustedBy {
+    /// The CA is also in the `--ca` file; remove it there and restart.
+    CaFile,
+    /// V2 federation loaded the CA at start and keeps it until a restart.
+    V2UntilRestart,
 }
 
 impl std::fmt::Debug for TrustStore {
@@ -139,7 +164,43 @@ impl TrustStore {
             data_dir,
             generation: AtomicU64::new(0),
             changes: Mutex::new(()),
+            other_trust: OnceLock::new(),
         }
+    }
+
+    /// Record the trust the federation manager layers outside this store,
+    /// so [`Self::still_trusted_by`] can tell an API caller that removing a
+    /// CA here did not stop it being trusted. `ca_file_pem` is the `--ca`
+    /// file; `v2_pem` is what V2 loaded at start, or `None` when V2 is off.
+    /// Only the first call counts; certificates that fail to parse are
+    /// skipped (the verifiers reject the same file).
+    pub fn record_other_trust(&self, ca_file_pem: &[u8], v2_pem: Option<&[u8]>) {
+        let fingerprints = |pem: &[u8]| -> HashSet<String> {
+            rustgate_core::pem::parse_certs(pem)
+                .map(|certs| certs.iter().map(fingerprint).collect())
+                .unwrap_or_default()
+        };
+        let _ = self.other_trust.set(OtherTrust {
+            ca_file: fingerprints(ca_file_pem),
+            v2_until_restart: v2_pem.map(fingerprints).unwrap_or_default(),
+        });
+    }
+
+    /// What still trusts the certificate with `fingerprint` (as in
+    /// [`CertInfo::fingerprint`]) after it leaves this store. Empty when
+    /// nothing does, or when [`Self::record_other_trust`] was never called.
+    pub fn still_trusted_by(&self, fingerprint: &str) -> Vec<StillTrustedBy> {
+        let Some(other) = self.other_trust.get() else {
+            return Vec::new();
+        };
+        let mut by = Vec::new();
+        if other.ca_file.contains(fingerprint) {
+            by.push(StillTrustedBy::CaFile);
+        }
+        if other.v2_until_restart.contains(fingerprint) {
+            by.push(StillTrustedBy::V2UntilRestart);
+        }
+        by
     }
 
     /// Load certificates from a directory.
@@ -722,6 +783,37 @@ mod tests {
     use rustgate_test_utils::certs::TestCa;
 
     use super::*;
+
+    #[test]
+    fn still_trusted_by_reports_ca_file_and_v2_snapshot() {
+        let in_ca_file = TestCa::new("CA File Root");
+        let v2_only = TestCa::new("V2 Snapshot Root");
+        let elsewhere = TestCa::new("Store Only Root");
+        let store = TrustStore::new(None);
+        let fp = |pem: &str| {
+            let der = rustgate_core::pem::parse_certs(pem.as_bytes()).expect("pem");
+            fingerprint(&der[0])
+        };
+
+        // Nothing recorded: nothing can be reported.
+        assert!(store.still_trusted_by(&fp(&in_ca_file.cert_pem)).is_empty());
+
+        let v2_pem = format!("{}\n{}", in_ca_file.cert_pem, v2_only.cert_pem);
+        store.record_other_trust(in_ca_file.cert_pem.as_bytes(), Some(v2_pem.as_bytes()));
+        assert_eq!(
+            store.still_trusted_by(&fp(&in_ca_file.cert_pem)),
+            vec![StillTrustedBy::CaFile, StillTrustedBy::V2UntilRestart]
+        );
+        assert_eq!(
+            store.still_trusted_by(&fp(&v2_only.cert_pem)),
+            vec![StillTrustedBy::V2UntilRestart]
+        );
+        assert!(store.still_trusted_by(&fp(&elsewhere.cert_pem)).is_empty());
+
+        // Only the first record counts.
+        store.record_other_trust(elsewhere.cert_pem.as_bytes(), None);
+        assert!(store.still_trusted_by(&fp(&elsewhere.cert_pem)).is_empty());
+    }
 
     #[cfg(unix)]
     #[test]

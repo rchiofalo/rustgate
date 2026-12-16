@@ -464,6 +464,8 @@ curl -X PUT http://localhost:9090/api/federation/federates/peer-1/routing-mode \
 
 ### Certificates (Trust Store)
 
+These routes manage the federation manager's live trust store, the one its V1 verifier and connector read. Without `--federation-trust-store-dir` there is no such store, and every certificate route answers `503 Service Unavailable`.
+
 #### GET /api/federation/certificates
 
 List all trusted CA certificates in the federation trust store. Every
@@ -571,11 +573,20 @@ file that still holds other certificates is rewritten without it.
 
 | Status | Description |
 |--------|-------------|
-| `200 OK` | `{"data": {"deleted": "Federation CA", "fingerprint": "3f:a9:...:0c"}}` |
+| `200 OK` | `{"data": {"deleted": "Federation CA", "fingerprint": "3f:a9:...:0c", "still_trusted": false, "still_trusted_by": []}}` |
 | `400 Bad Request` | `{"error": "invalid certificate CN in path: ..."}` (malformed percent-escape or non-UTF-8 id) |
 | `404 Not Found` | `{"error": "certificate not found"}` |
 | `409 Conflict` | Several certificates share this common name; nothing was removed. Remove each by fingerprint. |
 | `500 Internal Server Error` | The certificate is no longer trusted, but a file holding it could not be changed, so it would be trusted again after a restart. The error names the file; remove the certificate from it by hand. A repeated `DELETE` answers `404`. |
+
+A `200` means the certificate left the trust store. Check `still_trusted`
+before treating the CA as revoked: it is `true` when something outside the
+store still trusts it, and `still_trusted_by` says what:
+
+| Value | Meaning | To stop trusting the CA |
+|-------|---------|-------------------------|
+| `ca_file` | The CA is also in the `--ca` file, which every verifier trusts. | Remove it from the `--ca` file and restart. |
+| `v2_until_restart` | V2 federation loaded the CA at start and cannot reload. | Restart. |
 
 ```bash
 curl -X DELETE http://localhost:9090/api/federation/certificates/Federation%20CA
@@ -1391,4 +1402,4 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9090/api/version
 | `405 Method Not Allowed` | Wrong verb on a known endpoint | Management API |
 | `429 Too Many Requests` | Rate limit exceeded | Enrollment: CSR signing (10 req/IP/min) |
 | `500 Internal Server Error` | Server-side failure | All endpoints |
-| `503 Service Unavailable` | Server not ready / dependency missing | Health: `/health/ready` or `/health/startup`; Federation: API not initialized; Management API: missing provider/audit log |
+| `503 Service Unavailable` | Server not ready / dependency missing | Health: `/health/ready` or `/health/startup`; Federation: API not initialized, or certificate routes without `--federation-trust-store-dir`; Management API: missing provider/audit log |
