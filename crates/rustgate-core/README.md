@@ -66,8 +66,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_core["rustgate-core"]
@@ -91,8 +92,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-core"]
@@ -122,6 +124,7 @@ flowchart LR
   c_m_20_lib_20_tasks["tasks"]
   c_m_20_lib_20_tls__provider["tls_provider<br/>cfg(feature = #quot;tls-provider#quot;)"]
   c_m_20_lib_20_traceparent["traceparent"]
+  c_m_20_lib_20_url["url"]
   c_m_20_lib_20_ --> c_m_20_lib_20_air__gap
   c_m_20_lib_20_ --> c_m_20_lib_20_audit
   c_m_20_lib_20_ --> c_m_20_lib_20_b64
@@ -148,6 +151,7 @@ flowchart LR
   c_m_20_lib_20_ --> c_m_20_lib_20_tasks
   c_m_20_lib_20_ --> c_m_20_lib_20_tls__provider
   c_m_20_lib_20_ --> c_m_20_lib_20_traceparent
+  c_m_20_lib_20_ --> c_m_20_lib_20_url
   c_m_20_lib_20_ -.-> c_m_20_lib_20_crypto
   c_m_20_lib_20_ -.-> c_m_20_lib_20_identity
   c_m_20_lib_20_ -.-> c_m_20_lib_20_masking
@@ -163,10 +167,11 @@ flowchart LR
   c_m_20_lib_20_message -.-> c_m_20_lib_20_entity
   c_m_20_lib_20_message -.-> c_m_20_lib_20_identity
   c_m_20_lib_20_message -.-> c_m_20_lib_20_traceparent
+  c_m_20_lib_20_pem -.-> c_m_20_lib_20_b64
   c_m_20_lib_20_pem -.-> c_m_20_lib_20_error
   c_m_20_lib_20_revocation -.-> c_m_20_lib_20_identity
   c_m_20_lib_20_revocation -.-> c_m_20_lib_20_sanitize
-  class c_m_20_lib_20_,c_m_20_lib_20_air__gap,c_m_20_lib_20_audit,c_m_20_lib_20_b64,c_m_20_lib_20_callbacks,c_m_20_lib_20_classification,c_m_20_lib_20_codec,c_m_20_lib_20_config,c_m_20_lib_20_config_3a__3a_validate,c_m_20_lib_20_constants,c_m_20_lib_20_crypto,c_m_20_lib_20_egress,c_m_20_lib_20_entity,c_m_20_lib_20_error,c_m_20_lib_20_identity,c_m_20_lib_20_masking,c_m_20_lib_20_message,c_m_20_lib_20_net,c_m_20_lib_20_peer__id,c_m_20_lib_20_protocol,c_m_20_lib_20_revocation,c_m_20_lib_20_sanitize,c_m_20_lib_20_secrets,c_m_20_lib_20_tasks,c_m_20_lib_20_traceparent,c_m_20_lib_20_pem,c_m_20_lib_20_tls__provider foundation
+  class c_m_20_lib_20_,c_m_20_lib_20_air__gap,c_m_20_lib_20_audit,c_m_20_lib_20_b64,c_m_20_lib_20_callbacks,c_m_20_lib_20_classification,c_m_20_lib_20_codec,c_m_20_lib_20_config,c_m_20_lib_20_config_3a__3a_validate,c_m_20_lib_20_constants,c_m_20_lib_20_crypto,c_m_20_lib_20_egress,c_m_20_lib_20_entity,c_m_20_lib_20_error,c_m_20_lib_20_identity,c_m_20_lib_20_masking,c_m_20_lib_20_message,c_m_20_lib_20_net,c_m_20_lib_20_peer__id,c_m_20_lib_20_protocol,c_m_20_lib_20_revocation,c_m_20_lib_20_sanitize,c_m_20_lib_20_secrets,c_m_20_lib_20_tasks,c_m_20_lib_20_traceparent,c_m_20_lib_20_url,c_m_20_lib_20_pem,c_m_20_lib_20_tls__provider foundation
   class c_m_20_lib_20_pem,c_m_20_lib_20_tls__provider gated
   linkStyle default stroke:#8a939b,stroke-width:1px
 ```
@@ -175,7 +180,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-263 functions in 27 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+280 functions in 28 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -228,7 +233,7 @@ No functions: this module only declares types, constants or child modules.
 | [`federation_event_rejected`](src/audit.rs) | fn |  | pub | Record rejection of a federated event during unary RPC handling. |
 | [`enrollment_signed`](src/audit.rs) | fn |  | pub | Record an enrollment CSR signing event. |
 | [`enrollment_sign_failed`](src/audit.rs) | fn |  | pub | Record an enrollment CSR signing failure. |
-| [`package_download_refused`](src/audit.rs) | fn |  | pub | Record a data package the enrollment server refused to serve. |
+| [`package_download_refused`](src/audit.rs) | fn |  | pub | Record a data package the enrollment server or the mission package store refused to serve. |
 | [`enrollment_auth_failed`](src/audit.rs) | fn |  | pub | Record an enrollment authentication failure. |
 | [`federation_config_changed`](src/audit.rs) | fn |  | pub | Record a federation API configuration change. |
 | [`crl_reload_success`](src/audit.rs) | fn |  | pub | Record a CRL reload success. |
@@ -429,11 +434,25 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>entity</code> (<code>src/entity.rs</code>): 18 functions</summary>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 32 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`as_str`](src/entity.rs) | method | `EntityKind` | pub | Stable lowercase ASCII tag for use as a Prometheus label value. |
+| [`as_str`](src/entity.rs) | method | `AttributeValue` | pub | The string payload, if this is `AttributeValue::Str`. |
+| [`as_int`](src/entity.rs) | method | `AttributeValue` | pub | The integer payload, if this is `AttributeValue::Int`. |
+| [`as_float`](src/entity.rs) | method | `AttributeValue` | pub | The float payload, if this is `AttributeValue::Float`. |
+| [`as_bool`](src/entity.rs) | method | `AttributeValue` | pub | The boolean payload, if this is `AttributeValue::Bool`. |
+| [`attr_str`](src/entity.rs) | method | `Entity` | pub | Look up a string attribute by its full key. |
+| [`attr_int`](src/entity.rs) | method | `Entity` | pub | Look up an integer attribute by its full key. |
+| [`attr_float`](src/entity.rs) | method | `Entity` | pub | Look up a float attribute by its full key. |
+| [`attr_bool`](src/entity.rs) | method | `Entity` | pub | Look up a boolean attribute by its full key. |
+| [`attr_namespace`](src/entity.rs) | method | `Entity` | pub | A view over the attributes a codec stores under `prefix` (e.g. `"dis."`), so lookups can name the key without repeating the codec's namespace. |
+| [`get`](src/entity.rs) | method | `AttributeNamespace` | pub | The raw value stored under `"{prefix}{key}"`, of any variant. |
+| [`str`](src/entity.rs) | method | `AttributeNamespace` | pub | String value under `"{prefix}{key}"`; see `Entity::attr_str`. |
+| [`int`](src/entity.rs) | method | `AttributeNamespace` | pub | Integer value under `"{prefix}{key}"`; see `Entity::attr_int`. |
+| [`float`](src/entity.rs) | method | `AttributeNamespace` | pub | Float value under `"{prefix}{key}"`; see `Entity::attr_float`. |
+| [`bool`](src/entity.rs) | method | `AttributeNamespace` | pub | Boolean value under `"{prefix}{key}"`; see `Entity::attr_bool`. |
 | [`validate`](src/entity.rs) | method | `Tasking` | pub | Validate that string fields fit within the documented byte caps. |
 | [`as_str`](src/entity.rs) | method | `TaskingState` | pub | Stable lowercase tag for Prometheus labels and `tracing` fields. |
 | [`as_str`](src/entity.rs) | method | `TaskingRole` | pub | Stable lowercase tag for Prometheus labels and `tracing` fields. |
@@ -553,10 +572,11 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>pem</code> (<code>src/pem.rs</code>, <code>cfg(feature = "pem")</code>): 3 functions</summary>
+<summary><code>pem</code> (<code>src/pem.rs</code>, <code>cfg(feature = "pem")</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`encode_certificate`](src/pem.rs) | fn |  | pub | Encode one DER certificate as a PEM `CERTIFICATE` block: base64 in 64-character lines, as RFC 7468 requires, ending in a newline. |
 | [`parse_certs`](src/pem.rs) | fn |  | pub | Parse PEM-encoded certificates into DER form. |
 | [`parse_key`](src/pem.rs) | fn |  | pub | Parse a PEM-encoded private key into DER form. |
 | [`parse_ca_store`](src/pem.rs) | fn |  | pub | Parse PEM-encoded CA certificates and build a `RootCertStore`. |
@@ -633,7 +653,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>traceparent</code> (<code>src/traceparent.rs</code>): 11 functions</summary>
+<summary><code>traceparent</code> (<code>src/traceparent.rs</code>): 9 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -642,12 +662,22 @@ No functions: this module only declares types, constants or child modules.
 | [`is_sampled`](src/traceparent.rs) | method | `TraceContext` | pub | Returns `true` when the W3C `sampled` flag (bit 0 of `trace_flags`) is set. |
 | [`trace_id_hex`](src/traceparent.rs) | method | `TraceContext` | pub | Render the 16-byte `trace_id` as a 32-character lowercase hex string. |
 | [`fmt`](src/traceparent.rs) | trait impl method | `Display for TraceContext` | trait |  |
-| [`decode_hex_byte`](src/traceparent.rs) | fn |  | private | Decode a single hex byte from two ASCII hex characters. |
-| [`hex_nibble`](src/traceparent.rs) | fn |  | private |  |
 | [`decode_hex_field`](src/traceparent.rs) | fn |  | private |  |
 | [`from_str`](src/traceparent.rs) | trait impl method | `FromStr for TraceContext` | trait |  |
 | [`from`](src/traceparent.rs) | trait impl method | `From<TraceContext> for String` | trait |  |
 | [`try_from`](src/traceparent.rs) | trait impl method | `TryFrom<String> for TraceContext` | trait |  |
+
+</details>
+
+<details>
+<summary><code>url</code> (<code>src/url.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`decode_path_segment`](src/url.rs) | fn |  | pub | Decode one percent-encoded URL path segment. |
+| [`decode_query_value`](src/url.rs) | fn |  | pub | Decode one percent-encoded query-string value. |
+| [`decode`](src/url.rs) | fn |  | private |  |
+| [`hex_value`](src/url.rs) | fn |  | private |  |
 
 </details>
 <!-- END GENERATED -->

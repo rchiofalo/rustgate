@@ -66,8 +66,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_enrollment["rustgate-enrollment"]
@@ -102,13 +103,15 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-enrollment"]
   c_m_20_lib_20_auth["auth"]
   c_m_20_lib_20_ca__algorithm["ca_algorithm"]
+  c_m_20_lib_20_ca__cert["ca_cert"]
   c_m_20_lib_20_cms__bag["cms_bag<br/>cfg(feature = #quot;est#quot;)"]
   c_m_20_lib_20_contacts["contacts"]
   c_m_20_lib_20_datapackage["datapackage"]
@@ -123,12 +126,14 @@ flowchart LR
   c_m_20_lib_20_keypair["keypair"]
   c_m_20_lib_20_mldsa["mldsa"]
   c_m_20_lib_20_pkcs12["pkcs12"]
+  c_m_20_lib_20_rate__limit["rate_limit"]
   c_m_20_lib_20_response["response"]
   c_m_20_lib_20_revocation["revocation"]
   c_m_20_lib_20_server["server"]
   c_m_20_lib_20_signing["signing"]
   c_m_20_lib_20_ --> c_m_20_lib_20_auth
   c_m_20_lib_20_ --> c_m_20_lib_20_ca__algorithm
+  c_m_20_lib_20_ --> c_m_20_lib_20_ca__cert
   c_m_20_lib_20_ --> c_m_20_lib_20_cms__bag
   c_m_20_lib_20_ --> c_m_20_lib_20_contacts
   c_m_20_lib_20_ --> c_m_20_lib_20_datapackage
@@ -143,6 +148,7 @@ flowchart LR
   c_m_20_lib_20_ --> c_m_20_lib_20_keypair
   c_m_20_lib_20_ --> c_m_20_lib_20_mldsa
   c_m_20_lib_20_ --> c_m_20_lib_20_pkcs12
+  c_m_20_lib_20_ --> c_m_20_lib_20_rate__limit
   c_m_20_lib_20_ --> c_m_20_lib_20_response
   c_m_20_lib_20_ --> c_m_20_lib_20_revocation
   c_m_20_lib_20_ --> c_m_20_lib_20_server
@@ -156,13 +162,14 @@ flowchart LR
   c_m_20_lib_20_ -.-> c_m_20_lib_20_revocation
   c_m_20_lib_20_ -.-> c_m_20_lib_20_server
   c_m_20_lib_20_ -.-> c_m_20_lib_20_signing
+  c_m_20_lib_20_ca__cert -.-> c_m_20_lib_20_error
   c_m_20_lib_20_cms__bag -.-> c_m_20_lib_20_error
   c_m_20_lib_20_datapackage -.-> c_m_20_lib_20_error
   c_m_20_lib_20_est -.-> c_m_20_lib_20_auth
   c_m_20_lib_20_est -.-> c_m_20_lib_20_cms__bag
   c_m_20_lib_20_est -.-> c_m_20_lib_20_error
   c_m_20_lib_20_est -.-> c_m_20_lib_20_handlers_3a__3a_util
-  c_m_20_lib_20_est -.-> c_m_20_lib_20_server
+  c_m_20_lib_20_est -.-> c_m_20_lib_20_rate__limit
   c_m_20_lib_20_est -.-> c_m_20_lib_20_signing
   c_m_20_lib_20_handlers_3a__3a_api -.-> c_m_20_lib_20_contacts
   c_m_20_lib_20_handlers_3a__3a_api -.-> c_m_20_lib_20_datapackage
@@ -176,17 +183,16 @@ flowchart LR
   c_m_20_lib_20_handlers_3a__3a_sign -.-> c_m_20_lib_20_auth
   c_m_20_lib_20_handlers_3a__3a_sign -.-> c_m_20_lib_20_handlers_3a__3a_util
   c_m_20_lib_20_handlers_3a__3a_sign -.-> c_m_20_lib_20_pkcs12
+  c_m_20_lib_20_handlers_3a__3a_sign -.-> c_m_20_lib_20_rate__limit
   c_m_20_lib_20_handlers_3a__3a_sign -.-> c_m_20_lib_20_response
-  c_m_20_lib_20_handlers_3a__3a_sign -.-> c_m_20_lib_20_server
   c_m_20_lib_20_handlers_3a__3a_sign -.-> c_m_20_lib_20_signing
+  c_m_20_lib_20_mldsa -.-> c_m_20_lib_20_ca__cert
   c_m_20_lib_20_mldsa -.-> c_m_20_lib_20_error
-  c_m_20_lib_20_mldsa -.-> c_m_20_lib_20_revocation
-  c_m_20_lib_20_mldsa -.-> c_m_20_lib_20_signing
   c_m_20_lib_20_pkcs12 -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_revocation -.-> c_m_20_lib_20_ca__cert
   c_m_20_lib_20_revocation -.-> c_m_20_lib_20_error
   c_m_20_lib_20_revocation -.-> c_m_20_lib_20_keypair
   c_m_20_lib_20_revocation -.-> c_m_20_lib_20_mldsa
-  c_m_20_lib_20_revocation -.-> c_m_20_lib_20_signing
   c_m_20_lib_20_server -.-> c_m_20_lib_20_auth
   c_m_20_lib_20_server -.-> c_m_20_lib_20_contacts
   c_m_20_lib_20_server -.-> c_m_20_lib_20_datapackage
@@ -197,13 +203,15 @@ flowchart LR
   c_m_20_lib_20_server -.-> c_m_20_lib_20_handlers_3a__3a_revoke
   c_m_20_lib_20_server -.-> c_m_20_lib_20_handlers_3a__3a_sign
   c_m_20_lib_20_server -.-> c_m_20_lib_20_handlers_3a__3a_util
+  c_m_20_lib_20_server -.-> c_m_20_lib_20_rate__limit
   c_m_20_lib_20_server -.-> c_m_20_lib_20_revocation
   c_m_20_lib_20_server -.-> c_m_20_lib_20_signing
   c_m_20_lib_20_signing -.-> c_m_20_lib_20_ca__algorithm
+  c_m_20_lib_20_signing -.-> c_m_20_lib_20_ca__cert
   c_m_20_lib_20_signing -.-> c_m_20_lib_20_error
   c_m_20_lib_20_signing -.-> c_m_20_lib_20_keypair
   c_m_20_lib_20_signing -.-> c_m_20_lib_20_mldsa
-  class c_m_20_lib_20_,c_m_20_lib_20_auth,c_m_20_lib_20_ca__algorithm,c_m_20_lib_20_contacts,c_m_20_lib_20_datapackage,c_m_20_lib_20_error,c_m_20_lib_20_handlers,c_m_20_lib_20_handlers_3a__3a_api,c_m_20_lib_20_handlers_3a__3a_packages,c_m_20_lib_20_handlers_3a__3a_revoke,c_m_20_lib_20_handlers_3a__3a_sign,c_m_20_lib_20_handlers_3a__3a_util,c_m_20_lib_20_keypair,c_m_20_lib_20_mldsa,c_m_20_lib_20_pkcs12,c_m_20_lib_20_response,c_m_20_lib_20_revocation,c_m_20_lib_20_server,c_m_20_lib_20_signing,c_m_20_lib_20_cms__bag,c_m_20_lib_20_est transports
+  class c_m_20_lib_20_,c_m_20_lib_20_auth,c_m_20_lib_20_ca__algorithm,c_m_20_lib_20_ca__cert,c_m_20_lib_20_contacts,c_m_20_lib_20_datapackage,c_m_20_lib_20_error,c_m_20_lib_20_handlers,c_m_20_lib_20_handlers_3a__3a_api,c_m_20_lib_20_handlers_3a__3a_packages,c_m_20_lib_20_handlers_3a__3a_revoke,c_m_20_lib_20_handlers_3a__3a_sign,c_m_20_lib_20_handlers_3a__3a_util,c_m_20_lib_20_keypair,c_m_20_lib_20_mldsa,c_m_20_lib_20_pkcs12,c_m_20_lib_20_rate__limit,c_m_20_lib_20_response,c_m_20_lib_20_revocation,c_m_20_lib_20_server,c_m_20_lib_20_signing,c_m_20_lib_20_cms__bag,c_m_20_lib_20_est transports
   class c_m_20_lib_20_cms__bag,c_m_20_lib_20_est gated
   linkStyle default stroke:#8a939b,stroke-width:1px
 ```
@@ -212,7 +220,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-191 functions in 21 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+193 functions in 23 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -243,6 +251,16 @@ No functions: this module only declares types, constants or child modules.
 | [`default`](src/ca_algorithm.rs) | trait impl method | `Default for CaAlgorithm` | trait | ECDSA P-384, the CNSA 2.0 classical curve and the rcgen default since 0.14.11. |
 | [`fmt`](src/ca_algorithm.rs) | trait impl method | `Display for CaAlgorithm` | trait |  |
 | [`from_str`](src/ca_algorithm.rs) | trait impl method | `FromStr for CaAlgorithm` | trait |  |
+
+</details>
+
+<details>
+<summary><code>ca_cert</code> (<code>src/ca_cert.rs</code>): 2 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`ca_cert_for_key`](src/ca_cert.rs) | fn |  | pub(crate) | The certificate in `ca_cert_pem` whose public key is `key`'s. |
+| [`ca_key_identifier`](src/ca_cert.rs) | fn |  | pub(crate) | The key identifier a CA's CRLs must carry: its certificate's own subject key identifier. |
 
 </details>
 
@@ -379,10 +397,11 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>handlers::sign</code> (<code>src/handlers/sign.rs</code>): 3 functions</summary>
+<summary><code>handlers::sign</code> (<code>src/handlers/sign.rs</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`client_uid_param`](src/handlers/sign.rs) | fn |  | private | The `clientUID` query parameter (or the legacy `clientUid` spelling), truncated to 128 chars; empty when neither is present. |
 | [`handle_tls_config`](src/handlers/sign.rs) | fn |  | pub(crate) | Handle the `/Marti/api/tls/config` endpoint. |
 | [`handle_sign_client_v1`](src/handlers/sign.rs) | async fn |  | pub(crate) | signClient v1 — returns a PKCS#12 (.p12) bundle for legacy clients. |
 | [`handle_sign_client_v2`](src/handlers/sign.rs) | async fn |  | pub(crate) | signClient v2 — returns signed certificate as JSON or XML. |
@@ -390,7 +409,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>handlers::util</code> (<code>src/handlers/util.rs</code>): 7 functions</summary>
+<summary><code>handlers::util</code> (<code>src/handlers/util.rs</code>): 5 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -398,9 +417,7 @@ No functions: this module only declares types, constants or child modules.
 | [`utf8_char_len`](src/handlers/util.rs) | fn |  | private | Byte-length of the UTF-8 code point whose leading byte is `b`. |
 | [`build_response`](src/handlers/util.rs) | fn |  | pub(crate) | Build an HTTP response with the given status, content type, and body. |
 | [`extract_param`](src/handlers/util.rs) | fn |  | pub(crate) | Extract a named parameter from a URL query string. |
-| [`percent_decode`](src/handlers/util.rs) | fn |  | pub(crate) | Decode percent-encoded (URL-encoded) strings. |
-| [`decode_hex_pair`](src/handlers/util.rs) | fn |  | private |  |
-| [`hex_nibble`](src/handlers/util.rs) | fn |  | private |  |
+| [`malformed_param_response`](src/handlers/util.rs) | fn |  | pub(crate) | 400 response for a query parameter whose value is not valid percent-encoded UTF-8. |
 
 </details>
 
@@ -471,6 +488,13 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
+<summary><code>rate_limit</code> (<code>src/rate_limit.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
+
+</details>
+
+<details>
 <summary><code>response</code> (<code>src/response.rs</code>): 5 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
@@ -484,7 +508,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>revocation</code> (<code>src/revocation.rs</code>): 26 functions</summary>
+<summary><code>revocation</code> (<code>src/revocation.rs</code>): 25 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -509,7 +533,6 @@ No functions: this module only declares types, constants or child modules.
 | [`generate_crl_mldsa`](src/revocation.rs) | method | `RevocationStore` | private | Generate an ML-DSA-87-signed CRL PEM (RFC 9881, #502). |
 | [`der_to_crl_pem`](src/revocation.rs) | fn |  | private | PEM-encode CRL DER bytes with the `X509 CRL` label (RFC 7468), matching the classical rcgen path's PEM output shape. |
 | [`parse_crl_reason`](src/revocation.rs) | fn |  | private | Map a revocation-reason string to an `MlDsaRevokedCert` reason code. |
-| [`ca_key_identifier`](src/revocation.rs) | fn |  | pub(crate) | The key identifier a CA's CRLs must carry: its certificate's own subject key identifier. |
 | [`build_crl_issuer`](src/revocation.rs) | fn |  | private | Build the CRL signer from CA PEM. |
 | [`revocation_time`](src/revocation.rs) | fn |  | private | The revocation time to put in a CRL for a stored `revoked_at`. |
 | [`parse_revocation_reason`](src/revocation.rs) | fn |  | private | Parse a revocation reason string into an `rcgen::RevocationReason`. |
@@ -518,7 +541,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>server</code> (<code>src/server.rs</code>): 12 functions</summary>
+<summary><code>server</code> (<code>src/server.rs</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -531,6 +554,9 @@ No functions: this module only declares types, constants or child modules.
 | [`with_revocation`](src/server.rs) | method | `EnrollmentServer` | pub | Enable certificate revocation and CRL generation. |
 | [`with_est`](src/server.rs) | method | `EnrollmentServer` | pub | Enable EST (RFC 7030) enrollment endpoints. (`cfg(feature = "est")`) |
 | [`run`](src/server.rs) | async method | `EnrollmentServer` | pub | Run the enrollment HTTPS server. |
+| [`run_on_listener`](src/server.rs) | async method | `EnrollmentServer` | pub | Like `run`, on a listener the caller has already bound. |
+| [`tls_acceptor`](src/server.rs) | method | `EnrollmentServer` | private | The TLS acceptor for the enrollment listener, after the F-40 precondition check described on `run`. |
+| [`serve`](src/server.rs) | async method | `EnrollmentServer` | private | Accept enrollment connections on `listener`. |
 | [`handle_request`](src/server.rs) | async fn |  | private | Route an incoming HTTP request to the appropriate handler. |
 | [`route_est`](src/server.rs) | async fn |  | private | Route EST (RFC 7030) requests to the appropriate handler. (`cfg(feature = "est")`) |
 | [`build_server_tls_config`](src/server.rs) | fn |  | private | Build a server-only TLS configuration for the enrollment HTTPS endpoint. |
@@ -538,7 +564,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>signing</code> (<code>src/signing.rs</code>): 25 functions</summary>
+<summary><code>signing</code> (<code>src/signing.rs</code>): 24 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -553,7 +579,6 @@ No functions: this module only declares types, constants or child modules.
 | [`ca_certs_der`](src/signing.rs) | method | `CsrSigner` | pub | The certificates of the configured CAs, classical first, for CA distribution endpoints. |
 | [`organization`](src/signing.rs) | method | `CsrSigner` | pub | Organization name for /tls/config responses. |
 | [`issue_mldsa_unavailable`](src/signing.rs) | fn |  | pub | Fail-closed stub for post-quantum (ML-DSA) certificate issuance. |
-| [`ca_cert_for_key`](src/signing.rs) | fn |  | pub(crate) | The certificate in `ca_cert_pem` whose public key is `key`'s. |
 | [`csr_ml_dsa_algorithm`](src/signing.rs) | fn |  | private | The ML-DSA parameter set of a CSR's public key, or `None` for any other key. |
 | [`der_bytes`](src/signing.rs) | trait impl method | `PublicKeyData for CsrPublicKey` | trait |  |
 | [`algorithm`](src/signing.rs) | trait impl method | `PublicKeyData for CsrPublicKey` | trait |  |

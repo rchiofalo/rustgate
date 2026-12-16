@@ -113,23 +113,15 @@ the queue drains in order with **last-writer-wins** collapse — duplicate
 `(topic, uid)` entries are merged so the most recent projection is the
 one that lands on the wire. On overflow the oldest entry is evicted.
 
-A persistent on-disk queue lands once the real SDK is wired up — the
+A persistent on-disk queue is not implemented yet — the
 existing `rustgate-router::store_forward` redb-backed queue is the
 natural sink, and the swap is contained to the wiring module.
 
 ## Out of scope (deferred)
 
-- **Real DDS SDK integration** — `dds-real` feature is a placeholder
-  today. Pinning a specific impl (Cyclone DDS via `cyclonedds-rs`,
-  RTI Connext via FFI, or `dust-dds` once 1.0 ships) is the contained
-  follow-up.
 - **DDS Security plugin configuration** — the DDS Security spec's
   authentication / access-control / cryptographic plugins are the
   SDK adapter's responsibility.
-- **CDR (Common Data Representation) wire format** — the MVP wiring
-  carries DDS samples as JSON-encoded property bags so the property-map
-  machinery is portable across SDKs. A real SDK adapter MAY widen this
-  to CDR by translating CDR ↔ JSON inside the implementation.
 - **DDSI-RTPS discovery tuning** — QoS profiles ride through the trait
   as a `QosProfile`; the mapping from the QoS shape to the underlying
   DDS implementation's policy bag is the real-SDK adapter's job.
@@ -164,8 +156,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_dds["rustgate-dds"]
@@ -174,7 +167,8 @@ flowchart LR
   c_rustgate_2d_dds --> c_rustgate_2d_router["rustgate-router"]
   class c_rustgate_2d_server ops
   class c_rustgate_2d_dds partners
-  class c_rustgate_2d_core,c_rustgate_2d_router foundation
+  class c_rustgate_2d_router routing
+  class c_rustgate_2d_core foundation
   class c_rustgate_2d_dds focus
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
   click c_rustgate_2d_router href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-router/README.md" "Open the rustgate-router README"
@@ -196,8 +190,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-dds"]

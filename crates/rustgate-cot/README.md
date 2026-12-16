@@ -66,12 +66,12 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_cot["rustgate-cot"]
-  c_rustgate_2d_guard["rustgate-guard"] --> c_rustgate_2d_cot
   c_rustgate_2d_http["rustgate-http"] --> c_rustgate_2d_cot
   c_rustgate_2d_nats["rustgate-nats"] --> c_rustgate_2d_cot
   c_rustgate_2d_router["rustgate-router"] --> c_rustgate_2d_cot
@@ -81,12 +81,11 @@ flowchart LR
   c_rustgate_2d_cot --> c_rustgate_2d_core["rustgate-core"]
   c_rustgate_2d_cot -.-> c_rustgate_2d_metrics["rustgate-metrics"]
   class c_rustgate_2d_server ops
-  class c_rustgate_2d_guard pipeline
   class c_rustgate_2d_http,c_rustgate_2d_nats,c_rustgate_2d_websocket transports
-  class c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_metrics,c_rustgate_2d_router,c_rustgate_2d_transport foundation
+  class c_rustgate_2d_router,c_rustgate_2d_transport routing
+  class c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_metrics foundation
   class c_rustgate_2d_cot focus
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
-  click c_rustgate_2d_guard href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-guard/README.md" "Open the rustgate-guard README"
   click c_rustgate_2d_http href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-http/README.md" "Open the rustgate-http README"
   click c_rustgate_2d_metrics href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-metrics/README.md" "Open the rustgate-metrics README"
   click c_rustgate_2d_nats href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-nats/README.md" "Open the rustgate-nats README"
@@ -101,7 +100,7 @@ Solid arrows: one crate uses another (from `Cargo.toml`). Dashed arrows: an opti
 
 **Depends on:** [`rustgate-core`](../rustgate-core/README.md), [`rustgate-metrics`](../rustgate-metrics/README.md)
 
-**Used by:** [`rustgate-guard`](../rustgate-guard/README.md), [`rustgate-http`](../rustgate-http/README.md), [`rustgate-nats`](../rustgate-nats/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-server`](../rustgate-server/README.md), [`rustgate-transport`](../rustgate-transport/README.md), [`rustgate-websocket`](../rustgate-websocket/README.md)
+**Used by:** [`rustgate-http`](../rustgate-http/README.md), [`rustgate-nats`](../rustgate-nats/README.md), [`rustgate-router`](../rustgate-router/README.md), [`rustgate-server`](../rustgate-server/README.md), [`rustgate-transport`](../rustgate-transport/README.md), [`rustgate-websocket`](../rustgate-websocket/README.md)
 
 ## Inside the crate
 
@@ -111,8 +110,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-cot"]
@@ -137,7 +137,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-118 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+114 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 30 functions</summary>
@@ -160,8 +160,8 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`how_is_spec_conformant`](src/lib.rs) | fn |  | pub | Returns `true` if `how` matches one of the values defined by MP090284. |
 | [`parse`](src/lib.rs) | fn |  | pub | Parses a CoT XML byte slice into a `CotEvent`. |
 | [`parse_inner`](src/lib.rs) | fn |  | private |  |
-| [`parse_f64`](src/lib.rs) | fn |  | private |  |
-| [`check_range`](src/lib.rs) | fn |  | private | Reject values outside `[min, max]` (inclusive). |
+| [`parse_f64`](src/lib.rs) | fn |  | pub(crate) | Parse a CoT attribute as `f64`, reporting `field` on failure. |
+| [`check_range`](src/lib.rs) | fn |  | pub(crate) | Reject values outside `[min, max]` (inclusive). |
 | [`map_event_type`](src/lib.rs) | fn |  | private |  |
 | [`compute_ttl`](src/lib.rs) | fn |  | private |  |
 | [`parse_iso8601`](src/lib.rs) | fn |  | private |  |
@@ -240,7 +240,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 </details>
 
 <details>
-<summary><code>entity</code> (<code>src/entity.rs</code>): 19 functions</summary>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -253,14 +253,10 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`detail_attr_prefix`](src/entity.rs) | fn |  | private | Dotted-path prefix for the current depth in the detail tree. |
 | [`read_point_attrs`](src/entity.rs) | fn |  | private | Read `lat`, `lon`, `hae`, `ce`, `le` attributes off a `<point>` tag. |
 | [`read_track_attrs`](src/entity.rs) | fn |  | private | Read `speed` and `course` attributes off a `<track>` tag and return both the `Velocity` and the per-attribute key/value pairs for the attribute bag. |
-| [`parse_f64`](src/entity.rs) | fn |  | private |  |
-| [`check_range`](src/entity.rs) | fn |  | private |  |
 | [`parse_iso8601_to_systemtime`](src/entity.rs) | fn |  | private | Best-effort ISO-8601 → `SystemTime`. |
 | [`day_of_year`](src/entity.rs) | fn |  | private |  |
 | [`encode_cot`](src/entity.rs) | fn |  | private | Encode an `Entity` back into a minimal CoT XML payload. |
 | [`kind_to_event_type`](src/entity.rs) | fn |  | private | Render the `EntityKind` back to a CoT type string when the entity carries no `cot.event_type` carry-over (i.e. it was built programmatically rather than parsed from CoT). |
-| [`attr_str`](src/entity.rs) | fn |  | private | Look up a string attribute under the `cot.<key>` namespace. |
-| [`attr_float`](src/entity.rs) | fn |  | private | Look up a float attribute under the `cot.<key>` namespace. |
 | [`collect_detail_children`](src/entity.rs) | fn |  | private | Triples of `(detail_element, attribute_or_text_key, value_string)` extracted from the entity's attributes bag for `cot.detail.<elem>.<k>` keys. |
 | [`format_f64`](src/entity.rs) | fn |  | private | Render an `f64` with the `{}` formatter. |
 

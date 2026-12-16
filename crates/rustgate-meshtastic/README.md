@@ -96,8 +96,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_meshtastic["rustgate-meshtastic"]
@@ -126,8 +127,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-meshtastic"]
@@ -155,7 +157,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-48 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+45 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -165,7 +167,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>codec</code> (<code>src/codec.rs</code>): 14 functions</summary>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 11 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -178,9 +180,6 @@ No functions: this module only declares types, constants or child modules.
 | [`populate_chat_attributes`](src/codec.rs) | fn |  | private |  |
 | [`entity_to_packet`](src/codec.rs) | fn |  | private | Encode an `Entity` into a `TakPacket`. |
 | [`build_pli`](src/codec.rs) | fn |  | private | Build a `Pli` from an `Entity`'s `Position` and (optional) `Velocity`, preferring same-codec attribute-bag carries when they are present so a round-trip preserves the exact wire bytes. |
-| [`attr_str`](src/codec.rs) | fn |  | private |  |
-| [`attr_int`](src/codec.rs) | fn |  | private |  |
-| [`attr_bool`](src/codec.rs) | fn |  | private |  |
 | [`clamp_to_i32`](src/codec.rs) | fn |  | private |  |
 | [`clamp_to_u32`](src/codec.rs) | fn |  | private |  |
 

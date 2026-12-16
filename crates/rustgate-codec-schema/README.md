@@ -92,8 +92,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_codec_2d_schema["rustgate-codec-schema"]
@@ -123,8 +124,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-codec-schema"]
@@ -141,7 +143,6 @@ flowchart LR
   c_m_20_lib_20_ -.-> c_m_20_lib_20_schema
   c_m_20_lib_20_codec -.-> c_m_20_lib_20_error
   c_m_20_lib_20_codec -.-> c_m_20_lib_20_schema
-  c_m_20_lib_20_schema -.-> c_m_20_lib_20_codec
   c_m_20_lib_20_schema -.-> c_m_20_lib_20_error
   class c_m_20_lib_20_,c_m_20_lib_20_bitstream,c_m_20_lib_20_codec,c_m_20_lib_20_error,c_m_20_lib_20_schema foundation
   linkStyle default stroke:#8a939b,stroke-width:1px
@@ -151,7 +152,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-55 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+53 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -171,7 +172,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>codec</code> (<code>src/codec.rs</code>): 44 functions</summary>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 41 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -205,8 +206,6 @@ No functions: this module only declares types, constants or child modules.
 | [`reverse_calibration`](src/codec.rs) | method | `EncodedValue` | private |  |
 | [`lookup_encoded_value`](src/codec.rs) | fn |  | private |  |
 | [`attr_to_encoded`](src/codec.rs) | fn |  | private |  |
-| [`hex_decode`](src/codec.rs) | fn |  | private | Parse a lowercase-hex string into a byte vector. |
-| [`hex_nibble`](src/codec.rs) | fn |  | private |  |
 | [`read_u16`](src/codec.rs) | fn |  | private |  |
 | [`read_u32`](src/codec.rs) | fn |  | private |  |
 | [`read_u64`](src/codec.rs) | fn |  | private |  |
@@ -218,7 +217,6 @@ No functions: this module only declares types, constants or child modules.
 | [`read_bit_span`](src/codec.rs) | fn |  | private | Read a `bit_width`-bit MSB-first big-endian bit stream from `payload` starting at byte `byte_offset`, bit position `bit_offset` (where bit_offset = 0 is the byte's MSB). |
 | [`write_bit_span`](src/codec.rs) | fn |  | private | Write a `bit_width`-bit value to `out` starting at byte `byte_offset`, bit position `bit_offset`. |
 | [`sign_extend_bit_span`](src/codec.rs) | fn |  | private | Sign-extend a `bit_width`-bit raw bit pattern read out of the wire into a 64-bit signed value. |
-| [`bit_packed_byte_masks`](src/codec.rs) | fn |  | pub(crate) | Iterator yielding `(byte_offset, bit_mask)` pairs for every byte a bit-packed field touches. |
 
 </details>
 
@@ -230,7 +228,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>schema</code> (<code>src/schema.rs</code>): 9 functions</summary>
+<summary><code>schema</code> (<code>src/schema.rs</code>): 10 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -243,6 +241,7 @@ No functions: this module only declares types, constants or child modules.
 | [`validate`](src/schema.rs) | method | `Schema` | pub | Validate the schema's structural invariants: - Field offsets in each message are sorted ascending and do not overlap. |
 | [`validate_message_type`](src/schema.rs) | method | `Schema` | private |  |
 | [`max_count_for_repeat_field`](src/schema.rs) | fn |  | private | Upper bound on the count a `repeat.count_from` field can carry, derived from the field's wire type. |
+| [`bit_packed_byte_masks`](src/schema.rs) | fn |  | pub(crate) | Iterator yielding `(byte_offset, bit_mask)` pairs for every byte a bit-packed field touches. |
 
 </details>
 <!-- END GENERATED -->

@@ -67,8 +67,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_authz["rustgate-authz"]
@@ -77,7 +78,8 @@ flowchart LR
   c_rustgate_2d_authz --> c_rustgate_2d_core["rustgate-core"]
   c_rustgate_2d_authz -.-> c_rustgate_2d_metrics["rustgate-metrics"]
   class c_rustgate_2d_server ops
-  class c_rustgate_2d_authz,c_rustgate_2d_core,c_rustgate_2d_metrics,c_rustgate_2d_router foundation
+  class c_rustgate_2d_router routing
+  class c_rustgate_2d_authz,c_rustgate_2d_core,c_rustgate_2d_metrics foundation
   class c_rustgate_2d_authz focus
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
   click c_rustgate_2d_metrics href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-metrics/README.md" "Open the rustgate-metrics README"
@@ -100,8 +102,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-authz"]
@@ -159,7 +162,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-91 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+90 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -190,7 +193,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>cedar_backend</code> (<code>src/cedar_backend.rs</code>, <code>cfg(feature = "cedar")</code>): 16 functions</summary>
+<summary><code>cedar_backend</code> (<code>src/cedar_backend.rs</code>, <code>cfg(feature = "cedar")</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -199,7 +202,6 @@ No functions: this module only declares types, constants or child modules.
 | [`from_file`](src/cedar_backend.rs) | method | `CedarBackend` | pub | Load a Cedar policy from a file path. |
 | [`with_entities`](src/cedar_backend.rs) | method | `CedarBackend` | pub | Builder: override the entity store. |
 | [`stable_id`](src/cedar_backend.rs) | fn |  | private |  |
-| [`hex_encode`](src/cedar_backend.rs) | fn |  | private |  |
 | [`action_name`](src/cedar_backend.rs) | fn |  | private |  |
 | [`resource_uid_str`](src/cedar_backend.rs) | fn |  | private | Build the resource entity UID literal, or return `None` if any component escapes to the empty string. |
 | [`escape`](src/cedar_backend.rs) | fn |  | private | Minimal escape: strip double-quotes, backslashes, and control characters so the entity id remains a valid Cedar literal. |

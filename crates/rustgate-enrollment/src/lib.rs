@@ -19,6 +19,7 @@
 
 pub mod auth;
 pub mod ca_algorithm;
+mod ca_cert;
 #[cfg(feature = "est")]
 pub mod cms_bag;
 pub mod contacts;
@@ -30,6 +31,7 @@ mod handlers;
 mod keypair;
 pub mod mldsa;
 pub mod pkcs12;
+mod rate_limit;
 pub mod response;
 pub mod revocation;
 pub mod server;

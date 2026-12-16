@@ -75,8 +75,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_resilience["rustgate-resilience"]
@@ -94,7 +95,8 @@ flowchart LR
   class c_rustgate_2d_server ops
   class c_rustgate_2d_guard pipeline
   class c_rustgate_2d_enrollment,c_rustgate_2d_federation,c_rustgate_2d_http,c_rustgate_2d_mqtt,c_rustgate_2d_nats,c_rustgate_2d_websocket transports
-  class c_rustgate_2d_core,c_rustgate_2d_resilience,c_rustgate_2d_router,c_rustgate_2d_transport foundation
+  class c_rustgate_2d_router,c_rustgate_2d_transport routing
+  class c_rustgate_2d_core,c_rustgate_2d_resilience foundation
   class c_rustgate_2d_resilience focus
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
   click c_rustgate_2d_enrollment href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-enrollment/README.md" "Open the rustgate-enrollment README"
@@ -124,8 +126,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-resilience"]
@@ -153,7 +156,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-58 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+91 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -191,22 +194,55 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>circuit</code> (<code>src/circuit.rs</code>): 12 functions</summary>
+<summary><code>circuit</code> (<code>src/circuit.rs</code>): 45 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`pack`](src/circuit.rs) | const fn |  | private | Pack a state, its epoch and window number, and its HalfOpen counters into one word. |
+| [`unpack_state`](src/circuit.rs) | const fn |  | private | The state (`STATE_*`) held in a packed word. |
+| [`unpack_probes`](src/circuit.rs) | const fn |  | private | Probe slots held in the current HalfOpen window. |
+| [`unpack_successes`](src/circuit.rs) | const fn |  | private | Successes recorded since the circuit went HalfOpen. |
+| [`unpack_window`](src/circuit.rs) | const fn |  | private | The current HalfOpen window's number within its episode. |
+| [`unpack_epoch`](src/circuit.rs) | const fn |  | private | Epoch of the current Open window or HalfOpen episode. |
+| [`with_counts`](src/circuit.rs) | const fn |  | private | The same HalfOpen word with its counters replaced. |
+| [`with_probes`](src/circuit.rs) | const fn |  | private | The same HalfOpen word with its probe count replaced. |
+| [`counts_in`](src/circuit.rs) | method | `Scope` | private | Whether a result in this scope counts against `cell`: the circuit is HalfOpen and, for a permit, still in the permit's episode. |
+| [`holds_slot_in`](src/circuit.rs) | method | `Scope` | private | Whether a result in this scope owns a slot in `cell`'s window, so its end frees one: for a permit, only in its own window. |
+| [`new`](src/circuit.rs) | method | `DeliveringGuard` | private | Guard a delivery, noting whether the thread is already unwinding. |
+| [`drop`](src/circuit.rs) | trait impl method | `Drop for DeliveringGuard` | trait |  |
 | [`fmt`](src/circuit.rs) | trait impl method | `Debug for CircuitBreaker` | trait |  |
 | [`new`](src/circuit.rs) | method | `CircuitBreaker` | pub | Create a new circuit breaker. |
 | [`with_on_state_change`](src/circuit.rs) | method | `CircuitBreaker` | pub | Attach an on-state-change callback (builder). |
-| [`notify_state_change`](src/circuit.rs) | method | `CircuitBreaker` | private | Fire the on-state-change callback if one is configured. |
+| [`take_transition`](src/circuit.rs) | method | `CircuitBreaker` | private | Take the sequence number for a transition. |
+| [`notify_state_change`](src/circuit.rs) | method | `CircuitBreaker` | private | Report transition `seq` (`old` → `new`) to the on-state-change callback, after every earlier transition. |
+| [`lock_notifications`](src/circuit.rs) | method | `CircuitBreaker` | private | Lock the notification queue. |
 | [`allow_request`](src/circuit.rs) | method | `CircuitBreaker` | pub | Returns `true` if the request should be allowed through. |
+| [`try_acquire`](src/circuit.rs) | method | `CircuitBreaker` | pub | Admit one request and return a `ProbePermit` for it, or `None` if the circuit refuses it. |
+| [`admit`](src/circuit.rs) | method | `CircuitBreaker` | private | The admission behind `allow_request` and `try_acquire`. |
+| [`would_allow`](src/circuit.rs) | method | `CircuitBreaker` | pub | Returns `true` if `allow_request` would allow a request right now, without admitting one. |
 | [`record_success`](src/circuit.rs) | method | `CircuitBreaker` | pub | Record a successful request. |
+| [`count_probe_success`](src/circuit.rs) | method | `CircuitBreaker` | private | Count a success if the circuit is HalfOpen (in the permit's episode, for a permit). |
 | [`record_failure`](src/circuit.rs) | method | `CircuitBreaker` | pub | Record a failed request. |
+| [`release_probe`](src/circuit.rs) | method | `CircuitBreaker` | pub | Report that an allowed request ended with no verdict on the endpoint's health: neither a success nor a failure. |
+| [`reopen_probe_window`](src/circuit.rs) | method | `CircuitBreaker` | private | Reopen the circuit because a probe failed, if it is HalfOpen (in the permit's episode, for a permit). |
+| [`free_probe_slot`](src/circuit.rs) | method | `CircuitBreaker` | private | Free one probe slot in the current HalfOpen window (for a permit, only in its own window), never taking the count below zero. |
+| [`closed_success`](src/circuit.rs) | method | `CircuitBreaker` | private | A success for a permit admitted while the circuit was Closed. |
+| [`closed_failure`](src/circuit.rs) | method | `CircuitBreaker` | private | A failure for a permit admitted while the circuit was Closed. |
 | [`state_value`](src/circuit.rs) | method | `CircuitBreaker` | pub | Current state as a numeric value. |
 | [`is_closed`](src/circuit.rs) | method | `CircuitBreaker` | pub | Returns `true` if the circuit is currently closed (healthy). |
-| [`close`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Closed state, resetting all counters. |
-| [`trip`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Open state, recording the current timestamp. |
-| [`try_half_open`](src/circuit.rs) | method | `CircuitBreaker` | private | Attempt to transition from Open → HalfOpen if cooldown elapsed. |
+| [`trip`](src/circuit.rs) | method | `CircuitBreaker` | private | Transition to Open state from any state, recording the current timestamp and clearing the HalfOpen counters. |
+| [`start_probe_window`](src/circuit.rs) | method | `CircuitBreaker` | private | Start a HalfOpen probe window from `cell`, an Open word or a HalfOpen word with every slot taken, if a cooldown has passed since the window it describes started. |
+| [`publish_open`](src/circuit.rs) | method | `CircuitBreaker` | private | Publish a new Open window and timestamp it, in one `window_started_at` critical section. |
+| [`next_open_word`](src/circuit.rs) | method | `CircuitBreaker` | private | The word for a new Open window, tagged with a fresh epoch. |
+| [`next_epoch`](src/circuit.rs) | method | `CircuitBreaker` | private | A fresh epoch for a new Open window and the HalfOpen episode that follows it. |
+| [`lock_window_start`](src/circuit.rs) | method | `CircuitBreaker` | private | Lock the window-start timestamp. |
+| [`cooldown_elapsed`](src/circuit.rs) | method | `CircuitBreaker` | private | Whether a window that started at `started_at` is a cooldown old. |
+| [`is_probe`](src/circuit.rs) | method | `ProbePermit` | pub | Whether the circuit was HalfOpen when this permit was taken, so that it holds a probe slot (until its window ends). |
+| [`success`](src/circuit.rs) | method | `ProbePermit` | pub | The endpoint answered with a success. |
+| [`failure`](src/circuit.rs) | method | `ProbePermit` | pub | The request failed in a way that counts against the endpoint's health. |
+| [`release`](src/circuit.rs) | method | `ProbePermit` | pub | The request ended with no verdict on the endpoint's health: hand the probe slot back (if the permit holds one and its window is still current) without counting a success or a failure. |
+| [`drop`](src/circuit.rs) | trait impl method | `Drop for ProbePermit` | trait | Release the probe slot if no result was reported. |
+| [`fmt`](src/circuit.rs) | trait impl method | `Debug for ProbePermit` | trait |  |
 
 </details>
 

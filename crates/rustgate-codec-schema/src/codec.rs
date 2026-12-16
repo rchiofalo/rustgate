@@ -1274,7 +1274,7 @@ impl DecodedValue {
             Self::I64(v) => v.to_string(),
             Self::F64(v) => v.to_string(),
             Self::Str(s) => s.clone(),
-            Self::Bytes(b) => b.iter().map(|byte| format!("{byte:02x}")).collect(),
+            Self::Bytes(b) => hex::encode(b),
         }
     }
 
@@ -1284,9 +1284,7 @@ impl DecodedValue {
             Self::I64(v) => AttributeValue::Int(*v),
             Self::F64(v) => AttributeValue::Float(*v),
             Self::Str(s) => AttributeValue::Str(s.clone()),
-            Self::Bytes(b) => {
-                AttributeValue::Str(b.iter().map(|byte| format!("{byte:02x}")).collect())
-            }
+            Self::Bytes(b) => AttributeValue::Str(hex::encode(b)),
         }
     }
 }
@@ -1512,43 +1510,14 @@ fn attr_to_encoded(av: &AttributeValue, field_type: FieldType) -> EncodedValue {
         // `attributes` map — decode the hex on the encode side so a
         // `decode → encode` round-trip yields the byte-identical
         // payload. Non-hex strings fall back to UTF-8 byte payloads.
-        (AttributeValue::Str(s), FieldType::Bytes) => match hex_decode(s) {
-            Some(bytes) => EncodedValue::Bytes(bytes),
-            None => EncodedValue::Bytes(s.as_bytes().to_vec()),
+        (AttributeValue::Str(s), FieldType::Bytes) => match hex::decode(s) {
+            Ok(bytes) => EncodedValue::Bytes(bytes),
+            Err(_) => EncodedValue::Bytes(s.as_bytes().to_vec()),
         },
         (AttributeValue::Str(s), _) => EncodedValue::Str(s.clone()),
         (AttributeValue::Int(i), _) => EncodedValue::I64(*i),
         (AttributeValue::Float(f), _) => EncodedValue::F64(*f),
         (AttributeValue::Bool(b), _) => EncodedValue::I64(i64::from(*b)),
-    }
-}
-
-/// Parse a lowercase-hex string into a byte vector. Returns `None`
-/// if the input has an odd length or contains non-hex characters —
-/// callers fall back to treating the string as a raw UTF-8 byte
-/// payload.
-fn hex_decode(s: &str) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(2) {
-        return None;
-    }
-    let mut out = Vec::with_capacity(s.len() / 2);
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let hi = hex_nibble(bytes[i])?;
-        let lo = hex_nibble(bytes[i + 1])?;
-        out.push((hi << 4) | lo);
-        i += 2;
-    }
-    Some(out)
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
     }
 }
 
@@ -1768,42 +1737,6 @@ fn sign_extend_bit_span(raw: u64, bit_width: u8) -> i64 {
         let positive = raw as i64;
         positive
     }
-}
-
-/// Iterator yielding `(byte_offset, bit_mask)` pairs for every byte
-/// a bit-packed field touches. Used by the schema validator's
-/// overlap check to flag two bit-packed fields whose bit ranges
-/// intersect across one or more shared bytes.
-///
-/// Each yielded `bit_mask` has 1-bits at the positions the field
-/// claims within `byte_offset`. For a 12-bit field at
-/// `byte_offset = 0`, `bit_offset = 4`:
-///   - Yields `(0, 0b0000_1111)` — the low 4 bits of byte 0.
-///   - Yields `(1, 0b1111_1111)` — all of byte 1.
-pub(crate) fn bit_packed_byte_masks(
-    byte_offset: usize,
-    bit_offset: u8,
-    bit_width: u8,
-) -> impl Iterator<Item = (usize, u8)> {
-    let mut bits_remaining = bit_width as usize;
-    let mut cur_byte = byte_offset;
-    let mut cur_bit = bit_offset as usize;
-    std::iter::from_fn(move || {
-        if bits_remaining == 0 {
-            return None;
-        }
-        let bits_in_this_byte = (8 - cur_bit).min(bits_remaining);
-        let shift = 8 - cur_bit - bits_in_this_byte;
-        // justification: `bits_in_this_byte ≤ 8`, so the
-        // `(1u16 << bits_in_this_byte) - 1` fits in a u8.
-        #[allow(clippy::cast_possible_truncation)]
-        let mask = (((1u16 << bits_in_this_byte) - 1) as u8) << shift;
-        let byte = cur_byte;
-        cur_byte += 1;
-        bits_remaining -= bits_in_this_byte;
-        cur_bit = 0;
-        Some((byte, mask))
-    })
 }
 
 #[cfg(test)]

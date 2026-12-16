@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-proto"
-description = "TAK protocol buffer translation layer"
+description = "CoT XML and protobuf translation, and the 0xBF+varint stream framing codec"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 
 [package.metadata.rustgate]
 # The architectural group this crate is drawn in (see README.md).
-group = "transports"
+group = "codecs"
 
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 # rustgate-stanag4586
 
-STANAG 4586 LOI 2-3 telemetry codec for NATO UAS interoperability.
+STANAG 4586 codec for NATO UAS interoperability: LOI 2-3 telemetry and LOI 3-4 payload and vehicle commands.
 
 ## Role in the workspace
 
@@ -73,8 +73,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_stanag4586["rustgate-stanag4586"]
@@ -105,8 +106,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-stanag4586"]
@@ -182,7 +184,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-137 functions in 17 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+135 functions in 17 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -224,7 +226,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>entity</code> (<code>src/entity.rs</code>): 18 functions</summary>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 16 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -243,8 +245,6 @@ No functions: this module only declares types, constants or child modules.
 | [`parse_uid`](src/entity.rs) | fn |  | private | Parse the `vehicle_id` out of an Entity UID previously formatted by `format_uid`. |
 | [`encode_vehicle_position`](src/entity.rs) | fn |  | private | Encode a position-bearing `Entity` as a STANAG-4586 vehicle-position frame. |
 | [`recover_flight_state`](src/entity.rs) | fn |  | private | Recover the `FlightState` from the attribute-bag carry. |
-| [`attr_int`](src/entity.rs) | fn |  | private | Look up an integer attribute under the `stanag4586.<key>` namespace. |
-| [`attr_float`](src/entity.rs) | fn |  | private | Look up a float attribute under the `stanag4586.<key>` namespace. |
 | [`stanag4586_message_supported`](src/entity.rs) | fn |  | pub | Returns `true` for STANAG-4586 message-ID values this codec maps into the `Entity` shape. |
 
 </details>
