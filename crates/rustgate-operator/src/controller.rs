@@ -3,8 +3,8 @@
 
 //! Live cluster controller harness.
 //!
-//! Wires [`kube_runtime::Controller`] to the pure reconcile function in
-//! [`crate::reconcile`]. Lifecycle on each event:
+//! Wires [`kube::runtime::Controller`] to the pure reconcile function in
+//! [`crate::reconcile()`]. Lifecycle on each event:
 //!
 //! 1. Validate the spec (the renderer's `reconcile()` rejects invalid
 //!    inputs at its boundary).
@@ -23,7 +23,8 @@
 //! The controller harness serializes reconciles per-object-key. There
 //! is no parallelism between two reconciles of the same
 //! `RustgateCluster`, but different clusters reconcile concurrently up
-//! to the [`Controller::concurrency`] bound. The default of 5 is fine
+//! to the concurrency bound set with
+//! [`kube::runtime::controller::Config::concurrency`]. The value of 5 is fine
 //! for fleets up to a few hundred clusters per operator replica.
 //!
 //! ## Leader election

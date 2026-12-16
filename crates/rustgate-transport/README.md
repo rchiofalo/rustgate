@@ -204,7 +204,7 @@ No functions: this module only declares types, constants or child modules.
 | [`try_from_strategy`](src/codec.rs) | method | `FramedCodec` | pub | Construct a codec for the given framing strategy, returning `Err(FramedCodecError::FeatureNotEnabled { .. })` if the strategy requires a crate feature that was not built in. |
 | [`decode`](src/codec.rs) | trait impl method | `Decoder for FramedCodec` | trait |  |
 | [`encode`](src/codec.rs) | trait impl method | `Encoder<BytesMut> for FramedCodec` | trait |  |
-| [`new`](src/codec.rs) | method | `LengthPrefixedCodec` | pub |  |
+| [`new`](src/codec.rs) | method | `LengthPrefixedCodec` | pub | Creates a codec using a big-endian length header of `header_size` and the default frame cap. |
 | [`with_max_frame_size`](src/codec.rs) | method | `LengthPrefixedCodec` | pub | Create a codec with a custom maximum frame size. |
 | [`header_bytes`](src/codec.rs) | method | `LengthPrefixedCodec` | private |  |
 | [`read_length`](src/codec.rs) | method | `LengthPrefixedCodec` | private |  |
@@ -222,7 +222,7 @@ No functions: this module only declares types, constants or child modules.
 | [`read_body_length`](src/codec.rs) | method | `HeaderLengthCodec` | private |  |
 | [`decode`](src/codec.rs) | trait impl method | `Decoder for HeaderLengthCodec` | trait |  |
 | [`encode`](src/codec.rs) | trait impl method | `Encoder<BytesMut> for HeaderLengthCodec` | trait |  |
-| [`new`](src/codec.rs) | method | `XmlStreamCodec` | pub |  |
+| [`new`](src/codec.rs) | method | `XmlStreamCodec` | pub | Creates a codec that frames a stream of top-level XML elements, starting at nesting depth zero. |
 | [`find_element_end`](src/codec.rs) | method | `XmlStreamCodec` | private | Scan for the end of the current top-level element. |
 | [`find_tag_end`](src/codec.rs) | method | `XmlStreamCodec` | private |  |
 | [`find_pi_end`](src/codec.rs) | method | `XmlStreamCodec` | private |  |
@@ -232,7 +232,7 @@ No functions: this module only declares types, constants or child modules.
 | [`skip_quoted`](src/codec.rs) | method | `XmlStreamCodec` | private |  |
 | [`decode`](src/codec.rs) | trait impl method | `Decoder for XmlStreamCodec` | trait |  |
 | [`encode`](src/codec.rs) | trait impl method | `Encoder<BytesMut> for XmlStreamCodec` | trait |  |
-| [`new`](src/codec.rs) | method | `LineDelimitedCodec` | pub |  |
+| [`new`](src/codec.rs) | method | `LineDelimitedCodec` | pub | Creates a codec that frames newline-terminated lines, stripping the `\n` or `\r\n` terminator. |
 | [`decode`](src/codec.rs) | trait impl method | `Decoder for LineDelimitedCodec` | trait |  |
 | [`encode`](src/codec.rs) | trait impl method | `Encoder<BytesMut> for LineDelimitedCodec` | trait |  |
 

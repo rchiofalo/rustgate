@@ -502,6 +502,7 @@ fn system_time_to_timestamp(t: SystemTime) -> Timestamp {
 /// [`SapientError::UnsupportedEntity`] rather than silently emit a
 /// content-less frame the SAPIENT spec would reject.
 fn entity_to_message(entity: &Entity) -> Result<SapientMessage, SapientError> {
+    let attrs = entity.attr_namespace(SAPIENT_PREFIX);
     let position = entity.position.ok_or_else(|| {
         SapientError::UnsupportedEntity(format!(
             "entity `{}` has no Position; SAPIENT DetectionReport requires a location arm",
@@ -509,21 +510,26 @@ fn entity_to_message(entity: &Entity) -> Result<SapientMessage, SapientError> {
         ))
     })?;
 
-    let coordinate_system = attr_int(entity, "location.coordinate_system")
+    let coordinate_system = attrs
+        .int("location.coordinate_system")
         .and_then(|v| i32::try_from(v).ok())
         .map(LocationCoordinateSystem::from_wire)
         .unwrap_or(LocationCoordinateSystem::LatLngDegM);
-    let datum = attr_int(entity, "location.datum")
+    let datum = attrs
+        .int("location.datum")
         .and_then(|v| i32::try_from(v).ok())
         .map(LocationDatum::from_wire)
         .unwrap_or(LocationDatum::Wgs84Ellipsoid);
     // Prefer the raw x/y carries from the attribute bag (these
     // round-trip the wire bytes byte-exact); fall back to the
     // canonical Position when absent.
-    let x = attr_float(entity, "location.x").unwrap_or(position.lon);
-    let y = attr_float(entity, "location.y").unwrap_or(position.lat);
-    let z = attr_float(entity, "location.z").or(position.hae_meters);
-    let utm_zone = attr_str(entity, "location.utm_zone").unwrap_or_default();
+    let x = attrs.float("location.x").unwrap_or(position.lon);
+    let y = attrs.float("location.y").unwrap_or(position.lat);
+    let z = attrs.float("location.z").or(position.hae_meters);
+    let utm_zone = attrs
+        .str("location.utm_zone")
+        .map(str::to_owned)
+        .unwrap_or_default();
 
     let location = Location {
         x,
@@ -539,9 +545,9 @@ fn entity_to_message(entity: &Entity) -> Result<SapientMessage, SapientError> {
 
     // ENU velocity: prefer raw east/north/up carries, fall back to
     // the canonical Velocity (speed/course).
-    let east_attr = attr_float(entity, "velocity.east_rate");
-    let north_attr = attr_float(entity, "velocity.north_rate");
-    let up_attr = attr_float(entity, "velocity.up_rate");
+    let east_attr = attrs.float("velocity.east_rate");
+    let north_attr = attrs.float("velocity.north_rate");
+    let up_attr = attrs.float("velocity.up_rate");
     let enu_velocity = if let (Some(east), Some(north)) = (east_attr, north_attr) {
         Some(EnuVelocity {
             east_rate: east,
@@ -564,39 +570,56 @@ fn entity_to_message(entity: &Entity) -> Result<SapientMessage, SapientError> {
     // synthetic classification.
     let classification = build_classification_list(entity);
 
-    let detection_confidence = attr_float(entity, "detection_confidence").map(|v| v as f32);
+    let detection_confidence = attrs.float("detection_confidence").map(|v| v as f32);
 
     let dr = DetectionReport {
-        report_id: attr_str(entity, "report_id").unwrap_or_default(),
-        object_id: attr_str(entity, "object_id").unwrap_or_default(),
-        task_id: attr_str(entity, "task_id").unwrap_or_default(),
-        state: attr_str(entity, "state").unwrap_or_default(),
+        report_id: attrs
+            .str("report_id")
+            .map(str::to_owned)
+            .unwrap_or_default(),
+        object_id: attrs
+            .str("object_id")
+            .map(str::to_owned)
+            .unwrap_or_default(),
+        task_id: attrs.str("task_id").map(str::to_owned).unwrap_or_default(),
+        state: attrs.str("state").map(str::to_owned).unwrap_or_default(),
         location: Some(DetectionLocation::Location(location)),
         detection_confidence,
         classification,
         enu_velocity,
-        colour: attr_str(entity, "colour").unwrap_or_default(),
-        id: attr_str(entity, "id").unwrap_or_default(),
+        colour: attrs.str("colour").map(str::to_owned).unwrap_or_default(),
+        id: attrs.str("id").map(str::to_owned).unwrap_or_default(),
     };
 
     Ok(SapientMessage {
         timestamp: Some(system_time_to_timestamp(entity.timestamp)),
-        node_id: attr_str(entity, "node_id").unwrap_or_default(),
-        destination_id: attr_str(entity, "destination_id").unwrap_or_default(),
+        node_id: attrs.str("node_id").map(str::to_owned).unwrap_or_default(),
+        destination_id: attrs
+            .str("destination_id")
+            .map(str::to_owned)
+            .unwrap_or_default(),
         content: Some(SapientPayload::DetectionReport(Box::new(dr))),
-        additional_information: attr_str(entity, "additional_information").unwrap_or_default(),
+        additional_information: attrs
+            .str("additional_information")
+            .map(str::to_owned)
+            .unwrap_or_default(),
     })
 }
 
 fn build_classification_list(entity: &Entity) -> Vec<Classification> {
+    let attrs = entity.attr_namespace(SAPIENT_PREFIX);
     // First try the same-codec round-trip carry pattern:
     // `classification.0.kind`, `classification.0.confidence`,
     // `classification.1.kind`, ...
     let mut indexed: Vec<Classification> = Vec::new();
     let mut i = 0_usize;
     loop {
-        let kind = attr_str(entity, &format!("classification.{i}.kind"));
-        let conf = attr_float(entity, &format!("classification.{i}.confidence")).map(|v| v as f32);
+        let kind = attrs
+            .str(&format!("classification.{i}.kind"))
+            .map(str::to_owned);
+        let conf = attrs
+            .float(&format!("classification.{i}.confidence"))
+            .map(|v| v as f32);
         match (kind, conf) {
             (None, None) => break,
             (kind, conf) => {
@@ -619,8 +642,10 @@ fn build_classification_list(entity: &Entity) -> Vec<Classification> {
         return indexed;
     }
     // Fall back to the top-level promoted keys.
-    let kind = attr_str(entity, "classification.top.kind");
-    let conf = attr_float(entity, "classification.top.confidence").map(|v| v as f32);
+    let kind = attrs.str("classification.top.kind").map(str::to_owned);
+    let conf = attrs
+        .float("classification.top.confidence")
+        .map(|v| v as f32);
     if let Some(kind) = kind {
         return vec![Classification {
             kind,
@@ -652,27 +677,6 @@ fn build_classification_list(entity: &Entity) -> Vec<Classification> {
             kind: label.clone(),
             confidence: None,
         }],
-    }
-}
-
-fn attr_str(entity: &Entity, key: &str) -> Option<String> {
-    match entity.attributes.get(&format!("{SAPIENT_PREFIX}{key}")) {
-        Some(AttributeValue::Str(v)) => Some(v.clone()),
-        _ => None,
-    }
-}
-
-fn attr_int(entity: &Entity, key: &str) -> Option<i64> {
-    match entity.attributes.get(&format!("{SAPIENT_PREFIX}{key}")) {
-        Some(AttributeValue::Int(v)) => Some(*v),
-        _ => None,
-    }
-}
-
-fn attr_float(entity: &Entity, key: &str) -> Option<f64> {
-    match entity.attributes.get(&format!("{SAPIENT_PREFIX}{key}")) {
-        Some(AttributeValue::Float(v)) => Some(*v),
-        _ => None,
     }
 }
 

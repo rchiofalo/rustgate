@@ -596,8 +596,8 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`serialize`](src/jwks_client.rs) | fn |  | pub |  |
-| [`deserialize`](src/jwks_client.rs) | fn |  | pub |  |
+| [`serialize`](src/jwks_client.rs) | fn |  | pub | Serializes a `Duration` as whole seconds, dropping any fractional part. |
+| [`deserialize`](src/jwks_client.rs) | fn |  | pub | Deserializes a non-negative integer number of seconds into a `Duration`. |
 
 </details>
 
@@ -672,7 +672,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>manager</code> (<code>src/manager.rs</code>): 47 functions</summary>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 48 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -692,6 +692,7 @@ No functions: this module only declares types, constants or child modules.
 | [`forward`](src/manager.rs) | async method | `FederationManager` | pub | Forward a message payload to all relevant connected federation peers. |
 | [`forward_with_metadata`](src/manager.rs) | async method | `FederationManager` | pub | Forward a message and re-check its TTL at the federation boundary. |
 | [`forward_inner`](src/manager.rs) | async method | `FederationManager` | private | Inner forwarding logic, separated so the caller's `#[tracing::instrument]` boundary stays small. |
+| [`v2_event_for_forward`](src/manager.rs) | method | `FederationManager` | private | Return `payload` as a V2 `FederatedEvent`, converting it on the first call of a forwarding pass and reusing the cached event for every later V2 peer. (`cfg(feature = "v2")`) |
 | [`buffer_for_replay`](src/manager.rs) | method | `FederationManager` | private | Store a message in the replay buffer for all configured peers. |
 | [`make_replay_buffer_for`](src/manager.rs) | method | `FederationManager` | private | Construct a fresh `ReplayBuffer` for `peer_id`, attaching the shared persistent store when one is configured. |
 | [`rehydrate_replay_buffers_from_store`](src/manager.rs) | method | `FederationManager` | private | Restore per-peer replay buffers from the persistent store on startup. |
@@ -754,7 +755,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>peer</code> (<code>src/peer.rs</code>): 38 functions</summary>
+<summary><code>peer</code> (<code>src/peer.rs</code>): 39 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -789,7 +790,8 @@ No functions: this module only declares types, constants or child modules.
 | [`record_sent`](src/peer.rs) | method | `PeerHandle` | pub | Increment the sent message counter. |
 | [`record_recv`](src/peer.rs) | method | `PeerHandle` | pub | Increment the received message counter. |
 | [`circuit_state`](src/peer.rs) | method | `PeerHandle` | pub | Get the current circuit breaker state. |
-| [`is_available`](src/peer.rs) | method | `PeerHandle` | pub | Check if the peer is available for sending. |
+| [`would_be_available`](src/peer.rs) | method | `PeerHandle` | pub | Check whether a send to this peer would be admitted right now, without admitting one. |
+| [`admit`](src/peer.rs) | method | `PeerHandle` | pub | Admit one send to this peer, or return `None` if the peer is disconnected or its circuit breaker refuses. |
 | [`record_success`](src/peer.rs) | method | `PeerHandle` | pub | Record a successful send, resetting the circuit breaker. |
 | [`record_failure`](src/peer.rs) | method | `PeerHandle` | pub | Record a send failure, potentially tripping the circuit breaker. |
 | [`circuit_trip_count`](src/peer.rs) | method | `PeerHandle` | pub | Get the total number of times the circuit breaker has tripped. |
@@ -1187,13 +1189,14 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>api</code> (<code>src/api/mod.rs</code>, <code>cfg(feature = "api")</code>): 3 functions</summary>
+<summary><code>api</code> (<code>src/api/mod.rs</code>, <code>cfg(feature = "api")</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/api/mod.rs) | trait impl method | `Debug for ApiState<S>` | trait |  |
 | [`handle_request`](src/api/mod.rs) | fn |  | pub | Handle a federation API request. |
 | [`route`](src/api/mod.rs) | fn |  | private | Internal routing logic. |
+| [`invalid_segment_response`](src/api/mod.rs) | fn |  | private | 400 response for a path segment (a certificate CN, federate id or connection id) that is not valid percent-encoded UTF-8. |
 
 </details>
 
@@ -1223,7 +1226,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>api::helpers</code> (<code>src/api/helpers.rs</code>, <code>cfg(feature = "api")</code>): 7 functions</summary>
+<summary><code>api::helpers</code> (<code>src/api/helpers.rs</code>, <code>cfg(feature = "api")</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -1231,9 +1234,6 @@ No functions: this module only declares types, constants or child modules.
 | [`json_ok`](src/api/helpers.rs) | fn |  | pub(crate) | Build a 200 OK JSON response wrapping `data` in a `{"data": ...}` envelope. |
 | [`json_created`](src/api/helpers.rs) | fn |  | pub(crate) | Build a 201 Created JSON response wrapping `data` in a `{"data": ...}` envelope. |
 | [`json_error`](src/api/helpers.rs) | fn |  | pub(crate) | Build a JSON error response with the given status code and message. |
-| [`percent_decode`](src/api/helpers.rs) | fn |  | pub(crate) | Simple percent-decoding for URL path segments. |
-| [`hex_byte`](src/api/helpers.rs) | fn |  | pub(crate) |  |
-| [`hex_nibble`](src/api/helpers.rs) | fn |  | pub(crate) |  |
 
 </details>
 

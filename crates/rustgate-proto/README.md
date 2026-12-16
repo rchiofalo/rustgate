@@ -183,7 +183,7 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/codec.rs) | method | `TakFrameCodec` | pub |  |
+| [`new`](src/codec.rs) | method | `TakFrameCodec` | pub | Creates a codec with no partially read frame header. |
 | [`decode`](src/codec.rs) | trait impl method | `Decoder for TakFrameCodec` | trait |  |
 | [`encode`](src/codec.rs) | trait impl method | `Encoder<BytesMut> for TakFrameCodec` | trait |  |
 | [`decode_varint`](src/codec.rs) | fn |  | pub(crate) | Decode a protobuf-style varint from the buffer. |
