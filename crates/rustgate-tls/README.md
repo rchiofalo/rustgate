@@ -163,8 +163,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_tls["rustgate-tls"]
@@ -203,8 +204,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-tls"]
@@ -301,11 +303,11 @@ No functions: this module only declares types, constants or child modules.
 |---|---|---|---|---|
 | [`from_str_version`](src/config.rs) | method | `TlsMinVersion` | pub | Parse a version string into a `TlsMinVersion`. |
 | [`protocol_versions`](src/config.rs) | method | `TlsMinVersion` | private | Return the `rustls` protocol versions matching this minimum. |
-| [`from_pem`](src/config.rs) | method | `TlsConfig` | pub |  |
+| [`from_pem`](src/config.rs) | method | `TlsConfig` | pub | Builds a TLS configuration from the server certificate chain, its private key and the client CA bundle. |
 | [`with_crl_warn_stale`](src/config.rs) | method | `TlsConfig` | pub | Control whether stale CRL warnings are emitted. |
 | [`with_crls`](src/config.rs) | method | `TlsConfig` | pub | Load Certificate Revocation Lists from PEM data. |
 | [`with_tls_min_version`](src/config.rs) | method | `TlsConfig` | pub | Set the minimum TLS protocol version. |
-| [`build_server_config`](src/config.rs) | method | `TlsConfig` | pub |  |
+| [`build_server_config`](src/config.rs) | method | `TlsConfig` | pub | Builds a `rustls::ServerConfig` that requires client certificates checked against the CA store and CRLs. |
 | [`build_server_config_with_verifier`](src/config.rs) | method | `TlsConfig` | pub | Build a `rustls::ServerConfig` using a custom client certificate verifier. |
 | [`build_default_verifier`](src/config.rs) | method | `TlsConfig` | pub | Build the default `WebPkiClientVerifier` from the configured CA store and CRLs. |
 | [`build_dynamic_crl_verifier`](src/config.rs) | method | `TlsConfig` | pub | Build a hot-swappable client-cert verifier backed by `crl_store`. |
@@ -384,7 +386,7 @@ No functions: this module only declares types, constants or child modules.
 | [`bind_with_server_config`](src/listener.rs) | async method | `TlsListener` | pub | Bind a TLS listener with a pre-built `ServerConfig`. |
 | [`set_on_handshake_error`](src/listener.rs) | method | `TlsListener` | pub | Register a callback invoked whenever a TLS handshake fails. |
 | [`set_on_handshake_duration`](src/listener.rs) | method | `TlsListener` | pub | Register a callback invoked after every handshake attempt with the measured duration and an outcome label (`"success"` / `"failure"`). |
-| [`local_addr`](src/listener.rs) | method | `TlsListener` | pub |  |
+| [`local_addr`](src/listener.rs) | method | `TlsListener` | pub | Returns the local address the listener is bound to, including an OS-assigned port. |
 | [`accept`](src/listener.rs) | async method | `TlsListener` | pub | Accept a new mTLS connection. |
 | [`extract_client_identity`](src/listener.rs) | method | `TlsListener` | private |  |
 
@@ -403,12 +405,12 @@ No functions: this module only declares types, constants or child modules.
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`default`](src/plaintext.rs) | trait impl method | `Default for PlaintextIdentityConfig` | trait |  |
-| [`identity`](src/plaintext.rs) | method | `PlaintextSession` | pub |  |
-| [`peer_addr`](src/plaintext.rs) | method | `PlaintextSession` | pub |  |
+| [`identity`](src/plaintext.rs) | method | `PlaintextSession` | pub | Returns the synthetic identity assigned to this plaintext connection. |
+| [`peer_addr`](src/plaintext.rs) | method | `PlaintextSession` | pub | Returns the remote address of the connected client. |
 | [`into_split`](src/plaintext.rs) | method | `PlaintextSession` | pub | Split into a standard tokio read/write pair. |
 | [`fmt`](src/plaintext.rs) | trait impl method | `Debug for PlaintextListener` | trait |  |
 | [`bind`](src/plaintext.rs) | async method | `PlaintextListener` | pub | Bind to the given address. |
-| [`local_addr`](src/plaintext.rs) | method | `PlaintextListener` | pub |  |
+| [`local_addr`](src/plaintext.rs) | method | `PlaintextListener` | pub | Returns the local address the listener is bound to, including an OS-assigned port. |
 | [`accept`](src/plaintext.rs) | async method | `PlaintextListener` | pub | Accept a new plaintext TCP connection. |
 
 </details>
@@ -473,17 +475,17 @@ No functions: this module only declares types, constants or child modules.
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`new`](src/session.rs) | method | `AuthenticatedSession` | pub(crate) |  |
-| [`identity`](src/session.rs) | method | `AuthenticatedSession` | pub |  |
-| [`identity_arc`](src/session.rs) | method | `AuthenticatedSession` | pub |  |
-| [`peer_addr`](src/session.rs) | method | `AuthenticatedSession` | pub |  |
-| [`split`](src/session.rs) | method | `AuthenticatedSession` | pub |  |
+| [`identity`](src/session.rs) | method | `AuthenticatedSession` | pub | Returns the identity extracted from the client certificate. |
+| [`identity_arc`](src/session.rs) | method | `AuthenticatedSession` | pub | Returns a shared handle to the client identity without cloning the identity itself. |
+| [`peer_addr`](src/session.rs) | method | `AuthenticatedSession` | pub | Returns the remote address of the connected client. |
+| [`split`](src/session.rs) | method | `AuthenticatedSession` | pub | Splits the session into independent read and write halves that share the client identity. |
 | [`poll_read`](src/session.rs) | trait impl method | `AsyncRead for AuthenticatedSession` | trait |  |
 | [`poll_write`](src/session.rs) | trait impl method | `AsyncWrite for AuthenticatedSession` | trait |  |
 | [`poll_flush`](src/session.rs) | trait impl method | `AsyncWrite for AuthenticatedSession` | trait |  |
 | [`poll_shutdown`](src/session.rs) | trait impl method | `AsyncWrite for AuthenticatedSession` | trait |  |
-| [`identity`](src/session.rs) | method | `SessionReader` | pub |  |
+| [`identity`](src/session.rs) | method | `SessionReader` | pub | Returns the identity of the client this read half belongs to. |
 | [`poll_read`](src/session.rs) | trait impl method | `AsyncRead for SessionReader` | trait |  |
-| [`identity`](src/session.rs) | method | `SessionWriter` | pub |  |
+| [`identity`](src/session.rs) | method | `SessionWriter` | pub | Returns the identity of the client this write half belongs to. |
 | [`poll_write`](src/session.rs) | trait impl method | `AsyncWrite for SessionWriter` | trait |  |
 | [`poll_flush`](src/session.rs) | trait impl method | `AsyncWrite for SessionWriter` | trait |  |
 | [`poll_shutdown`](src/session.rs) | trait impl method | `AsyncWrite for SessionWriter` | trait |  |

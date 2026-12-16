@@ -69,15 +69,17 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_client["rustgate-client"]
   c_rustgate_2d_client --> c_rustgate_2d_core["rustgate-core"]
   c_rustgate_2d_client --> c_rustgate_2d_transport["rustgate-transport"]
   class c_rustgate_2d_client ops
-  class c_rustgate_2d_core,c_rustgate_2d_transport foundation
+  class c_rustgate_2d_transport routing
+  class c_rustgate_2d_core foundation
   class c_rustgate_2d_client focus
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
   click c_rustgate_2d_transport href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-transport/README.md" "Open the rustgate-transport README"
@@ -98,8 +100,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-client"]

@@ -18,6 +18,8 @@
 //!   gauge that the readiness probe maintains as a side effect.
 //! * [`acl_config`] — JSON deserialization for the group ACL policy file.
 //! * [`acl_reloader`] — Polling-driven hot-reload for the on-disk ACL file.
+//! * [`http_response`] — Shared `{"data": ...}` / `{"error": ...}` JSON
+//!   response helpers used by every management API surface.
 //! * [`acl_api`] — REST API for runtime ACL CRUD mounted under `/api/acl/`.
 //! * `missions_api` — REST API for the lightweight TAK Data Packages
 //!   endpoint (Feature 17 of #860) mounted under `/api/packages/`.
@@ -38,6 +40,7 @@ pub mod acl_reloader;
 #[cfg(feature = "correlation")]
 pub mod correlation;
 pub mod error;
+pub mod http_response;
 #[cfg(feature = "management-api")]
 pub mod management_api;
 #[cfg(feature = "marti-compat")]
@@ -72,7 +75,7 @@ pub use server::VideoApiHandler;
 pub use server::{
     AclApiHandler, CheckStatus, DEFAULT_MAX_HTTP_CONNECTIONS, DependencyCheck, HealthState,
     MgmtApiHandler, ReadinessReport, ReadinessState, RouterSlot, cert_expiry_seconds, init,
-    register_metrics, serve,
+    register_metrics, serve, serve_on_listener,
 };
 #[cfg(feature = "video")]
 pub use video::{DEFAULT_VIDEO_TTL, VideoEntry, VideoStreamCatalog};

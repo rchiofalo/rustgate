@@ -23,7 +23,7 @@ use std::time::{Duration, SystemTime};
 
 use rustgate_core::PeerId;
 use rustgate_resilience::circuit::{
-    CircuitBreaker, OnStateChange, STATE_CLOSED, STATE_HALF_OPEN, STATE_OPEN,
+    CircuitBreaker, OnStateChange, ProbePermit, STATE_CLOSED, STATE_HALF_OPEN, STATE_OPEN,
 };
 
 use crate::config::PeerConfig;
@@ -478,9 +478,8 @@ impl PeerHandle {
     /// and translates the numeric state into the JSON-stable enum
     /// [`CircuitState`]. This is an observation-only call and does
     /// **not** drive Open → HalfOpen transitions; that contract is
-    /// owned by [`PeerHandle::is_available`] (which is the canonical
-    /// "should I send" gate the federation send loop calls before
-    /// every dispatch).
+    /// owned by [`PeerHandle::admit`] (the admission the
+    /// federation send loop makes immediately before each dispatch).
     pub fn circuit_state(&self) -> CircuitState {
         match self.circuit.state_value() {
             STATE_CLOSED => CircuitState::Closed,
@@ -495,19 +494,57 @@ impl PeerHandle {
         }
     }
 
-    /// Check if the peer is available for sending.
+    /// Check whether a send to this peer would be admitted right now,
+    /// without admitting one.
+    ///
+    /// `true` when the peer is connected and the breaker's
+    /// [`would_allow`](CircuitBreaker::would_allow) says a request would
+    /// pass: the circuit is Closed, or Open with its cooldown elapsed,
+    /// or HalfOpen with a free probe slot (or a full probe window that
+    /// has expired).
+    ///
+    /// Changes no state: it takes no probe slot, drives no transition
+    /// and notifies no observer, so it may be called any number of
+    /// times. Use it wherever the question is "could this peer take
+    /// traffic?" (peer selection, standby promotion, status). The
+    /// answer is a snapshot: a concurrent send may take the probe slot
+    /// first, so a later [`admit`](Self::admit) can still refuse.
+    #[must_use]
+    pub fn would_be_available(&self) -> bool {
+        self.is_connected() && self.circuit.would_allow()
+    }
+
+    /// Admit one send to this peer, or return `None` if the peer is
+    /// disconnected or its circuit breaker refuses.
     ///
     /// Composes the connection-state gate (`is_connected`) with the
-    /// shared breaker's `allow_request` admission decision; the latter
-    /// drives the lazy Open → HalfOpen transition when the cooldown
-    /// has elapsed. This is the canonical pre-send gate the federation
-    /// dispatcher loop calls.
-    pub fn is_available(&self) -> bool {
-        self.is_connected() && self.circuit.allow_request()
+    /// breaker's [`try_acquire`](CircuitBreaker::try_acquire). This is
+    /// **not** a query: once the cooldown of an Open circuit has elapsed
+    /// it moves the circuit to HalfOpen and the permit takes the peer's
+    /// only probe slot, and while that permit is held every further call
+    /// returns `None`.
+    ///
+    /// End the permit with [`ProbePermit::success`] or
+    /// [`ProbePermit::failure`] once the send's result is known. A permit
+    /// dropped unreported (the send was never made, or the forwarding
+    /// future was cancelled while the send was parked on a full outbound
+    /// queue) hands its slot back. A result counts for the rest of the
+    /// HalfOpen episode that admitted it, but frees a slot only in its
+    /// own probe window. Call this as the last gate before the
+    /// send, after every filter that can still skip the peer. To ask
+    /// without admitting, use
+    /// [`would_be_available`](Self::would_be_available).
+    pub fn admit(&self) -> Option<ProbePermit<'_>> {
+        if !self.is_connected() {
+            return None;
+        }
+        self.circuit.try_acquire()
     }
 
     /// Record a successful send, resetting the circuit breaker.
     ///
+    /// For a result with no admission behind it; a send admitted with
+    /// [`admit`](Self::admit) reports through its permit instead.
     /// Delegates to [`CircuitBreaker::record_success`]; returns `true`
     /// when the circuit recovered (HalfOpen → Closed), matching the
     /// pre-#795 contract the federation dispatcher's audit-emit path
@@ -518,6 +555,8 @@ impl PeerHandle {
 
     /// Record a send failure, potentially tripping the circuit breaker.
     ///
+    /// For a result with no admission behind it; a send admitted with
+    /// [`admit`](Self::admit) reports through its permit instead.
     /// Delegates to [`CircuitBreaker::record_failure`]; returns `true`
     /// when this failure tripped the circuit (Closed → Open OR
     /// HalfOpen probe failure → Open). The lifetime trip counter is
@@ -1015,7 +1054,7 @@ mod tests {
             assert!(!handle.record_failure());
         }
         assert_eq!(handle.circuit_state(), CircuitState::Closed);
-        assert!(handle.is_available());
+        assert!(handle.admit().is_some());
     }
 
     #[test]
@@ -1027,7 +1066,7 @@ mod tests {
         assert!(!handle.record_failure());
         assert!(handle.record_failure()); // 3rd failure trips it
         assert_eq!(handle.circuit_state(), CircuitState::Open);
-        assert!(!handle.is_available());
+        assert!(handle.admit().is_none());
         assert_eq!(handle.circuit_trip_count(), 1);
     }
 
@@ -1040,11 +1079,10 @@ mod tests {
         assert!(handle.record_failure());
 
         // With a 0-second cooldown, the next admission decision drives
-        // Open → HalfOpen. Post-#795 the canonical driver is
-        // `is_available()` (which calls the shared breaker's
-        // `allow_request`); `circuit_state()` is now an
-        // observation-only read that does not mutate state.
-        assert!(handle.is_available());
+        // Open → HalfOpen. The canonical driver is `admit()` (which
+        // calls the shared breaker's `try_acquire`); `circuit_state()`
+        // is an observation-only read that does not mutate state.
+        let _probe = handle.admit().expect("cooldown elapsed");
         assert_eq!(handle.circuit_state(), CircuitState::HalfOpen);
     }
 
@@ -1056,13 +1094,13 @@ mod tests {
         let _ = handle.record_failure();
         // Drive the Open → HalfOpen transition through the canonical
         // admission gate.
-        assert!(handle.is_available());
+        let probe = handle.admit().expect("cooldown elapsed");
         assert_eq!(handle.circuit_state(), CircuitState::HalfOpen);
 
         // Success closes the circuit.
-        assert!(handle.record_success());
+        assert!(probe.success());
         assert_eq!(handle.circuit_state(), CircuitState::Closed);
-        assert!(handle.is_available());
+        assert!(handle.admit().is_some());
     }
 
     #[test]
@@ -1072,17 +1110,101 @@ mod tests {
 
         let _ = handle.record_failure();
         // Drive into HalfOpen via the admission gate.
-        assert!(handle.is_available());
+        let probe = handle.admit().expect("cooldown elapsed");
         assert_eq!(handle.circuit_state(), CircuitState::HalfOpen);
 
         // Failure in HalfOpen reopens the circuit (trip count goes to 2).
-        assert!(handle.record_failure());
+        assert!(probe.failure());
         assert_eq!(handle.circuit_trip_count(), 2);
         // The post-failure observation is Open (no auto-transition on
-        // read). The next `is_available()` would drive HalfOpen again
+        // read). The next `admit()` would drive HalfOpen again
         // because the cooldown is 0; we leave it Open here so the test
         // pins the observe-only contract.
         assert_eq!(handle.circuit_state(), CircuitState::Open);
+    }
+
+    /// The read-only check may be repeated without limit: it never
+    /// drives Open → HalfOpen and never takes the probe slot, so the
+    /// admission that follows still finds the slot free (#1887).
+    #[test]
+    fn would_be_available_changes_no_breaker_state() {
+        let handle = PeerHandle::with_circuit_breaker(test_config(), 1, 0);
+        assert!(!handle.would_be_available(), "disconnected");
+        handle.mark_connected();
+        for _ in 0..1_000 {
+            assert!(handle.would_be_available(), "closed");
+        }
+        assert_eq!(handle.circuit_state(), CircuitState::Closed);
+
+        // Tripped with a zero cooldown: due a probe at once.
+        assert!(handle.record_failure());
+        for _ in 0..1_000 {
+            assert!(handle.would_be_available(), "open, cooldown elapsed");
+        }
+        assert_eq!(
+            handle.circuit_state(),
+            CircuitState::Open,
+            "asking drove no transition"
+        );
+        assert_eq!(handle.circuit_trip_count(), 1);
+
+        // The admission is still there to be taken, once.
+        let probe = handle.admit().expect("due a probe");
+        assert_eq!(handle.circuit_state(), CircuitState::HalfOpen);
+        assert!(probe.success());
+        assert_eq!(handle.circuit_state(), CircuitState::Closed);
+    }
+
+    /// An open circuit that is not yet due a probe is unavailable to
+    /// both the check and the admission.
+    #[test]
+    fn would_be_available_is_false_during_the_cooldown() {
+        let handle = PeerHandle::with_circuit_breaker(test_config(), 1, 60);
+        handle.mark_connected();
+        assert!(handle.record_failure());
+        assert!(!handle.would_be_available());
+        assert!(handle.admit().is_none());
+        assert_eq!(handle.circuit_state(), CircuitState::Open);
+    }
+
+    /// `admit` admits: on a circuit due a probe its permit takes the
+    /// only slot, and until that permit is reported or dropped every
+    /// further call is refused. Dropping it hands the slot back without
+    /// a verdict. The cooldown is a real second because a zero-length
+    /// probe window expires at once and would admit the second call
+    /// anyway.
+    #[test]
+    fn admit_takes_the_only_slot_and_a_dropped_permit_hands_it_back() {
+        let handle = PeerHandle::with_circuit_breaker(test_config(), 1, 1);
+        handle.mark_connected();
+        assert!(handle.record_failure());
+        std::thread::sleep(Duration::from_millis(1_100));
+
+        assert!(handle.would_be_available());
+        let probe = handle.admit().expect("admitted as the probe");
+        assert!(probe.is_probe());
+        assert_eq!(handle.circuit_state(), CircuitState::HalfOpen);
+        assert!(!handle.would_be_available(), "the slot is taken");
+        assert!(handle.admit().is_none(), "a second admission is refused");
+
+        drop(probe);
+        assert_eq!(
+            handle.circuit_state(),
+            CircuitState::HalfOpen,
+            "a release is no verdict: the state is unchanged"
+        );
+        assert_eq!(handle.circuit_trip_count(), 1);
+        assert!(handle.would_be_available(), "the slot is free again");
+        let probe = handle.admit().expect("the slot is free again");
+        assert!(probe.success());
+        assert_eq!(handle.circuit_state(), CircuitState::Closed);
+
+        // A permit taken while Closed holds no slot; releasing it is
+        // harmless.
+        let closed = handle.admit().expect("closed");
+        assert!(!closed.is_probe());
+        closed.release();
+        assert_eq!(handle.circuit_state(), CircuitState::Closed);
     }
 
     #[test]
@@ -1108,14 +1230,14 @@ mod tests {
     #[test]
     fn disconnected_peer_is_not_available() {
         let handle = PeerHandle::new(test_config());
-        assert!(!handle.is_available());
+        assert!(handle.admit().is_none());
     }
 
     #[test]
     fn connected_peer_with_closed_circuit_is_available() {
         let handle = PeerHandle::new(test_config());
         handle.mark_connected();
-        assert!(handle.is_available());
+        assert!(handle.admit().is_some());
     }
 
     #[test]
@@ -1165,7 +1287,7 @@ mod tests {
         let _ = handle.record_failure();
         // Circuit is open with 1-hour timeout — should stay Open
         assert_eq!(handle.circuit_state(), CircuitState::Open);
-        assert!(!handle.is_available());
+        assert!(handle.admit().is_none());
     }
 
     #[test]

@@ -69,8 +69,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_nats["rustgate-nats"]
@@ -82,8 +83,10 @@ flowchart LR
   c_rustgate_2d_nats --> c_rustgate_2d_resilience["rustgate-resilience"]
   c_rustgate_2d_nats --> c_rustgate_2d_router["rustgate-router"]
   class c_rustgate_2d_admin,c_rustgate_2d_server ops
-  class c_rustgate_2d_nats,c_rustgate_2d_proto transports
-  class c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_resilience,c_rustgate_2d_router foundation
+  class c_rustgate_2d_nats transports
+  class c_rustgate_2d_router routing
+  class c_rustgate_2d_proto codecs
+  class c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_resilience foundation
   class c_rustgate_2d_nats focus
   click c_rustgate_2d_admin href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-admin/README.md" "Open the rustgate-admin README"
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
@@ -109,8 +112,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-nats"]
@@ -197,7 +201,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`new`](src/publisher.rs) | method | `NatsPublisher` | pub |  |
+| [`new`](src/publisher.rs) | method | `NatsPublisher` | pub | Creates a publisher on `client` using `config`, with no backpressure gate attached. |
 | [`with_backpressure`](src/publisher.rs) | method | `NatsPublisher` | pub | Attach a shared `BackpressureGate` so NATS egress participates in global admission control. |
 | [`client`](src/publisher.rs) | method | `NatsPublisher` | pub | Return a clone of the underlying NATS client handle. |
 | [`is_connected`](src/publisher.rs) | method | `NatsPublisher` | pub | Returns `true` when the NATS connection is fully established. |
@@ -250,7 +254,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/subscriber.rs) | trait impl method | `Debug for NatsSubscriber` | trait |  |
-| [`new`](src/subscriber.rs) | method | `NatsSubscriber` | pub |  |
+| [`new`](src/subscriber.rs) | method | `NatsSubscriber` | pub | Creates a subscriber on `client` using `config`, with no callbacks or forwarders installed. |
 | [`with_latency_callback`](src/subscriber.rs) | method | `NatsSubscriber` | pub | Register a callback that observes the wall-clock duration of every `consumer.info()` poll, including ones that returned an error. |
 | [`with_lag_callback`](src/subscriber.rs) | method | `NatsSubscriber` | pub | Register a callback that will receive a `LagSnapshot` every `interval` while the subscriber is running. |
 | [`with_nats_publish`](src/subscriber.rs) | method | `NatsSubscriber` | pub | Wire an optional NATS-publish forward callback fired after the router applies any Send-PEP obligations. |

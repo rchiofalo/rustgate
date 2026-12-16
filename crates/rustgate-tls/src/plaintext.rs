@@ -45,10 +45,12 @@ pub struct PlaintextSession {
 }
 
 impl PlaintextSession {
+    /// Returns the synthetic identity assigned to this plaintext connection.
     pub fn identity(&self) -> &Identity {
         &self.identity
     }
 
+    /// Returns the remote address of the connected client.
     pub fn peer_addr(&self) -> SocketAddr {
         self.peer_addr
     }
@@ -105,6 +107,11 @@ impl PlaintextListener {
         })
     }
 
+    /// Returns the local address the listener is bound to, including an OS-assigned port.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the socket address cannot be read.
     pub fn local_addr(&self) -> Result<SocketAddr> {
         self.tcp_listener
             .local_addr()

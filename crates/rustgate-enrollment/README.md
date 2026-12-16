@@ -66,8 +66,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_enrollment["rustgate-enrollment"]
@@ -102,8 +103,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-enrollment"]
@@ -218,7 +220,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-191 functions in 23 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+193 functions in 23 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -395,10 +397,11 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>handlers::sign</code> (<code>src/handlers/sign.rs</code>): 3 functions</summary>
+<summary><code>handlers::sign</code> (<code>src/handlers/sign.rs</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`client_uid_param`](src/handlers/sign.rs) | fn |  | private | The `clientUID` query parameter (or the legacy `clientUid` spelling), truncated to 128 chars; empty when neither is present. |
 | [`handle_tls_config`](src/handlers/sign.rs) | fn |  | pub(crate) | Handle the `/Marti/api/tls/config` endpoint. |
 | [`handle_sign_client_v1`](src/handlers/sign.rs) | async fn |  | pub(crate) | signClient v1 — returns a PKCS#12 (.p12) bundle for legacy clients. |
 | [`handle_sign_client_v2`](src/handlers/sign.rs) | async fn |  | pub(crate) | signClient v2 — returns signed certificate as JSON or XML. |
@@ -406,7 +409,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>handlers::util</code> (<code>src/handlers/util.rs</code>): 7 functions</summary>
+<summary><code>handlers::util</code> (<code>src/handlers/util.rs</code>): 5 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -414,9 +417,7 @@ No functions: this module only declares types, constants or child modules.
 | [`utf8_char_len`](src/handlers/util.rs) | fn |  | private | Byte-length of the UTF-8 code point whose leading byte is `b`. |
 | [`build_response`](src/handlers/util.rs) | fn |  | pub(crate) | Build an HTTP response with the given status, content type, and body. |
 | [`extract_param`](src/handlers/util.rs) | fn |  | pub(crate) | Extract a named parameter from a URL query string. |
-| [`percent_decode`](src/handlers/util.rs) | fn |  | pub(crate) | Decode percent-encoded (URL-encoded) strings. |
-| [`decode_hex_pair`](src/handlers/util.rs) | fn |  | private |  |
-| [`hex_nibble`](src/handlers/util.rs) | fn |  | private |  |
+| [`malformed_param_response`](src/handlers/util.rs) | fn |  | pub(crate) | 400 response for a query parameter whose value is not valid percent-encoded UTF-8. |
 
 </details>
 
@@ -540,12 +541,12 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>server</code> (<code>src/server.rs</code>): 12 functions</summary>
+<summary><code>server</code> (<code>src/server.rs</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/server.rs) | trait impl method | `Debug for EnrollmentServer` | trait |  |
-| [`new`](src/server.rs) | method | `EnrollmentServer` | pub |  |
+| [`new`](src/server.rs) | method | `EnrollmentServer` | pub | Creates an enrollment server that signs CSRs with `signer` and authenticates signing, upload and revocation requests with `credentials`. |
 | [`with_rate_limit`](src/server.rs) | method | `EnrollmentServer` | pub | Override the per-IP CSR signing rate limit. |
 | [`with_rate_limit_callback`](src/server.rs) | method | `EnrollmentServer` | pub | Register a callback fired whenever a CSR signing request is rejected for exceeding the per-IP rate limit. |
 | [`with_contacts_provider`](src/server.rs) | method | `EnrollmentServer` | pub | Set the contacts provider for Marti API compatibility endpoints. |
@@ -553,6 +554,9 @@ No functions: this module only declares types, constants or child modules.
 | [`with_revocation`](src/server.rs) | method | `EnrollmentServer` | pub | Enable certificate revocation and CRL generation. |
 | [`with_est`](src/server.rs) | method | `EnrollmentServer` | pub | Enable EST (RFC 7030) enrollment endpoints. (`cfg(feature = "est")`) |
 | [`run`](src/server.rs) | async method | `EnrollmentServer` | pub | Run the enrollment HTTPS server. |
+| [`run_on_listener`](src/server.rs) | async method | `EnrollmentServer` | pub | Like `run`, on a listener the caller has already bound. |
+| [`tls_acceptor`](src/server.rs) | method | `EnrollmentServer` | private | The TLS acceptor for the enrollment listener, after the F-40 precondition check described on `run`. |
+| [`serve`](src/server.rs) | async method | `EnrollmentServer` | private | Accept enrollment connections on `listener`. |
 | [`handle_request`](src/server.rs) | async fn |  | private | Route an incoming HTTP request to the appropriate handler. |
 | [`route_est`](src/server.rs) | async fn |  | private | Route EST (RFC 7030) requests to the appropriate handler. (`cfg(feature = "est")`) |
 | [`build_server_tls_config`](src/server.rs) | fn |  | private | Build a server-only TLS configuration for the enrollment HTTPS endpoint. |

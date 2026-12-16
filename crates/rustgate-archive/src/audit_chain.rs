@@ -236,7 +236,7 @@ impl<W: Write> HashChainWriter<W> {
         let mut hasher = Sha256::new();
         hasher.update(self.prev.as_bytes());
         hasher.update(&canonical);
-        let digest = hex_encode(&hasher.finalize());
+        let digest = hex::encode(hasher.finalize());
         let _ = map.insert(
             "prev_sha256".to_string(),
             serde_json::Value::String(self.prev.clone()),
@@ -280,16 +280,6 @@ impl<W: Write> Write for HashChainWriter<W> {
     fn flush(&mut self) -> io::Result<()> {
         self.inner.flush()
     }
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        s.push(HEX[(b >> 4) as usize] as char);
-        s.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    s
 }
 
 /// Result of verifying a hash-chained audit log.
@@ -475,7 +465,7 @@ pub fn verify_audit_log(path: &Path) -> Result<VerifyReport, VerifyError> {
         let mut hasher = Sha256::new();
         hasher.update(prev.as_bytes());
         hasher.update(&canonical);
-        let expected = hex_encode(&hasher.finalize());
+        let expected = hex::encode(hasher.finalize());
         if expected != actual_hash {
             return Err(VerifyError::HashMismatch {
                 line: line_no,
@@ -971,6 +961,25 @@ mod tests {
             w.write_all(b"\n").unwrap();
         }
         w.flush().unwrap();
+    }
+
+    /// Pins the on-disk hash format: lowercase hex, no separators. The
+    /// digest string is persisted and also fed into the next record's
+    /// hash as `prev`, so any change to the encoding (case included)
+    /// would make every existing audit log fail verification.
+    #[test]
+    fn chain_hash_is_persisted_as_lowercase_hex() {
+        let mut out = Vec::new();
+        let mut w = HashChainWriter::new(&mut out, GENESIS_PREV.to_string());
+        w.write_all(b"{\"event\":\"a\",\"n\":1}\n").unwrap();
+        w.flush().unwrap();
+        let tip = w.tip().to_string();
+        assert_eq!(
+            tip,
+            "3a396306f42156f46d3c6c184378773813e0e9c76341713265f018d247abf9d7"
+        );
+        let line = String::from_utf8(out).unwrap();
+        assert!(line.contains(&format!("\"sha256\":\"{tip}\"")), "{line}");
     }
 
     #[test]
@@ -1628,7 +1637,7 @@ mod tests {
         let mut hasher = Sha256::new();
         hasher.update(GENESIS_PREV.as_bytes());
         hasher.update(&rec1_canonical);
-        let rec1_hash = hex_encode(&hasher.finalize());
+        let rec1_hash = hex::encode(hasher.finalize());
         let rec1 = format!(
             r#"{{"event":"legacy-a","prev_sha256":"{}","sha256":"{}"}}"#,
             GENESIS_PREV, rec1_hash
@@ -1689,7 +1698,7 @@ mod tests {
         let mut hasher = Sha256::new();
         hasher.update(line1_hash.as_bytes());
         hasher.update(&canonical);
-        let replacement_hash = hex_encode(&hasher.finalize());
+        let replacement_hash = hex::encode(hasher.finalize());
         let _ = replacement_map.insert(
             "prev_sha256".to_string(),
             serde_json::Value::String(line1_hash.to_string()),
@@ -1755,7 +1764,7 @@ mod tests {
         let mut hasher = Sha256::new();
         hasher.update(line1_hash.as_bytes());
         hasher.update(&canonical);
-        let bad_hash = hex_encode(&hasher.finalize());
+        let bad_hash = hex::encode(hasher.finalize());
         let _ = bad_map.insert(
             "prev_sha256".to_string(),
             serde_json::Value::String(line1_hash.to_string()),

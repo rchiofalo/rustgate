@@ -68,8 +68,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_asterix["rustgate-asterix"]
@@ -98,8 +99,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-asterix"]
@@ -127,7 +129,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-88 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+85 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -230,7 +232,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>entity</code> (<code>src/entity.rs</code>): 19 functions</summary>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 16 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -247,9 +249,6 @@ No functions: this module only declares types, constants or child modules.
 | [`parse_uid`](src/entity.rs) | fn |  | private | Recover SAC/SIC/track number from an `asterix-<sac>-<sic>-<track>` UID. |
 | [`sac_sic_track_from_attrs`](src/entity.rs) | fn |  | private | Recover SAC/SIC/track number from the attribute bag carry. |
 | [`velocity_to_cartesian`](src/entity.rs) | fn |  | private | Resolve the canonical `Velocity` back to wire-format Cartesian `(vx, vy)` in m/s. |
-| [`attr_int`](src/entity.rs) | fn |  | private | Look up an integer attribute under the `asterix.<key>` namespace. |
-| [`attr_float`](src/entity.rs) | fn |  | private | Look up a float attribute under the `asterix.<key>` namespace. |
-| [`attr_bool`](src/entity.rs) | fn |  | private | Look up a boolean attribute under the `asterix.<key>` namespace. |
 | [`clamp_to_i32`](src/entity.rs) | fn |  | private | Clamp an `f64` to the `i32` envelope without panicking on values outside the representable range. |
 | [`clamp_to_i16`](src/entity.rs) | fn |  | private | Clamp an `f64` to the `i16` envelope. |
 | [`asterix_category_supported`](src/entity.rs) | fn |  | pub | Returns `true` for ASTERIX category bytes this codec maps into the `Entity` shape. |

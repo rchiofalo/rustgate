@@ -56,9 +56,12 @@ use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Method, Response, StatusCode};
 use rustgate_archive::audit_chain::verify_audit_log;
+use rustgate_core::url::decode_path_segment;
 use serde::Serialize;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
+
+use crate::http_response::{internal_error_response, json_error, json_ok};
 
 /// JSON payload for `GET /api/config`. Mirrors the running CLI shape
 /// with secret fields redacted. The `rustgate-server` wiring builds
@@ -291,37 +294,8 @@ struct SuccessResponse<T: Serialize> {
     data: T,
 }
 
-#[derive(Serialize)]
-struct ErrorResponse<'a> {
-    error: &'a str,
-}
-
-fn internal_error_response() -> Response<Full<Bytes>> {
-    let mut resp = Response::new(Full::new(Bytes::from("internal server error")));
-    *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
-    resp
-}
-
-fn json_ok<T: Serialize>(data: &T) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&SuccessResponse { data }).unwrap_or_default();
-    Response::builder()
-        .status(StatusCode::OK)
-        .header("content-type", "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
-}
-
 fn json_status<T: Serialize>(status: StatusCode, data: &T) -> Response<Full<Bytes>> {
     let body = serde_json::to_vec(&SuccessResponse { data }).unwrap_or_default();
-    Response::builder()
-        .status(status)
-        .header("content-type", "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
-}
-
-fn json_error(status: StatusCode, message: &str) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&ErrorResponse { error: message }).unwrap_or_default();
     Response::builder()
         .status(status)
         .header("content-type", "application/json")
@@ -415,8 +389,15 @@ async fn route(method: &Method, path: &str, state: &ManagementApiState) -> Respo
         if rest.contains('/') {
             return json_error(StatusCode::NOT_FOUND, "not found");
         }
-        return match method {
-            &Method::GET => client_detail_handler(rest, state).await,
+        // The CN is a percent-encoded path segment, decoded as the
+        // disconnect routes decode it, so a CN with a space is found here
+        // under the same spelling that disconnects it.
+        return match (method, decode_path_segment(rest)) {
+            (&Method::GET, Ok(cn)) => client_detail_handler(&cn, state).await,
+            (&Method::GET, Err(e)) => json_error(
+                StatusCode::BAD_REQUEST,
+                &format!("invalid client CN in path: {e}"),
+            ),
             _ => json_error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed"),
         };
     }
@@ -626,10 +607,10 @@ mod tests {
             })),
             client_detail: Some(Arc::new(|cn| {
                 Box::pin(async move {
-                    if cn == "alice" {
+                    if cn == "alice" || cn == "Team Alpha 7" {
                         Some(ClientDetail {
                             snapshot: ClientSnapshot {
-                                cn: "alice".into(),
+                                cn: cn.clone(),
                                 fingerprint: "abc".into(),
                                 connected_at: Some("2026-05-08T12:00:00Z".into()),
                                 bytes_rx: Some(1024),
@@ -835,6 +816,40 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// The CN is percent-decoded, as the disconnect routes decode it, so
+    /// a client named `Team Alpha 7` is found at `Team%20Alpha%207`.
+    #[tokio::test]
+    async fn client_detail_decodes_the_cn() {
+        let state = state_with_full_providers(None);
+        let resp = handle_request(
+            &Method::GET,
+            "/api/clients/Team%20Alpha%207",
+            Some(&auth_header()),
+            &state,
+        )
+        .await
+        .unwrap();
+        let (status, body) = body_text(resp).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"cn\":\"Team Alpha 7\""), "{body}");
+    }
+
+    #[tokio::test]
+    async fn client_detail_rejects_a_malformed_escape() {
+        let state = state_with_full_providers(None);
+        let resp = handle_request(
+            &Method::GET,
+            "/api/clients/alice%G1",
+            Some(&auth_header()),
+            &state,
+        )
+        .await
+        .unwrap();
+        let (status, body) = body_text(resp).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body.contains("invalid client CN in path"), "{body}");
     }
 
     #[tokio::test]

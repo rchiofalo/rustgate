@@ -221,6 +221,7 @@ Get a specific peer connection by ID.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Peer status object |
+| `400 Bad Request` | `{"error": "invalid connection id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "connection not found"}` |
 
 ```bash
@@ -228,6 +229,8 @@ curl http://localhost:9090/api/federation/connections/peer-1
 ```
 
 ### Federates (Peer Management)
+
+The `{id}` in every `/api/federation/federates/{id}` and `/api/federation/connections/{id}` route is a percent-encoded UTF-8 path segment, decoded as for certificate CNs: send a space as `%20` (`Field%20Server%201`), `+` is a literal plus, and a `/` inside an id is sent as `%2F`. A malformed escape or a segment that does not decode to UTF-8 is refused with `400` (`invalid federate id in path: ...` or `invalid connection id in path: ...`).
 
 #### GET /api/federation/federates
 
@@ -317,6 +320,7 @@ Get details for a specific federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Federate info object |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -352,6 +356,7 @@ All fields are optional.
 |--------|-------------|
 | `200 OK` | Updated federate info object |
 | `400 Bad Request` | `{"error": "invalid JSON: ..."}` |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -375,6 +380,7 @@ Remove a federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | `{"data": {"deleted": "peer-1"}}` |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -396,6 +402,7 @@ Enable a federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Updated federate info object (with `"enabled": true`) |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -417,6 +424,7 @@ Disable a federate.
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Updated federate info object (with `"enabled": false`) |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -445,6 +453,7 @@ Set the routing mode for a federate.
 |--------|-------------|
 | `200 OK` | Updated federate info object |
 | `400 Bad Request` | `{"error": "invalid JSON: ..."}` |
+| `400 Bad Request` | `{"error": "invalid federate id in path: ..."}`: the id is not valid percent-encoded UTF-8 |
 | `404 Not Found` | `{"error": "federate not found"}` |
 
 ```bash
@@ -455,9 +464,13 @@ curl -X PUT http://localhost:9090/api/federation/federates/peer-1/routing-mode \
 
 ### Certificates (Trust Store)
 
+These routes manage the federation manager's live trust store, the one its V1 verifier and connector read. Without `--federation-trust-store-dir` there is no such store, and every certificate route answers `503 Service Unavailable`.
+
 #### GET /api/federation/certificates
 
-List all trusted CA certificates in the federation trust store.
+List all trusted CA certificates in the federation trust store. Every
+certificate in every `.pem` or `.crt` file in the trust store directory
+is listed, each once, however many files hold it.
 
 **Response:**
 
@@ -472,11 +485,16 @@ List all trusted CA certificates in the federation trust store.
       "common_name": "Federation CA",
       "issuer": "Federation CA",
       "not_before": "2025-01-01 00:00:00 UTC",
-      "not_after": "2035-01-01 00:00:00 UTC"
+      "not_after": "2035-01-01 00:00:00 UTC",
+      "fingerprint": "3f:a9:...:0c"
     }
   ]
 }
 ```
+
+`fingerprint` is the SHA-256 of the certificate's DER encoding, as
+colon-separated lowercase hex. It identifies a certificate uniquely; the
+common name does not, since two CAs may share one across a rollover.
 
 ```bash
 curl http://localhost:9090/api/federation/certificates
@@ -484,7 +502,12 @@ curl http://localhost:9090/api/federation/certificates
 
 #### POST /api/federation/certificates
 
-Upload a CA certificate to the trust store. The request body must be PEM-encoded certificate data.
+Upload one CA certificate to the trust store. The request body must be
+PEM data holding exactly one certificate; upload the certificates of a
+bundle one at a time. The certificate is written to the trust store
+directory as `{CN}-{first 16 fingerprint hex digits}.pem` before it is
+trusted. Uploading a certificate already in the store changes nothing and
+answers with its info.
 
 **Request body:** Raw PEM-encoded certificate (`application/x-pem-file` or `text/plain`)
 
@@ -493,7 +516,8 @@ Upload a CA certificate to the trust store. The request body must be PEM-encoded
 | Status | Description |
 |--------|-------------|
 | `201 Created` | Certificate info object for the added certificate |
-| `400 Bad Request` | `{"error": "PEM body is required"}` or `{"error": "no certificates found in PEM data"}` |
+| `400 Bad Request` | The body is empty, is not PEM, or holds more than one certificate |
+| `500 Internal Server Error` | The certificate could not be written to the trust store directory; nothing was added |
 
 ```bash
 curl -X POST http://localhost:9090/api/federation/certificates \
@@ -501,43 +525,68 @@ curl -X POST http://localhost:9090/api/federation/certificates \
   --data-binary @ca-cert.pem
 ```
 
-#### GET /api/federation/certificates/{cn}
+#### GET /api/federation/certificates/{id}
 
-Get certificate info by common name. The CN in the path is percent-decoded.
+Get certificate info. `{id}` is a SHA-256 fingerprint (colon-separated
+or plain hex, any case) or a common name. The id in the path is a
+percent-encoded UTF-8 path segment: `%XX` escapes are decoded (`%C3%A9`
+is `é`) and `+` is a literal plus, not a space. Send a space as `%20`
+(`My%20CA`); `My+CA` names a certificate called `My+CA`. A malformed
+escape (`%GG`, a truncated `%4`) or a segment that does not decode to
+UTF-8 is refused with `400`.
 
 **Path parameters:**
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `cn` | string | Certificate common name (URL-encoded if it contains special characters) |
+| `id` | string | Fingerprint, or certificate common name (URL-encoded if it contains special characters) |
 
 **Response:**
 
 | Status | Description |
 |--------|-------------|
 | `200 OK` | Certificate info object |
+| `400 Bad Request` | `{"error": "invalid certificate CN in path: ..."}` (malformed percent-escape or non-UTF-8 CN) |
 | `404 Not Found` | `{"error": "certificate not found"}` |
+| `409 Conflict` | Several certificates share this common name; the error lists their fingerprints. Use a fingerprint instead. |
 
 ```bash
 curl http://localhost:9090/api/federation/certificates/Federation%20CA
 ```
 
-#### DELETE /api/federation/certificates/{cn}
+#### DELETE /api/federation/certificates/{id}
 
-Remove a certificate from the trust store by common name.
+Remove a certificate from the trust store. `{id}` is as for `GET`, and
+a malformed segment is refused with `400` rather than deleting under a
+mis-decoded name. The certificate stops being trusted for new handshakes
+at once, and is then removed from every file in the trust store
+directory that holds it, including files the operator placed there; a
+file that still holds other certificates is rewritten without it.
 
 **Path parameters:**
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `cn` | string | Certificate common name (URL-encoded if it contains special characters) |
+| `id` | string | Fingerprint, or certificate common name (URL-encoded if it contains special characters) |
 
 **Response:**
 
 | Status | Description |
 |--------|-------------|
-| `200 OK` | `{"data": {"deleted": "Federation CA"}}` |
+| `200 OK` | `{"data": {"deleted": "Federation CA", "fingerprint": "3f:a9:...:0c", "still_trusted": false, "still_trusted_by": []}}` |
+| `400 Bad Request` | `{"error": "invalid certificate CN in path: ..."}` (malformed percent-escape or non-UTF-8 id) |
 | `404 Not Found` | `{"error": "certificate not found"}` |
+| `409 Conflict` | Several certificates share this common name; nothing was removed. Remove each by fingerprint. |
+| `500 Internal Server Error` | The certificate is no longer trusted, but a file holding it could not be changed, so it would be trusted again after a restart. The error names the file; remove the certificate from it by hand. A repeated `DELETE` answers `404`. |
+
+A `200` means the certificate left the trust store. Check `still_trusted`
+before treating the CA as revoked: it is `true` when something outside the
+store still trusts it, and `still_trusted_by` says what:
+
+| Value | Meaning | To stop trusting the CA |
+|-------|---------|-------------------------|
+| `ca_file` | The CA is also in the `--ca` file, which every verifier trusts. | Remove it from the `--ca` file and restart. |
+| `v2_until_restart` | V2 federation loaded the CA at start and cannot reload. | Restart. |
 
 ```bash
 curl -X DELETE http://localhost:9090/api/federation/certificates/Federation%20CA
@@ -673,16 +722,18 @@ Sign a CSR and return a PKCS#12 (.p12) bundle containing the signed client certi
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `clientUID` or `clientUid` | string | Client unique identifier (optional, used for logging; truncated to 128 chars) |
+| `clientUID` or `clientUid` | string | Client unique identifier (optional; recorded in logs and audit events, not in the certificate; truncated to 128 chars). A value with a malformed percent-escape or that does not decode to UTF-8 fails the request with `400`. |
 
 **Request body:** PEM-encoded CSR (max 64 KB)
+
+Credentials are checked before `clientUID` is decoded, so an unauthenticated request with a malformed `clientUID` gets `401`, not `400`.
 
 **Response:**
 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/x-pkcs12` | Binary PKCS#12 bundle |
-| `400 Bad Request` | `text/plain` | `CSR too large or unreadable`, `request body is not valid UTF-8`, or `failed to sign CSR` |
+| `400 Bad Request` | `text/plain` | `malformed clientUID parameter`, `CSR too large or unreadable`, `request body is not valid UTF-8`, or `failed to sign CSR` |
 | `401 Unauthorized` | `text/plain` | `unauthorized` (includes `WWW-Authenticate: Basic` header) |
 | `429 Too Many Requests` | `text/plain` | `rate limit exceeded` |
 | `500 Internal Server Error` | `text/plain` | `failed to create PKCS#12 bundle` |
@@ -707,9 +758,11 @@ Sign a CSR and return the signed certificate chain. Supports content negotiation
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `clientUID` or `clientUid` | string | Client unique identifier (optional, used for logging; truncated to 128 chars) |
+| `clientUID` or `clientUid` | string | Client unique identifier (optional; recorded in logs and audit events, not in the certificate; truncated to 128 chars). A value with a malformed percent-escape or that does not decode to UTF-8 fails the request with `400`. |
 
 **Request body:** PEM-encoded CSR (max 64 KB)
+
+Credentials are checked before `clientUID` is decoded, so an unauthenticated request with a malformed `clientUID` gets `401`, not `400`.
 
 **Response (JSON, default):**
 
@@ -743,7 +796,7 @@ Sign a CSR and return the signed certificate chain. Supports content negotiation
 
 | Status | Description |
 |--------|-------------|
-| `400 Bad Request` | `CSR too large or unreadable`, `request body is not valid UTF-8`, or `failed to sign CSR` |
+| `400 Bad Request` | `malformed clientUID parameter`, `CSR too large or unreadable`, `request body is not valid UTF-8`, or `failed to sign CSR` |
 | `401 Unauthorized` | `unauthorized` (includes `WWW-Authenticate: Basic` header) |
 | `429 Too Many Requests` | `rate limit exceeded` |
 | `500 Internal Server Error` | `failed to create PKCS#12 bundle` or internal signing error |
@@ -941,13 +994,14 @@ Data package sync discovery. Clients call this periodically to discover packages
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `syncSecago` | integer | Return packages uploaded within the last N seconds. `0` or omitted returns all packages. |
+| `syncSecago` | integer | Return packages uploaded within the last N seconds. `0`, omitted, or non-numeric returns all packages; a value with a malformed percent-escape is a `400`. |
 
 **Response:**
 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/json` | File list (Marti v3 envelope) |
+| `400 Bad Request` | `text/plain` | `malformed syncSecago parameter` |
 
 ```json
 {
@@ -977,6 +1031,12 @@ Upload a data package. Supports multipart form data (field name `assetfile`) or 
 
 **Authentication:** HTTP Basic Auth (required)
 
+**Query parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `sig` | string | Base64 detached package signature (optional). Used only when the `X-Package-Signature` header is absent; the header wins. Percent-encode it: a literal `+` in a query value decodes to a space, so send `+` as `%2B` (or use the header). A malformed percent-escape is a `400` and nothing is stored, rather than an upload treated as unsigned. |
+
 **Request body:** Multipart form data with `assetfile` field, or raw binary body
 
 **Response:**
@@ -984,7 +1044,7 @@ Upload a data package. Supports multipart form data (field name `assetfile`) or 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/json` | Upload result with hash, name, and size |
-| `400 Bad Request` | `text/plain` | `upload too large` or `upload failed` |
+| `400 Bad Request` | `text/plain` | `malformed sig parameter`, `upload too large`, or `upload failed` |
 | `401 Unauthorized` | `text/plain` | `unauthorized` (includes `WWW-Authenticate: Basic` header) |
 | `404 Not Found` | `text/plain` | `data package storage not configured` |
 
@@ -1013,14 +1073,14 @@ Download a data package by its hash.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `hash` | string | Yes | SHA hash of the package |
+| `hash` | string | Yes | SHA hash of the package (a malformed percent-escape is a `400`) |
 
 **Response:**
 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/x-zip-compressed` | Binary package data |
-| `400 Bad Request` | `text/plain` | `missing hash parameter` |
+| `400 Bad Request` | `text/plain` | `missing hash parameter` or `malformed hash parameter` |
 | `404 Not Found` | `text/plain` | `package not found` or `data package storage not configured` |
 
 ```bash
@@ -1038,13 +1098,14 @@ Search data packages by keyword.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `keyword` | string | Search keyword (empty returns all packages) |
+| `keyword` | string | Search keyword (empty or omitted returns all packages; a malformed percent-escape is a `400`, never a match-all) |
 
 **Response:**
 
 | Status | Content-Type | Description |
 |--------|-------------|-------------|
 | `200 OK` | `application/json` | Array of package metadata objects |
+| `400 Bad Request` | `text/plain` | `malformed keyword parameter` |
 | `404 Not Found` | `text/plain` | `data package storage not configured` |
 | `500 Internal Server Error` | `text/plain` | `search failed` |
 
@@ -1275,13 +1336,13 @@ Telemetry fields (`connected_at`, `bytes_rx`, `bytes_tx`, `source_protocol`) are
 
 ### GET /api/clients/{cn}
 
-Returns the same shape as `/api/clients` plus a per-session `queue_depth` and `rate_limit_per_sec` snapshot. Returns `404 Not Found` when no session matches the supplied CN.
+Returns the same shape as `/api/clients` plus a per-session `queue_depth` and `rate_limit_per_sec` snapshot. Returns `404 Not Found` when no session matches the supplied CN. The CN is a percent-encoded UTF-8 path segment, decoded as for the disconnect routes: send a space as `%20` (`Team%20Alpha%207`), `+` is a literal plus, and a literal `%` is sent as `%25`. A malformed escape or a segment that does not decode to UTF-8 is refused with `400` (`invalid client CN in path: ...`).
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:9090/api/clients/alice
 ```
 
-This route does NOT shadow `POST /api/clients/{cn}/disconnect` — that endpoint is owned by the legacy `mgmt_api` handler and continues to operate unchanged.
+This route does NOT shadow `POST /api/clients/{cn}/disconnect` — that endpoint is owned by the legacy `mgmt_api` handler, which decodes the CN the same way.
 
 ### GET /api/metrics/summary
 
@@ -1335,10 +1396,10 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:9090/api/version
 | `201 Created` | Resource created | Federation: create federate, add certificate |
 | `202 Accepted` | Request accepted, completion deferred | Management API: `/api/config/reload`, `/api/drain` |
 | `204 No Content` | Success with no body | Enrollment: profile endpoint |
-| `400 Bad Request` | Invalid input | Federation: invalid JSON; Enrollment: invalid CSR |
+| `400 Bad Request` | Invalid input | Federation: invalid JSON, malformed certificate CN, federate id or connection id path segment; Management: malformed client CN path segment; Enrollment: invalid CSR, malformed percent-escape in a query parameter |
 | `401 Unauthorized` | Missing or invalid credentials | Enrollment: signing, upload; Management API: any route |
 | `404 Not Found` | Resource not found | Federation: unknown peer/cert; Enrollment: unknown path; Management API: unknown CN |
 | `405 Method Not Allowed` | Wrong verb on a known endpoint | Management API |
 | `429 Too Many Requests` | Rate limit exceeded | Enrollment: CSR signing (10 req/IP/min) |
 | `500 Internal Server Error` | Server-side failure | All endpoints |
-| `503 Service Unavailable` | Server not ready / dependency missing | Health: `/health/ready` or `/health/startup`; Federation: API not initialized; Management API: missing provider/audit log |
+| `503 Service Unavailable` | Server not ready / dependency missing | Health: `/health/ready` or `/health/startup`; Federation: API not initialized, or certificate routes without `--federation-trust-store-dir`; Management API: missing provider/audit log |
