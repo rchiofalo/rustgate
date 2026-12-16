@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use rustgate_core::PeerId;
 use rustgate_federation::ha::claims::ClaimManager;
-use rustgate_federation::ha::registry::{ConnectionRegistry, Direction};
+use rustgate_federation::ha::registry::{ConnectionInfo, ConnectionRegistry, Direction, PodInfo};
 use rustgate_test_utils::require_nats;
 
 /// F-113: helper that constructs a typed [`PeerId`] for HA tests so the
@@ -23,6 +23,118 @@ use rustgate_test_utils::require_nats;
 /// style while the underlying API now requires the typed wrapper.
 fn pid(s: &str) -> PeerId {
     PeerId::new(s)
+}
+
+/// Upper bound on the registry condition waits below. They return as
+/// soon as the condition holds; this only bounds how long a genuinely
+/// broken run takes to fail.
+const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Poll `list_connections` until `done` accepts the listing, bounded by
+/// [`LIST_TIMEOUT`], and return that listing.
+///
+/// A single `list_connections` call is not a reliable snapshot. It scans
+/// the bucket with async-nats `Store::keys()`, which silently omits any key
+/// re-put while the scan runs (the server stops counting that key in
+/// `pending`, and the scan ends at `pending == 0`; see #1924). The
+/// registry's own refresh loop re-puts every registration, so a listing
+/// that overlaps a refresh can come back short. Load only makes the
+/// overlap more likely. A later scan sees every key, so the tests wait for
+/// the listing to converge rather than asserting on one scan.
+async fn wait_for_listing(
+    cr: &ConnectionRegistry,
+    what: &str,
+    done: impl Fn(&[ConnectionInfo]) -> bool,
+) -> Vec<ConnectionInfo> {
+    let deadline = tokio::time::Instant::now() + LIST_TIMEOUT;
+    loop {
+        let conns = cr.list_connections().await.expect("list connections");
+        if done(&conns) {
+            return conns;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{what}: not reached within {LIST_TIMEOUT:?}; last listing {:?}",
+            conns
+                .iter()
+                .map(|c| format!("{}.{}", c.pod_id, c.peer_id.as_str()))
+                .collect::<Vec<_>>()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Scans in a row that must show the expected set before a wait accepts
+/// it. A short scan only ever *omits* a key, and only when a re-put
+/// overlaps that scan (the refresh loop re-puts every 10 s). So a single
+/// matching scan could hide a key that should be gone; three in a row,
+/// 50 ms apart, cannot.
+const CONFIRMING_SCANS: usize = 3;
+
+/// Wait until `list_connections` shows exactly the `pod.peer` keys in
+/// `expected` on [`CONFIRMING_SCANS`] consecutive scans, bounded by
+/// [`LIST_TIMEOUT`], and return the last listing.
+async fn wait_for_connections(cr: &ConnectionRegistry, expected: &[&str]) -> Vec<ConnectionInfo> {
+    let mut want: Vec<String> = expected.iter().map(|k| (*k).to_string()).collect();
+    want.sort();
+    let deadline = tokio::time::Instant::now() + LIST_TIMEOUT;
+    let mut streak = 0;
+    loop {
+        let conns = cr.list_connections().await.expect("list connections");
+        let mut got: Vec<String> = conns
+            .iter()
+            .map(|c| format!("{}.{}", c.pod_id, c.peer_id.as_str()))
+            .collect();
+        got.sort();
+        if got == want {
+            streak += 1;
+            if streak == CONFIRMING_SCANS {
+                return conns;
+            }
+        } else {
+            streak = 0;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "expected exactly {want:?} on {CONFIRMING_SCANS} consecutive scans within \
+             {LIST_TIMEOUT:?}; last listing {got:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Wait until `list_pods`' per-pod connection counts match `expected`
+/// (`(pod id, connections)`) on [`CONFIRMING_SCANS`] consecutive scans.
+/// `list_pods` aggregates one `list_connections` scan, so it can
+/// under-count the same way.
+async fn wait_for_pods(cr: &ConnectionRegistry, expected: &[(&str, usize)]) -> Vec<PodInfo> {
+    let mut want: Vec<(String, usize)> = expected
+        .iter()
+        .map(|(p, n)| ((*p).to_string(), *n))
+        .collect();
+    want.sort();
+    let deadline = tokio::time::Instant::now() + LIST_TIMEOUT;
+    let mut streak = 0;
+    loop {
+        let pods = cr.list_pods().await.expect("list pods");
+        let mut got: Vec<(String, usize)> =
+            pods.iter().map(|p| (p.id.clone(), p.connections)).collect();
+        got.sort();
+        if got == want {
+            streak += 1;
+            if streak == CONFIRMING_SCANS {
+                return pods;
+            }
+        } else {
+            streak = 0;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "pods: expected {want:?} on {CONFIRMING_SCANS} consecutive scans within \
+             {LIST_TIMEOUT:?}; last listing {got:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 // ── Claim Manager tests ─────────────────────────────────────────
@@ -327,11 +439,10 @@ async fn registration_added_after_start_is_refreshed() {
         .expect("register peer-1");
 
     // Present immediately.
-    let conns = cr.list_connections().await.expect("list connections");
-    assert!(
-        conns.iter().any(|c| c.peer_id.as_str() == "peer-1"),
-        "peer-1 must be present right after register"
-    );
+    let _ = wait_for_listing(&cr, "peer-1 present right after register", |conns| {
+        conns.iter().any(|c| c.peer_id.as_str() == "peer-1")
+    })
+    .await;
 
     // Wait past the 30s KV TTL. Without refresh (pre-fix), the entry has
     // long since expired and `list_connections` returns empty for peer-1.
@@ -339,15 +450,15 @@ async fn registration_added_after_start_is_refreshed() {
     // 10s, so it survives.
     tokio::time::sleep(PAST_TTL_WINDOW).await;
 
-    let conns = cr
-        .list_connections()
-        .await
-        .expect("list connections after TTL window");
-    assert!(
-        conns.iter().any(|c| c.peer_id.as_str() == "peer-1"),
+    // An expired entry never comes back unless the refresh loop re-puts
+    // it, so waiting for it still fails if #1494 regresses.
+    let _ = wait_for_listing(
+        &cr,
         "peer-1 registration must survive past the KV TTL — the refresh \
-         loop must see registrations added after start() (issue #1494)"
-    );
+         loop must see registrations added after start() (issue #1494)",
+        |conns| conns.iter().any(|c| c.peer_id.as_str() == "peer-1"),
+    )
+    .await;
 
     cr.stop().await;
 }
@@ -376,13 +487,7 @@ async fn registry_tracks_connections() {
         .expect("register peer-3");
 
     // List connections
-    let conns = cr.list_connections().await.expect("list connections");
-    assert_eq!(
-        conns.len(),
-        3,
-        "expected 3 connections, got {}",
-        conns.len()
-    );
+    let conns = wait_for_connections(&cr, &["pod-a.peer-1", "pod-a.peer-2", "pod-a.peer-3"]).await;
 
     let outbound_count = conns
         .iter()
@@ -396,7 +501,7 @@ async fn registry_tracks_connections() {
     assert_eq!(inbound_count, 1);
 
     // List pods
-    let pods = cr.list_pods().await.expect("list pods");
+    let pods = wait_for_pods(&cr, &[("pod-a", 3)]).await;
     assert_eq!(pods.len(), 1);
     assert_eq!(pods[0].id, "pod-a");
     assert_eq!(pods[0].connections, 3);
@@ -405,8 +510,11 @@ async fn registry_tracks_connections() {
     cr.unregister(&pid("peer-2"))
         .await
         .expect("unregister peer-2");
-    let conns = cr.list_connections().await.expect("list after unregister");
-    assert_eq!(conns.len(), 2);
+    let conns = wait_for_connections(&cr, &["pod-a.peer-1", "pod-a.peer-3"]).await;
+    assert!(
+        conns.iter().all(|c| c.peer_id.as_str() != "peer-2"),
+        "peer-2 must be gone after unregister"
+    );
 
     cr.stop().await;
 }
@@ -437,13 +545,12 @@ async fn registry_multi_pod() {
         .expect("register");
 
     // Both pods should see all connections
-    let conns_a = cr_a.list_connections().await.expect("list_a");
-    let conns_b = cr_b.list_connections().await.expect("list_b");
-    assert_eq!(conns_a.len(), 3);
-    assert_eq!(conns_b.len(), 3);
+    let all = ["pod-a.peer-1", "pod-a.peer-2", "pod-b.peer-3"];
+    let _ = wait_for_connections(&cr_a, &all).await;
+    let _ = wait_for_connections(&cr_b, &all).await;
 
     // Pod listing
-    let pods = cr_a.list_pods().await.expect("list pods");
+    let pods = wait_for_pods(&cr_a, &[("pod-a", 2), ("pod-b", 1)]).await;
     assert_eq!(pods.len(), 2);
 
     let pod_a = pods.iter().find(|p| p.id == "pod-a").expect("find pod-a");
@@ -487,16 +594,14 @@ async fn claim_and_register_workflow() {
 
     // Verify state
     assert_eq!(cm.claimed_peers().await.len(), 2);
-    let conns = cr.list_connections().await.expect("list");
-    assert_eq!(conns.len(), 2);
+    let _ = wait_for_connections(&cr, &["pod-a.peer-1", "pod-a.peer-2"]).await;
 
     // Simulate disconnect_peer: unregister + release
     cr.unregister(&pid("peer-1")).await.expect("unregister");
     cm.release(&pid("peer-1")).await.expect("release");
 
     assert_eq!(cm.claimed_peers().await.len(), 1);
-    let conns = cr.list_connections().await.expect("list after disconnect");
-    assert_eq!(conns.len(), 1);
+    let _ = wait_for_connections(&cr, &["pod-a.peer-2"]).await;
 
     // Simulate shutdown: stop both
     cm.stop().await;
@@ -622,8 +727,7 @@ async fn registry_stores_fencing_token() {
         .await
         .expect("register with token");
 
-    let conns = cr.list_connections().await.expect("list");
-    assert_eq!(conns.len(), 1);
+    let conns = wait_for_connections(&cr, &["pod-a.peer-1"]).await;
     assert_eq!(conns[0].fencing_token, Some(42));
 
     // Inbound connection without fencing token
@@ -631,7 +735,7 @@ async fn registry_stores_fencing_token() {
         .await
         .expect("register inbound");
 
-    let conns = cr.list_connections().await.expect("list");
+    let conns = wait_for_connections(&cr, &["pod-a.peer-1", "pod-a.peer-2"]).await;
     let inbound = conns
         .iter()
         .find(|c| c.peer_id.as_str() == "peer-2")

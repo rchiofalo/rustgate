@@ -1628,9 +1628,9 @@ checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
 
 [[package]]
 name = "fips204"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a823e139c2d539b1b735d31cdce8b0b356671585eac3d54dec79d1d15052093b"
+checksum = "2b675bfcea7ac5503b568793bca3738d270e360390be5627b3798e1b31ce17a9"
 dependencies = [
  "rand_core 0.6.4",
  "sha3",
@@ -3351,8 +3351,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "http",
- "itertools 0.14.0",
- "prometheus",
  "rasn",
  "rasn-ocsp",
  "rasn-pkix",
@@ -3883,7 +3881,6 @@ dependencies = [
  "lazy_static",
  "memchr",
  "parking_lot 0.12.5",
- "protobuf",
  "thiserror 2.0.21",
 ]
 
@@ -3958,26 +3955,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f29a7c4c7a84cef41a53d338a2d10d4f1b043ea5c3dde26db22ee2c9c1b1c75b"
 dependencies = [
  "prost",
-]
-
-[[package]]
-name = "protobuf"
-version = "3.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d65a1d4ddae7d8b5de68153b48f6aa3bba8cb002b243dbdbc55a5afbc98f99f4"
-dependencies = [
- "once_cell",
- "protobuf-support",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "protobuf-support"
-version = "3.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e36c2f31e0a47f9280fb347ef5e461ffcd2c52dd520d8e216b52f93b0b0d7d6"
-dependencies = [
- "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -4569,6 +4546,7 @@ dependencies = [
  "ahash",
  "cedar-policy",
  "criterion",
+ "hex",
  "parking_lot 0.13.0",
  "prometheus",
  "proptest",
@@ -4613,6 +4591,7 @@ name = "rustgate-codec-schema"
 version = "0.9.0"
 dependencies = [
  "bytes",
+ "hex",
  "proptest",
  "rustgate-core",
  "serde",
@@ -4627,6 +4606,7 @@ dependencies = [
  "arbitrary",
  "base64 0.23.1",
  "bytes",
+ "hex",
  "hmac",
  "proptest",
  "rcgen",
@@ -4685,6 +4665,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "hex",
  "parking_lot 0.13.0",
  "ros2-client",
  "rustdds",
@@ -4761,6 +4742,7 @@ dependencies = [
  "criterion",
  "etcd-client",
  "futures",
+ "hex",
  "hmac",
  "http-body",
  "http-body-util",
@@ -4773,7 +4755,6 @@ dependencies = [
  "proptest",
  "prost",
  "prost-build",
- "prost-types",
  "redb",
  "reqwest",
  "rustgate-core",
