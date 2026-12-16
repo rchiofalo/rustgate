@@ -48,6 +48,8 @@ impl Default for EmergencyRepeater {
 }
 
 impl EmergencyRepeater {
+    /// Creates a repeater that re-broadcasts every 3 s and treats an emergency as stale 300 s after
+    /// receipt.
     pub fn new() -> Self {
         Self::default()
     }

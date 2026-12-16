@@ -1934,18 +1934,20 @@ fn wire_federation_api(
 ) -> anyhow::Result<()> {
     use rustgate_federation::api::{ApiState, PeerStatusFn};
     use rustgate_federation::store::file::FileStore;
-    use rustgate_federation::trust_store::TrustStore;
 
     let store = Arc::new(std::sync::RwLock::new(FileStore::new(
         cli.federation.federation_store_path.clone().map(Into::into),
     )));
-    let trust_store = Arc::new(
-        if let Some(ref dir) = cli.federation.federation_trust_store_dir {
-            TrustStore::load_from_directory(std::path::Path::new(dir))?
-        } else {
-            TrustStore::new(None)
-        },
-    );
+    // The manager's own trust store, which its verifiers and connectors
+    // read: a second store loaded from the same directory would let the API
+    // report a CA added or removed while live connections never saw it.
+    // The manager was started just before this and nothing else holds the
+    // lock yet.
+    let trust_store = rwlock
+        .try_read()
+        .map_err(|_| anyhow::anyhow!("federation manager is locked while wiring its REST API"))?
+        .trust_store()
+        .cloned();
 
     let rwlock_for_status = Arc::clone(rwlock);
     let status_fn: Arc<dyn Fn() -> rustgate_federation::manager::FederationStatus + Send + Sync> =
@@ -3337,6 +3339,97 @@ mod tests {
         ];
         argv.extend_from_slice(extra);
         Cli::try_parse_from(argv).expect("cli parses")
+    }
+
+    /// The federation REST API manages the manager's own trust store: a CA
+    /// added through the API is trusted by the manager, and one the
+    /// manager loaded is listed and removable through the API. A second
+    /// store loaded from the same directory used to answer 200 while live
+    /// connections never saw the change.
+    #[cfg(all(feature = "federation", feature = "metrics"))]
+    #[tokio::test]
+    async fn federation_api_shares_the_managers_trust_store() {
+        use http_body_util::BodyExt;
+        use hyper::Method;
+        use rustgate_test_utils::certs::TestCa;
+
+        let ca = TestCa::new("Base CA");
+        let ours = ca.issue_client_cert("local-federate", &["Alpha"]);
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (cert, key, ca_file) = (
+            tmp.path().join("cert.pem"),
+            tmp.path().join("key.pem"),
+            tmp.path().join("ca.pem"),
+        );
+        let trust_dir = tmp.path().join("trust");
+        std::fs::create_dir_all(&trust_dir).unwrap();
+        std::fs::write(&cert, &ours.cert_pem).unwrap();
+        std::fs::write(&key, &ours.key_pem).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        std::fs::write(&ca_file, &ca.cert_pem).unwrap();
+        std::fs::write(trust_dir.join("boot.pem"), TestCa::new("Boot CA").cert_pem).unwrap();
+
+        let mut manager = rustgate_federation::manager::FederationManager::new(
+            rustgate_federation::config::FederationConfig {
+                federate_id: "api-wiring".into(),
+                v1_enabled: false,
+                v2_enabled: false,
+                cert_file: cert,
+                key_file: key,
+                ca_file,
+                trust_store_dir: Some(trust_dir),
+                ..rustgate_federation::config::FederationConfig::default()
+            },
+        );
+        manager
+            .start(Arc::new(|_cn, _data, _trace| {}))
+            .await
+            .expect("start");
+        let live = Arc::clone(manager.trust_store().expect("trust store"));
+        let rwlock = Arc::new(tokio::sync::RwLock::new(manager));
+        let slot = Arc::new(std::sync::OnceLock::new());
+        wire_federation_api(&parse_cli(&[]), &rwlock, &slot).expect("wire");
+        let handler = slot.get().expect("handler");
+
+        let body = |resp: hyper::Response<http_body_util::Full<bytes::Bytes>>| async move {
+            String::from_utf8(
+                resp.into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes()
+                    .to_vec(),
+            )
+            .unwrap()
+        };
+        let listed =
+            body(handler(&Method::GET, "/api/federation/certificates", &[]).expect("routed")).await;
+        assert!(listed.contains("Boot CA"), "{listed}");
+
+        let added = TestCa::new("Added CA");
+        let resp = handler(
+            &Method::POST,
+            "/api/federation/certificates",
+            added.cert_pem.as_bytes(),
+        )
+        .expect("routed");
+        assert_eq!(resp.status(), hyper::StatusCode::CREATED);
+        assert!(live.is_trusted("Added CA").unwrap());
+
+        let resp = handler(
+            &Method::DELETE,
+            "/api/federation/certificates/Boot%20CA",
+            &[],
+        )
+        .expect("routed");
+        assert_eq!(resp.status(), hyper::StatusCode::OK);
+        assert!(!live.is_trusted("Boot CA").unwrap());
+
+        rwlock.write().await.shutdown().await;
     }
 
     // -----------------------------------------------------------------

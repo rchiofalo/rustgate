@@ -183,7 +183,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-123 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+129 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -369,7 +369,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>publisher</code> (<code>src/publisher.rs</code>): 32 functions</summary>
+<summary><code>publisher</code> (<code>src/publisher.rs</code>): 38 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -381,7 +381,7 @@ No functions: this module only declares types, constants or child modules.
 | [`is_healthy`](src/publisher.rs) | method | `HttpPublisher` | pub | True when all circuit breakers are closed (healthy). |
 | [`target_names`](src/publisher.rs) | method | `HttpPublisher` | pub | Names of every configured (and enabled) HTTP target, in configuration order. |
 | [`trigger_drain`](src/publisher.rs) | method | `HttpPublisher` | pub | Manually trigger a DLQ drain for `target_name`. |
-| [`shutdown`](src/publisher.rs) | async method | `HttpPublisher` | pub | Signal the background worker to shut down, await drain, and seal DLQ. |
+| [`shutdown`](src/publisher.rs) | async method | `HttpPublisher` | pub | Signal the background workers to shut down, await them, and seal the DLQ. |
 | [`build_target`](src/publisher.rs) | fn |  | private | Build a single target's runtime state from config. |
 | [`build_circuit_observer`](src/publisher.rs) | fn |  | private | Build the per-target `OnStateChange` observer attached to the circuit. |
 | [`build_client`](src/publisher.rs) | fn |  | private | Build a reqwest::Client for a target with timeout and optional TLS. |
@@ -389,12 +389,18 @@ No functions: this module only declares types, constants or child modules.
 | [`build_pinned_client`](src/publisher.rs) | fn |  | private | Build a reqwest client with certificate pinning via a custom rustls verifier. |
 | [`dispatch_worker`](src/publisher.rs) | async fn |  | private | Background worker that drains the channel and fans out to targets. |
 | [`fan_out`](src/publisher.rs) | async fn |  | private | Fan out a message to all matching targets concurrently. |
+| [`admit`](src/publisher.rs) | method | `Admission` | private | Ask the breaker to admit one request. |
+| [`unadmitted`](src/publisher.rs) | method | `Admission` | private | A request that is sent without asking the breaker: the trailing batch flushed at shutdown, which goes out whatever the circuit state. |
+| [`success`](src/publisher.rs) | method | `Admission` | private | The endpoint answered with a success. |
+| [`failure`](src/publisher.rs) | method | `Admission` | private | The request failed in a way that counts against the endpoint's health. |
+| [`release`](src/publisher.rs) | method | `Admission` | private | The request ended with no verdict on the endpoint's health: hand the probe slot back without counting a success or a failure. |
+| [`shed_circuit_open`](src/publisher.rs) | fn |  | private | Shed a message the target's circuit breaker refused: dead-letter it (when a DLQ is configured) under reason `circuit_open`. |
 | [`dispatch_to_target`](src/publisher.rs) | async fn |  | private | Dispatch a single message to a target with retry and circuit breaking. |
 | [`publish_with_retry`](src/publisher.rs) | async fn |  | private | Retry loop for a single outbound request — shared by the solo-message path and the batched path. |
 | [`drain_worker`](src/publisher.rs) | async fn |  | private | Background task that replays sealed DLQ segments when a target's circuit breaker recovers (`HalfOpen → Closed`). |
 | [`drain_target`](src/publisher.rs) | async fn |  | private | Replay every sealed DLQ segment for `target_name`. |
 | [`replay_entry`](src/publisher.rs) | async fn |  | private | Decode and re-deliver a single DLQ entry to `target`. |
-| [`requeue_failed_entry`](src/publisher.rs) | fn |  | private | Re-persist a replay-failed entry into a fresh DLQ segment, preserving the original `delivery_id` so a future retry against a receiver that actually accepted the first replay can dedup on id. |
+| [`requeue_failed_entry`](src/publisher.rs) | fn |  | private | Re-persist a replay-failed (or shutdown-deferred) entry into a fresh DLQ segment under `reason`, preserving the original `delivery_id` so a future retry against a receiver that actually accepted the first replay can dedup on id. |
 | [`parse_message_type`](src/publisher.rs) | fn |  | private | Round-trip parse `MessageType` from the stringified form stored in the DLQ entry. |
 | [`drain_batchers`](src/publisher.rs) | async fn |  | private | Drain every target's in-memory batcher on shutdown, issuing one last HTTP request per non-empty batcher so buffered messages don't vanish when the worker stops. |
 | [`send_request`](src/publisher.rs) | async fn |  | private | Send a single HTTP request to the target. |

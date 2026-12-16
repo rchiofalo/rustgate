@@ -6,6 +6,7 @@
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::{Response, StatusCode};
+use rustgate_core::url::{UrlDecodeError, decode_query_value};
 
 /// Redact absolute filesystem paths from a client-facing error string.
 ///
@@ -100,49 +101,39 @@ pub(crate) fn build_response(
 }
 
 /// Extract a named parameter from a URL query string.
-pub(crate) fn extract_param(query: &str, key: &str) -> Option<String> {
-    query.split('&').find_map(|pair| {
-        let (k, v) = pair.split_once('=')?;
-        if k == key {
-            Some(percent_decode(v))
-        } else {
-            None
-        }
-    })
-}
-
-/// Decode percent-encoded (URL-encoded) strings.
 ///
-/// Handles `%XX` hex pairs and `+` as space, passing through all other
-/// bytes unchanged.
-pub(crate) fn percent_decode(s: &str) -> String {
-    let mut result = String::with_capacity(s.len());
-    let mut bytes = s.bytes();
-    while let Some(b) = bytes.next() {
-        match b {
-            b'%' => {
-                let hi = bytes.next().unwrap_or(b'0');
-                let lo = bytes.next().unwrap_or(b'0');
-                result.push(decode_hex_pair(hi, lo) as char);
-            }
-            b'+' => result.push(' '),
-            _ => result.push(b as char),
+/// Returns `Ok(None)` when the key is absent (or appears only without an
+/// `=`), `Ok(Some(value))` with the value decoded by
+/// [`decode_query_value`] (`%XX` escapes, `+` as space, UTF-8), and
+/// `Err` when the first pair carrying `key` does not decode. Keeping
+/// "missing" and "malformed" apart matters: several handlers treat a
+/// missing parameter as "no filter" or "use the default", and a
+/// malformed value must not quietly take that path. Callers answer
+/// `Err` with [`malformed_param_response`].
+///
+/// Only the value is decoded; `key` is matched against the raw key bytes.
+pub(crate) fn extract_param(query: &str, key: &str) -> Result<Option<String>, UrlDecodeError> {
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=')
+            && k == key
+        {
+            return decode_query_value(v).map(Some);
         }
     }
-    result
+    Ok(None)
 }
 
-fn decode_hex_pair(hi: u8, lo: u8) -> u8 {
-    (hex_nibble(hi) << 4) | hex_nibble(lo)
-}
-
-fn hex_nibble(b: u8) -> u8 {
-    match b {
-        b'0'..=b'9' => b - b'0',
-        b'a'..=b'f' => b - b'a' + 10,
-        b'A'..=b'F' => b - b'A' + 10,
-        _ => 0,
-    }
+/// 400 response for a query parameter whose value is not valid
+/// percent-encoded UTF-8.
+///
+/// `name` is the parameter name the handler looked up (a fixed string),
+/// never the client-supplied value.
+pub(crate) fn malformed_param_response(name: &str) -> Response<Full<Bytes>> {
+    build_response(
+        StatusCode::BAD_REQUEST,
+        "text/plain",
+        Bytes::from(format!("malformed {name} parameter")),
+    )
 }
 
 #[cfg(test)]
@@ -214,38 +205,21 @@ mod tests {
     }
 
     #[test]
-    fn percent_decode_space() {
-        assert_eq!(percent_decode("hello%20world"), "hello world");
-    }
-
-    #[test]
-    fn percent_decode_plus_as_space() {
-        assert_eq!(percent_decode("hello+world"), "hello world");
-    }
-
-    #[test]
-    fn percent_decode_slash() {
-        assert_eq!(percent_decode("a%2Fb"), "a/b");
-    }
-
-    #[test]
-    fn percent_decode_passthrough() {
-        assert_eq!(percent_decode("plain-text_123"), "plain-text_123");
-    }
-
-    #[test]
     fn extract_param_decodes_encoded_values() {
         let query = "clientUID=alpha%20bravo&name=test%2Fuser";
         assert_eq!(
             extract_param(query, "clientUID"),
-            Some("alpha bravo".to_string())
+            Ok(Some("alpha bravo".to_string()))
         );
-        assert_eq!(extract_param(query, "name"), Some("test/user".to_string()));
+        assert_eq!(
+            extract_param(query, "name"),
+            Ok(Some("test/user".to_string()))
+        );
     }
 
     #[test]
     fn extract_param_returns_none_for_missing_key() {
-        assert_eq!(extract_param("a=1&b=2", "c"), None);
+        assert_eq!(extract_param("a=1&b=2", "c"), Ok(None));
     }
 
     /// Pin `build_response`'s end-to-end shape: the status, Content-Type
@@ -308,104 +282,8 @@ mod tests {
         );
     }
 
-    /// Pin that percent-decoding is case-insensitive for hex nibbles —
-    /// `%2F`, `%2f`, `%aB`, and `%Ab` must all decode identically. RFC
-    /// 3986 §2.1 recommends producers use uppercase, but real-world CoT
-    /// clients (ATAK, iTAK, Wintak) emit a mix, so a regression that
-    /// narrowed `hex_nibble` to only one case would silently corrupt
-    /// every `clientUID=...` query parameter from the mis-cased half of
-    /// the fleet. Note: the helper uses `byte as char`, so any byte
-    /// ≥ 0x80 becomes a Latin-1 code point and gets UTF-8-encoded to
-    /// two bytes when pushed onto the `String` — this is a known
-    /// quirk of the implementation and we pin it both to prevent
-    /// silent drift and to document it.
-    #[test]
-    fn percent_decode_hex_nibbles_are_case_insensitive() {
-        assert_eq!(
-            percent_decode("%2F"),
-            percent_decode("%2f"),
-            "%2F (uppercase) and %2f (lowercase) must decode identically"
-        );
-        assert_eq!(percent_decode("%2F"), "/");
-        assert_eq!(
-            percent_decode("%aB"),
-            percent_decode("%Ab"),
-            "mixed case %aB and %Ab must decode identically"
-        );
-        // 0xAB as char = U+00AB, UTF-8-encoded as [0xC2, 0xAB] when
-        // pushed onto the result String. Pin both the identity check
-        // and the exact byte sequence.
-        assert_eq!(percent_decode("%aB").as_bytes(), &[0xC2, 0xAB]);
-    }
-
-    /// Pin the `_ => 0` fallthrough in `hex_nibble`: an invalid hex
-    /// character decodes as `0`, so `%GG` → `0x00`. This is a
-    /// deliberate defensive choice (never panic on user-supplied
-    /// input, never allocate a large error-path buffer) but the
-    /// semantics matter — a regression that changed the fallback to
-    /// a larger value would start producing distorted `clientUID`s on
-    /// malformed query strings. The input `%ZZ` is a plausible
-    /// copy-paste-from-logs artefact.
-    #[test]
-    fn percent_decode_invalid_hex_produces_null_byte() {
-        // %ZZ → both nibbles fall through to 0 → (0 << 4) | 0 = 0x00
-        assert_eq!(
-            percent_decode("%ZZ").as_bytes(),
-            &[0x00],
-            "invalid hex must decode as 0x00 via the hex_nibble fallback"
-        );
-        // Mixed valid + invalid — only the invalid nibble falls through
-        assert_eq!(
-            percent_decode("%4Z").as_bytes(),
-            &[0x40],
-            "%4Z = (4 << 4) | 0 = 0x40 — the valid high nibble is preserved"
-        );
-    }
-
-    /// Pin `%00 → 0x00`. A NUL byte in decoded output is allowed by
-    /// `String::push(char)` (char 0 is valid UTF-8), and the helper
-    /// does not filter it — input validation is the caller's job.
-    /// This is exercised explicitly so a future "sanitize during
-    /// decode" refactor that silently strips NULs fails here, forcing
-    /// the refactor to go through deliberate review.
-    #[test]
-    fn percent_decode_null_byte_passes_through() {
-        let out = percent_decode("%00");
-        assert_eq!(out.as_bytes(), &[0x00]);
-        assert_eq!(out.len(), 1);
-    }
-
-    /// Pin the truncated-escape defensive branch: a `%` with no
-    /// following byte (`"foo%"`) or only one following byte
-    /// (`"foo%A"`) must not panic and must not consume random memory.
-    /// `bytes.next().unwrap_or(b'0')` supplies `'0'` for each missing
-    /// nibble, so `%` alone decodes as `(0<<4)|0 = 0x00` and `%A`
-    /// decodes as `(0xA<<4)|0 = 0xA0`. A regression that replaced
-    /// `.unwrap_or(b'0')` with `.unwrap()` would panic on adversarial
-    /// `clientUID=foo%` queries and crash the enrollment HTTP worker —
-    /// this test pins the no-panic contract AND the specific
-    /// fallback values (noting that the `byte as char` push encodes
-    /// 0xA0 as the two-byte UTF-8 sequence [0xC2, 0xA0]), so drifting
-    /// either one surfaces here.
-    #[test]
-    fn percent_decode_truncated_escape_uses_zero_fallback() {
-        // Bare `%` at end: both nibbles default to '0' → 0x00
-        assert_eq!(
-            percent_decode("prefix%").as_bytes(),
-            b"prefix\x00",
-            "trailing bare %% must decode as 0x00, not panic"
-        );
-        // `%A` — one hex digit, low nibble defaults to '0' → 0xA0 →
-        // U+00A0 → UTF-8 encoded as [0xC2, 0xA0]
-        assert_eq!(
-            percent_decode("%A").as_bytes(),
-            &[0xC2, 0xA0],
-            "single-digit %A must decode as 0xA0 (UTF-8: 0xC2 0xA0), not panic"
-        );
-    }
-
     /// Pin `extract_param` on a malformed query pair with no `=`:
-    /// the `split_once('=')?` returns `None`, so the pair is silently
+    /// `split_once('=')` finds no separator, so the pair is silently
     /// skipped rather than matching on just the key name. The
     /// critical property is that a bare `"clientUID"` token (no
     /// equals, no value) does NOT match a `key = "clientUID"` lookup
@@ -419,18 +297,18 @@ mod tests {
     fn extract_param_skips_malformed_pair_without_equals() {
         assert_eq!(
             extract_param("clientUID", "clientUID"),
-            None,
+            Ok(None),
             "bare key with no = must not match — security contract"
         );
         assert_eq!(
             extract_param("clientUID&name=alice", "name"),
-            Some("alice".to_string()),
+            Ok(Some("alice".to_string())),
             "malformed pair must be skipped, not halt iteration"
         );
     }
 
     /// Pin `extract_param`'s first-match semantics for duplicate
-    /// keys. `find_map` returns on the first `Some(_)` so
+    /// keys. The lookup returns at the first pair whose key matches, so
     /// `"a=1&a=2"` yields `Some("1")`. The contract is neutral on
     /// whether last-wins or first-wins semantics are "correct" for
     /// HTTP (the spec is silent), but pinning the current behaviour
@@ -442,8 +320,60 @@ mod tests {
     fn extract_param_returns_first_match_on_duplicate_keys() {
         assert_eq!(
             extract_param("clientUID=first&clientUID=second", "clientUID"),
-            Some("first".to_string()),
-            "duplicate keys must resolve to first occurrence — pin the find_map contract"
+            Ok(Some("first".to_string())),
+            "duplicate keys must resolve to first occurrence"
+        );
+    }
+
+    /// The value is decoded as UTF-8 with `+` as a space, so a non-ASCII
+    /// `clientUID` arrives intact instead of as Latin-1 mojibake.
+    #[test]
+    fn extract_param_decodes_utf8_and_plus() {
+        assert_eq!(
+            extract_param("clientUID=caf%C3%A9+unit", "clientUID"),
+            Ok(Some("café unit".to_string()))
+        );
+    }
+
+    /// A malformed value is an error, not a decoded-garbage string and
+    /// not `None`: handlers that default a missing parameter must not
+    /// silently default a malformed one. The first matching pair decides,
+    /// so a later well-formed duplicate cannot launder a malformed one.
+    #[test]
+    fn extract_param_reports_malformed_value() {
+        for query in [
+            "hash=%GG",
+            "hash=abc%",
+            "hash=%4Z",
+            "hash=%FF",
+            "hash=%GG&hash=ok",
+        ] {
+            assert!(
+                extract_param(query, "hash").is_err(),
+                "{query:?} must be reported as malformed"
+            );
+        }
+    }
+
+    /// A malformed value under a different key does not affect the
+    /// lookup: only the requested parameter is decoded.
+    #[test]
+    fn extract_param_ignores_malformed_value_of_other_keys() {
+        assert_eq!(
+            extract_param("other=%GG&hash=abc", "hash"),
+            Ok(Some("abc".to_string()))
+        );
+    }
+
+    #[test]
+    fn malformed_param_response_is_400_naming_the_parameter() {
+        let resp = malformed_param_response("hash");
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            resp.headers()
+                .get("Content-Type")
+                .and_then(|v| v.to_str().ok()),
+            Some("text/plain")
         );
     }
 
@@ -460,19 +390,19 @@ mod tests {
         // Lookup for "client" must not match "clientUID=…"
         assert_eq!(
             extract_param("clientUID=xyz", "client"),
-            None,
+            Ok(None),
             "prefix of real key must not match"
         );
         // Lookup for "clientUID" must not match "clientUIDExtended=…"
         assert_eq!(
             extract_param("clientUIDExtended=evil", "clientUID"),
-            None,
+            Ok(None),
             "extended-name key must not satisfy exact lookup"
         );
         // Lookup for "UID" must not match "clientUID=…"
         assert_eq!(
             extract_param("clientUID=xyz", "UID"),
-            None,
+            Ok(None),
             "suffix of real key must not match"
         );
     }
@@ -488,12 +418,12 @@ mod tests {
     fn extract_param_handles_empty_query_and_empty_key() {
         assert_eq!(
             extract_param("", "anything"),
-            None,
+            Ok(None),
             "empty query must return None for any key"
         );
         assert_eq!(
             extract_param("=orphan", ""),
-            Some("orphan".to_string()),
+            Ok(Some("orphan".to_string())),
             "empty key matches an orphan `=value` pair — pin the current edge"
         );
     }
