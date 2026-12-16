@@ -297,7 +297,7 @@ No functions: this module only declares types, constants or child modules.
 | [`fmt`](src/cache.rs) | trait impl method | `Debug for PositionCache` | trait |  |
 | [`is_expired`](src/cache.rs) | fn |  | pub(crate) | Check if a message has expired based on its TTL. |
 | [`default`](src/cache.rs) | trait impl method | `Default for PositionCache` | trait |  |
-| [`new`](src/cache.rs) | method | `PositionCache` | pub |  |
+| [`new`](src/cache.rs) | method | `PositionCache` | pub | Creates an empty position cache holding at most 100,000 entries. |
 | [`with_max_entries`](src/cache.rs) | method | `PositionCache` | pub | Create a position cache with a custom maximum entry count. |
 | [`set_on_size`](src/cache.rs) | method | `PositionCache` | pub | Install (or replace) a callback that fires whenever the entry count changes. |
 | [`notify_size`](src/cache.rs) | method | `PositionCache` | private |  |
@@ -469,7 +469,7 @@ No functions: this module only declares types, constants or child modules.
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`default`](src/repeater.rs) | trait impl method | `Default for EmergencyRepeater` | trait |  |
-| [`new`](src/repeater.rs) | method | `EmergencyRepeater` | pub |  |
+| [`new`](src/repeater.rs) | method | `EmergencyRepeater` | pub | Creates a repeater that re-broadcasts every 3 s and treats an emergency as stale 300 s after receipt. |
 | [`with_intervals`](src/repeater.rs) | method | `EmergencyRepeater` | pub | Create a repeater with custom intervals. |
 | [`repeat_interval`](src/repeater.rs) | method | `EmergencyRepeater` | pub | The configured repeat interval. |
 | [`process`](src/repeater.rs) | async method | `EmergencyRepeater` | pub | Process an incoming message — cache if emergency, remove if cancel. |

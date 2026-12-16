@@ -288,11 +288,15 @@ fn populate_chat_attributes(attributes: &mut BTreeMap<String, AttributeValue>, c
 /// surface [`MeshtasticError::UnsupportedEntity`] rather than
 /// silently emit an empty frame.
 fn entity_to_packet(entity: &Entity) -> Result<TakPacket, MeshtasticError> {
+    let attrs = entity.attr_namespace(MESHTASTIC_PREFIX);
     let mut packet = TakPacket::default();
 
     // Contact: prefer the explicit callsign field; the
     // device-callsign rides on the attribute bag.
-    let device_callsign = attr_str(entity, "contact.device_callsign").unwrap_or_default();
+    let device_callsign = attrs
+        .str("contact.device_callsign")
+        .map(str::to_owned)
+        .unwrap_or_default();
     let callsign = entity.callsign.clone().unwrap_or_default();
     if !callsign.is_empty() || !device_callsign.is_empty() {
         packet.contact = Some(Contact {
@@ -302,10 +306,12 @@ fn entity_to_packet(entity: &Entity) -> Result<TakPacket, MeshtasticError> {
     }
 
     // Group: use attribute carries, default to absent.
-    let role = attr_int(entity, "group.role")
+    let role = attrs
+        .int("group.role")
         .and_then(|v| i32::try_from(v).ok())
         .unwrap_or(0);
-    let team = attr_int(entity, "group.team")
+    let team = attrs
+        .int("group.team")
         .and_then(|v| i32::try_from(v).ok())
         .unwrap_or(0);
     if role != 0 || team != 0 {
@@ -313,7 +319,8 @@ fn entity_to_packet(entity: &Entity) -> Result<TakPacket, MeshtasticError> {
     }
 
     // Status.
-    let battery = attr_int(entity, "status.battery")
+    let battery = attrs
+        .int("status.battery")
         .and_then(|v| u32::try_from(v).ok())
         .unwrap_or(0);
     if battery > 0 {
@@ -322,7 +329,7 @@ fn entity_to_packet(entity: &Entity) -> Result<TakPacket, MeshtasticError> {
 
     // Compressed-payload flag is opaque carry; honour the attribute
     // when present.
-    if attr_bool(entity, "is_compressed").unwrap_or(false) {
+    if attrs.bool("is_compressed").unwrap_or(false) {
         packet.is_compressed = true;
     }
 
@@ -333,11 +340,14 @@ fn entity_to_packet(entity: &Entity) -> Result<TakPacket, MeshtasticError> {
     if let Some(position) = entity.position {
         let pli = build_pli(entity, position);
         packet.payload_variant = Some(PayloadVariant::Pli(pli));
-    } else if let Some(message) = attr_str(entity, "chat.message") {
+    } else if let Some(message) = attrs.str("chat.message").map(str::to_owned) {
         let chat = GeoChat {
             message,
-            to: attr_str(entity, "chat.to").unwrap_or_default(),
-            to_callsign: attr_str(entity, "chat.to_callsign").unwrap_or_default(),
+            to: attrs.str("chat.to").map(str::to_owned).unwrap_or_default(),
+            to_callsign: attrs
+                .str("chat.to_callsign")
+                .map(str::to_owned)
+                .unwrap_or_default(),
         };
         packet.payload_variant = Some(PayloadVariant::Chat(chat));
     } else {
@@ -354,14 +364,25 @@ fn entity_to_packet(entity: &Entity) -> Result<TakPacket, MeshtasticError> {
 /// [`Velocity`], preferring same-codec attribute-bag carries when
 /// they are present so a round-trip preserves the exact wire bytes.
 fn build_pli(entity: &Entity, position: Position) -> Pli {
+    let attrs = entity.attr_namespace(MESHTASTIC_PREFIX);
     // Prefer the raw scaled-integer carry from the attribute bag
     // when present — that is the only way to round-trip the wire
     // bytes byte-exact.
-    let lat_attr = attr_int(entity, "pli.latitude_i").and_then(|v| i32::try_from(v).ok());
-    let lon_attr = attr_int(entity, "pli.longitude_i").and_then(|v| i32::try_from(v).ok());
-    let alt_attr = attr_int(entity, "pli.altitude").and_then(|v| i32::try_from(v).ok());
-    let speed_attr = attr_int(entity, "pli.speed_cm_s").and_then(|v| u32::try_from(v).ok());
-    let course_attr = attr_int(entity, "pli.course_centideg").and_then(|v| u32::try_from(v).ok());
+    let lat_attr = attrs
+        .int("pli.latitude_i")
+        .and_then(|v| i32::try_from(v).ok());
+    let lon_attr = attrs
+        .int("pli.longitude_i")
+        .and_then(|v| i32::try_from(v).ok());
+    let alt_attr = attrs
+        .int("pli.altitude")
+        .and_then(|v| i32::try_from(v).ok());
+    let speed_attr = attrs
+        .int("pli.speed_cm_s")
+        .and_then(|v| u32::try_from(v).ok());
+    let course_attr = attrs
+        .int("pli.course_centideg")
+        .and_then(|v| u32::try_from(v).ok());
 
     if let (Some(lat), Some(lon)) = (lat_attr, lon_attr) {
         return Pli {
@@ -411,27 +432,6 @@ fn build_pli(entity: &Entity, position: Position) -> Pli {
         altitude,
         speed,
         course,
-    }
-}
-
-fn attr_str(entity: &Entity, key: &str) -> Option<String> {
-    match entity.attributes.get(&format!("{MESHTASTIC_PREFIX}{key}")) {
-        Some(AttributeValue::Str(v)) => Some(v.clone()),
-        _ => None,
-    }
-}
-
-fn attr_int(entity: &Entity, key: &str) -> Option<i64> {
-    match entity.attributes.get(&format!("{MESHTASTIC_PREFIX}{key}")) {
-        Some(AttributeValue::Int(v)) => Some(*v),
-        _ => None,
-    }
-}
-
-fn attr_bool(entity: &Entity, key: &str) -> Option<bool> {
-    match entity.attributes.get(&format!("{MESHTASTIC_PREFIX}{key}")) {
-        Some(AttributeValue::Bool(v)) => Some(*v),
-        _ => None,
     }
 }
 

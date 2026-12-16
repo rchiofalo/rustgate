@@ -48,6 +48,7 @@ pub struct EventRecorder {
 }
 
 impl EventRecorder {
+    /// Creates a recorder that publishes Kubernetes Events through `client` as `rustgate-operator`.
     pub fn new(client: Client) -> Arc<Self> {
         Arc::new(Self {
             inner: Recorder::new(client, reporter()),

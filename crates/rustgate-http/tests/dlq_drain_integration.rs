@@ -22,7 +22,18 @@ use rustgate_core::message::{Destination, MessageType, Metadata, RoutableMessage
 use rustgate_http::HttpPublisher;
 use rustgate_http::config::{HttpConfig, RetryConfig, TargetConfig};
 use wiremock::matchers::{body_string_contains, header_exists, method, path as wpath};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+/// Upper bound on every condition wait below. Generous on purpose: the
+/// waits return as soon as their condition holds, so this only bounds
+/// how long a genuinely broken run takes to fail on a loaded CI host.
+const WAIT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Poll interval for the condition waits.
+const POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+/// Circuit cooldown configured by [`fast_retry_config`], in seconds.
+const COOLDOWN_SECS: u64 = 1;
 
 /// Circuit configured so a single failure trips it and a single success
 /// closes it. Cooldown is the smallest supported by `RetryConfig` (1s,
@@ -33,7 +44,7 @@ fn fast_retry_config() -> RetryConfig {
         max_attempts: Some(1),
         backoff_base_secs: Some(0),
         circuit_breaker_threshold: Some(1),
-        circuit_breaker_cooldown_secs: Some(1),
+        circuit_breaker_cooldown_secs: Some(COOLDOWN_SECS),
         half_open_max_probes: Some(1),
         half_open_success_threshold: Some(1),
     }
@@ -100,6 +111,73 @@ fn write_test_keyring(dir: &Path) -> std::path::PathBuf {
     key_path
 }
 
+/// Wait until the publisher's circuit has opened, and return an instant
+/// at or after the moment it opened.
+async fn wait_for_circuit_open(publisher: &HttpPublisher) -> tokio::time::Instant {
+    let deadline = tokio::time::Instant::now() + WAIT_TIMEOUT;
+    while publisher.is_healthy() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "circuit did not open within {WAIT_TIMEOUT:?}"
+        );
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+    tokio::time::Instant::now()
+}
+
+/// Wait until the active DLQ segment holds at least one entry. The
+/// segment's header is buffered until its first entry is written and
+/// flushed, so a non-empty `.enc` file means an entry is on disk.
+async fn wait_for_dlq_entry(dlq_dir: &Path) {
+    let deadline = tokio::time::Instant::now() + WAIT_TIMEOUT;
+    loop {
+        let has_entry = std::fs::read_dir(dlq_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("enc"))
+            .any(|e| e.metadata().is_ok_and(|m| m.len() > 0));
+        if has_entry {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no DLQ entry was written within {WAIT_TIMEOUT:?}"
+        );
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
+/// Sleep until the circuit cooldown has certainly elapsed. `opened_by`
+/// comes from [`wait_for_circuit_open`], so the circuit opened at or
+/// before it and the next request after this returns is the
+/// `HalfOpen` probe.
+async fn wait_out_cooldown(opened_by: tokio::time::Instant) {
+    tokio::time::sleep_until(
+        opened_by + Duration::from_secs(COOLDOWN_SECS) + Duration::from_millis(50),
+    )
+    .await;
+}
+
+/// Wait until the mock server has received a request whose body
+/// contains `needle`, and return the first such request.
+async fn wait_for_request(server: &MockServer, needle: &str) -> Request {
+    let deadline = tokio::time::Instant::now() + WAIT_TIMEOUT;
+    loop {
+        let requests = server.received_requests().await.expect("recording on");
+        if let Some(r) = requests
+            .into_iter()
+            .find(|r| std::str::from_utf8(&r.body).unwrap_or("").contains(needle))
+        {
+            return r;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no request containing {needle} within {WAIT_TIMEOUT:?}"
+        );
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
 fn dlq_http_config(targets: Vec<TargetConfig>, dlq_dir: &Path, key_path: &Path) -> HttpConfig {
     HttpConfig {
         instance_id: Some("drain-test-instance".to_string()),
@@ -157,15 +235,14 @@ async fn drain_replays_dlq_entries_on_circuit_recovery() {
     // the documented behavior of `publish_with_retry` — only 4xx/5xx
     // that hit an OPEN circuit get persisted.
     publisher.publish(&make_msg("alice"));
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    assert!(!publisher.is_healthy(), "circuit should be open after 500");
+    let opened_by = wait_for_circuit_open(&publisher).await;
 
     // `charlie` is published while the circuit is `Open`: the HTTP
     // layer never attempts a request, the message is shed to the DLQ
     // with `circuit_open` and stamped with a fresh `delivery_id`. This
     // is the entry the drain worker will later replay.
     publisher.publish(&make_msg("charlie"));
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    wait_for_dlq_entry(&dlq_dir).await;
 
     std::mem::drop(fail_guard);
     // Exactly two 200s expected: the probe (`bob`) and the drain
@@ -178,18 +255,16 @@ async fn drain_replays_dlq_entries_on_circuit_recovery() {
         .mount_as_scoped(&server)
         .await;
 
-    // Wait out the circuit cooldown (1s configured) plus headroom.
-    tokio::time::sleep(Duration::from_millis(1_300)).await;
+    wait_out_cooldown(opened_by).await;
 
     // `bob` is the probe: circuit transitions `Open → HalfOpen` on
     // `allow_request`, the probe succeeds (mock returns 200), and
     // `HalfOpen → Closed` fires the drain observer.
     publisher.publish(&make_msg("bob"));
 
-    // Give the drain worker time to: receive the trigger, rotate the
-    // active segment, decrypt, and replay the entry. 1.5s is generous
-    // for a single-entry DLQ on local tempfs.
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    // The drain worker receives the trigger, rotates the active
+    // segment, decrypts, and replays the entry.
+    let _replay = wait_for_request(&server, r#""source_cn":"charlie""#).await;
 
     publisher.shutdown().await;
     // `_ok_guard.expect(2)` fires on drop — probe + replay must land.
@@ -235,14 +310,13 @@ async fn drain_preserves_delivery_id_across_replay() {
     let publisher = HttpPublisher::new(config).unwrap();
 
     publisher.publish(&make_msg("alice"));
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    assert!(!publisher.is_healthy());
+    let opened_by = wait_for_circuit_open(&publisher).await;
 
     // `charlie` hits the now-Open circuit and is shed to the DLQ with
     // `circuit_open`. `dead_letter` stamps a fresh 32-hex `delivery_id`
     // that the drain path must carry through to the wire.
     publisher.publish(&make_msg("charlie"));
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    wait_for_dlq_entry(&dlq_dir).await;
 
     std::mem::drop(fail_guard);
     // The replay must carry a `X-Rustgate-Delivery-Id` header. If the
@@ -267,9 +341,8 @@ async fn drain_preserves_delivery_id_across_replay() {
         .mount_as_scoped(&server)
         .await;
 
-    tokio::time::sleep(Duration::from_millis(1_300)).await;
+    wait_out_cooldown(opened_by).await;
     publisher.publish(&make_msg("bob"));
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
 
     // Inspect the recorded requests: find the charlie-replay and check
     // its `X-Rustgate-Delivery-Id` is a non-empty 32-hex-char value.
@@ -277,14 +350,7 @@ async fn drain_preserves_delivery_id_across_replay() {
     // shape so a regression that wired an empty string or a stray
     // format marker into the header would still fail here even though
     // `header_exists` alone would have tolerated it.
-    let requests = server.received_requests().await.expect("recording on");
-    let replay = requests
-        .iter()
-        .find(|r| {
-            let body = std::str::from_utf8(&r.body).unwrap_or("");
-            body.contains(r#""source_cn":"charlie""#)
-        })
-        .expect("charlie replay request must have been captured");
+    let replay = wait_for_request(&server, r#""source_cn":"charlie""#).await;
     let id = replay
         .headers
         .get("X-Rustgate-Delivery-Id")
@@ -343,13 +409,13 @@ async fn drain_requeues_failed_entries_and_preserves_id() {
     let publisher = HttpPublisher::new(config).unwrap();
 
     publisher.publish(&make_msg("alice"));
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    let opened_by = wait_for_circuit_open(&publisher).await;
 
     // `charlie` is DLQ'd while the circuit is open. This is the entry
     // whose `delivery_id` must round-trip through drain → replay-fail →
     // re-DLQ without change.
     publisher.publish(&make_msg("charlie"));
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    wait_for_dlq_entry(&dlq_dir).await;
 
     // Phase 2: we discriminate probe vs replay by the `source_cn` in
     // the JSON body. `bob` (probe) returns 200 so the circuit closes
@@ -371,28 +437,24 @@ async fn drain_requeues_failed_entries_and_preserves_id() {
         .mount_as_scoped(&server)
         .await;
 
-    tokio::time::sleep(Duration::from_millis(1_300)).await;
+    wait_out_cooldown(opened_by).await;
     publisher.publish(&make_msg("bob"));
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
 
     // Capture the id the drain worker sent on the wire: that id was
     // read out of the original DLQ segment, so it IS the original
     // `dead_letter` id. If `dead_letter_with_id` preserves it on
     // re-DLQ, the sealed segment we read after shutdown will contain
     // the same value.
-    let requests = server.received_requests().await.expect("recording on");
-    let wire_id = requests
-        .iter()
-        .find(|r| {
-            let body = std::str::from_utf8(&r.body).unwrap_or("");
-            body.contains(r#""source_cn":"charlie""#)
-        })
-        .and_then(|r| r.headers.get("X-Rustgate-Delivery-Id"))
+    let replay = wait_for_request(&server, r#""source_cn":"charlie""#).await;
+    let wire_id = replay
+        .headers
+        .get("X-Rustgate-Delivery-Id")
         .and_then(|h| h.to_str().ok())
         .map(String::from)
         .expect("replay must carry delivery_id on wire");
 
-    // Shutdown seals the re-DLQ'd segment so we can decrypt+read it.
+    // Shutdown waits for the drain pass to re-DLQ the failed replay,
+    // then seals the segment so we can decrypt+read it.
     publisher.shutdown().await;
 
     let key_ring = KeyRing::load(&key_path).unwrap();
@@ -413,6 +475,125 @@ async fn drain_requeues_failed_entries_and_preserves_id() {
     assert!(
         requeued_ids.contains(&wire_id),
         "re-DLQ'd entry must preserve wire delivery_id {wire_id}; have {requeued_ids:?}"
+    );
+}
+
+/// `shutdown()` must not seal the DLQ underneath a drain pass that is
+/// still running. Before the fix, `shutdown` notified the drain worker
+/// and sealed straight away: a replay that failed afterwards was re-DLQ'd
+/// into a sealed (or never-sealed) writer and the pass then deleted the
+/// source segment, losing the entry.
+///
+/// Two entries are DLQ'd; the replay of the first (`charlie`) is held in
+/// flight by a delayed 500 while `shutdown()` runs. `shutdown` must wait
+/// for that replay, re-DLQ it with its original id, defer the second
+/// entry (`dave`) unsent, and only then seal — so both are readable from
+/// the sealed DLQ the moment `shutdown()` returns.
+#[tokio::test]
+async fn shutdown_waits_for_in_flight_drain_and_defers_the_rest() {
+    use rustgate_archive::encrypted::KeyRing;
+
+    let server = MockServer::start().await;
+    let fail_guard = Mock::given(method("POST"))
+        .and(wpath("/webhook"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dlq_dir = tmp.path().join("dlq");
+    std::fs::create_dir_all(&dlq_dir).unwrap();
+    let key_path = write_test_keyring(tmp.path());
+    let config = dlq_http_config(
+        vec![target_with_dlq_and_fast_circuit(
+            "drain-shutdown",
+            &format!("{}/webhook", server.uri()),
+        )],
+        &dlq_dir,
+        &key_path,
+    );
+    let publisher = HttpPublisher::new(config).unwrap();
+
+    publisher.publish(&make_msg("alice"));
+    let opened_by = wait_for_circuit_open(&publisher).await;
+    // Both are shed to the DLQ while the circuit is open. Dispatch is a
+    // single sequential worker, so both are DLQ'd before `bob` below.
+    publisher.publish(&make_msg("charlie"));
+    publisher.publish(&make_msg("dave"));
+    wait_for_dlq_entry(&dlq_dir).await;
+
+    std::mem::drop(fail_guard);
+    let _probe_ok = Mock::given(method("POST"))
+        .and(wpath("/webhook"))
+        .and(body_string_contains(r#""source_cn":"bob""#))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+    // Hold the `charlie` replay in flight long enough for `shutdown()` to
+    // start while it is outstanding (well under the 5s target timeout).
+    let _replay_slow_fail = Mock::given(method("POST"))
+        .and(wpath("/webhook"))
+        .and(body_string_contains(r#""source_cn":"charlie""#))
+        .respond_with(ResponseTemplate::new(500).set_delay(Duration::from_secs(3)))
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+
+    wait_out_cooldown(opened_by).await;
+    publisher.publish(&make_msg("bob"));
+
+    let replay = wait_for_request(&server, r#""source_cn":"charlie""#).await;
+    let charlie_id = replay
+        .headers
+        .get("X-Rustgate-Delivery-Id")
+        .and_then(|h| h.to_str().ok())
+        .map(String::from)
+        .expect("replay must carry delivery_id on wire");
+
+    // The replay is now in flight; shutdown must wait it out.
+    publisher.shutdown().await;
+
+    let key_ring = KeyRing::load(&key_path).unwrap();
+    let mut entries = Vec::new();
+    for f in std::fs::read_dir(&dlq_dir).unwrap().flatten() {
+        let p = f.path();
+        if p.extension().and_then(|s| s.to_str()) == Some("enc") {
+            entries.extend(rustgate_http::dlq_reader::read_dlq_file(&p, &key_ring).unwrap());
+        }
+    }
+    let summary: Vec<(String, String)> = entries
+        .iter()
+        .map(|e| (e.source_cn.clone(), e.reason.clone()))
+        .collect();
+
+    let charlie = entries
+        .iter()
+        .find(|e| e.source_cn == "charlie")
+        .unwrap_or_else(|| panic!("charlie lost across shutdown; DLQ holds {summary:?}"));
+    assert_eq!(charlie.reason, "replay_failed", "DLQ holds {summary:?}");
+    assert_eq!(
+        charlie.delivery_id, charlie_id,
+        "re-DLQ must keep the wire id"
+    );
+
+    let dave = entries
+        .iter()
+        .find(|e| e.source_cn == "dave")
+        .unwrap_or_else(|| panic!("dave lost across shutdown; DLQ holds {summary:?}"));
+    assert_eq!(
+        dave.reason, "replay_deferred_shutdown",
+        "DLQ holds {summary:?}"
+    );
+    assert_eq!(entries.len(), 2, "DLQ holds {summary:?}");
+
+    let requests = server.received_requests().await.expect("recording on");
+    assert!(
+        !requests.iter().any(|r| std::str::from_utf8(&r.body)
+            .unwrap_or("")
+            .contains(r#""source_cn":"dave""#)),
+        "a deferred entry must not be replayed once shutdown has started"
     );
 }
 

@@ -11,6 +11,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use reqwest::header::HeaderName;
@@ -18,7 +19,6 @@ use rustgate_core::b64;
 use rustgate_core::message::RoutableMessage;
 use rustgate_core::sanitize::sanitize_for_log;
 use rustgate_core::secrets::{SecretFileOpts, read_secret_file};
-use rustgate_core::tasks::spawn_background;
 use rustgate_resilience::backpressure::{BackpressureGate, BackpressurePermit};
 use rustgate_resilience::circuit::{
     CircuitBreaker, OnStateChange, ProbePermit, STATE_CLOSED, STATE_HALF_OPEN, STATE_OPEN,
@@ -96,13 +96,13 @@ pub struct HttpPublisher {
     tx: mpsc::Sender<QueuedMessage>,
     targets: Arc<Vec<TargetState>>,
     shutdown: Arc<tokio::sync::Notify>,
-    /// Dedicated shutdown signal for the DLQ drain worker, populated only
-    /// when a DLQ is configured. Kept separate from `shutdown` so we can
-    /// wake both workers deterministically with `notify_one` on each.
-    /// `notify_waiters` would wake both, but has no stored-permit semantics
-    /// and silently drops the signal if a worker is mid-processing at the
-    /// call moment.
-    drain_shutdown: Option<Arc<tokio::sync::Notify>>,
+    /// Shutdown control for the DLQ drain worker, populated only when a
+    /// DLQ is configured. Its `Notify` is kept separate from `shutdown`
+    /// so we can wake both workers deterministically with `notify_one` on
+    /// each. `notify_waiters` would wake both, but has no stored-permit
+    /// semantics and silently drops the signal if a worker is
+    /// mid-processing at the call moment.
+    drain_shutdown: Option<Arc<DrainShutdown>>,
     /// Sender side of the DLQ drain trigger channel, populated only when
     /// a DLQ is configured. Held so that operator-initiated drains via
     /// the management API (`POST /api/dlq/{target}/replay`) and the
@@ -122,6 +122,30 @@ pub struct HttpPublisher {
     /// the global admission counter rather than silently hoarding memory
     /// inside this publisher's bounded channel.
     gate: Option<Arc<BackpressureGate>>,
+}
+
+/// Shutdown handshake between [`HttpPublisher::shutdown`] and the DLQ
+/// drain worker.
+///
+/// `shutdown` must not seal the DLQ while a drain pass is still running:
+/// a replay that fails after the seal would be re-DLQ'd into an already
+/// finished writer (or a fresh writer nobody seals), and the pass then
+/// deletes the source segment — losing the entry. So `shutdown` raises
+/// `stopping`, wakes the worker, and awaits `handle` before sealing.
+/// The worker checks `stopping` between entries and defers the rest of
+/// the pass. That bounds the wait to the replay already in flight plus
+/// re-persisting the unsent remainder of the current segment (up to the
+/// DLQ's per-file size cap); later segments are not read.
+///
+/// `shutdown` takes `handle` once. Call it once per publisher: a second,
+/// concurrent call on a clone finds the handle gone and seals without
+/// waiting.
+struct DrainShutdown {
+    notify: Arc<tokio::sync::Notify>,
+    stopping: Arc<AtomicBool>,
+    /// Supervisor task that awaits the drain worker and logs a panic.
+    /// Taken (and awaited) by the first `shutdown` call.
+    handle: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl fmt::Debug for HttpPublisher {
@@ -360,18 +384,34 @@ impl HttpPublisher {
             let drain_targets = Arc::clone(&targets);
             let drain_dlq = Arc::clone(dlq_arc);
             let drain_notify_worker = Arc::clone(&drain_notify);
-            // Detach the drain worker: it is a best-effort background
-            // task, and its panic or exit does not require a
-            // graceful-shutdown wait. The dedicated `drain_notify`
-            // signals termination and the channel close drains any
-            // pending triggers on publisher drop. `spawn_background`
-            // is the workspace-wide helper that adds panic logging
-            // around the spawned future.
-            spawn_background(
-                "http-dlq-drain-worker",
-                drain_worker(drain_rx, drain_targets, drain_dlq, drain_notify_worker),
-            );
-            Some(drain_notify)
+            let stopping = Arc::new(AtomicBool::new(false));
+            let stopping_worker = Arc::clone(&stopping);
+            // `shutdown` awaits this worker before sealing the DLQ (see
+            // `DrainShutdown`), so its handle is kept rather than
+            // detached. The supervisor mirrors `spawn_background`: it
+            // logs a worker panic even if `shutdown` is never called,
+            // and completes only once the worker has.
+            let worker = tokio::spawn(drain_worker(
+                drain_rx,
+                drain_targets,
+                drain_dlq,
+                drain_notify_worker,
+                stopping_worker,
+            ));
+            let supervisor = tokio::spawn(async move {
+                if let Err(e) = worker.await {
+                    tracing::error!(
+                        task = "http-dlq-drain-worker",
+                        error = %e,
+                        "background task panicked"
+                    );
+                }
+            });
+            Some(Arc::new(DrainShutdown {
+                notify: drain_notify,
+                stopping,
+                handle: std::sync::Mutex::new(Some(supervisor)),
+            }))
         } else {
             // No DLQ → no drain worker spawned → no drain shutdown
             // signal to hold. Dropping `drain_rx` closes the channel
@@ -573,10 +613,17 @@ impl HttpPublisher {
         }
     }
 
-    /// Signal the background worker to shut down, await drain, and seal DLQ.
+    /// Signal the background workers to shut down, await them, and seal
+    /// the DLQ.
     ///
-    /// Logs a warning if the worker panicked. Seals DLQ writers to ensure
-    /// encrypted terminators are written (readers reject unterminated files).
+    /// Waits for the dispatch worker to drain its queue and for any DLQ
+    /// drain pass in flight to stop (the pass defers its remaining entries
+    /// back into the DLQ once shutdown starts), then seals DLQ writers so
+    /// encrypted terminators are written (readers reject unterminated
+    /// files). Logs an error if either worker panicked.
+    ///
+    /// Call this once per publisher, not once per clone: clones share the
+    /// workers, and only the first call waits for them.
     pub async fn shutdown(&self) {
         self.shutdown.notify_one();
         // The drain worker (when a DLQ is configured) waits on its own
@@ -587,8 +634,9 @@ impl HttpPublisher {
         // silently drops the signal if a worker was mid-processing
         // at the call moment; two single-waiter `Notify`s with
         // `notify_one` each are both simpler and strictly correct.
-        if let Some(ref drain_shutdown) = self.drain_shutdown {
-            drain_shutdown.notify_one();
+        if let Some(ref drain) = self.drain_shutdown {
+            drain.stopping.store(true, Ordering::Release);
+            drain.notify.notify_one();
         }
 
         // Take the handle out of the lock, then await it — avoids holding
@@ -608,6 +656,22 @@ impl HttpPublisher {
                     );
                 }
             }
+        }
+
+        // Wait for an in-flight drain pass before sealing: a replay
+        // failure re-DLQs its entry, and that write must land in a
+        // writer `finish` will seal, not after it (see `DrainShutdown`).
+        // The worker saw `stopping` above, so this waits for the replay
+        // already in flight plus re-persisting the rest of the current
+        // segment, never for the whole backlog.
+        let drain_handle = self
+            .drain_shutdown
+            .as_ref()
+            .and_then(|drain| drain.handle.lock().ok().and_then(|mut guard| guard.take()));
+        if let Some(handle) = drain_handle
+            && let Err(e) = handle.await
+        {
+            tracing::error!(error = %e, "HTTP DLQ drain supervisor panicked during shutdown");
         }
 
         if let Some(ref dlq) = self.dlq {
@@ -1595,7 +1659,9 @@ async fn publish_with_retry(
 ///    loop on every subsequent trigger.
 ///
 /// The worker shuts down when either the channel closes (publisher
-/// dropped) or the `shutdown` notify fires, whichever comes first. It
+/// dropped) or the `shutdown` notify fires, whichever comes first. A pass
+/// already running when shutdown starts sees `stopping` and defers its
+/// remaining entries instead of replaying them (see [`DrainShutdown`]). It
 /// does NOT pace drain with back-pressure on the outbound HTTP —
 /// `send_request` already carries timeout, retry, and circuit logic,
 /// so a target that drops back into the open state mid-drain simply
@@ -1606,6 +1672,7 @@ async fn drain_worker(
     targets: Arc<Vec<TargetState>>,
     dlq: Arc<DeadLetterQueue>,
     shutdown: Arc<tokio::sync::Notify>,
+    stopping: Arc<AtomicBool>,
 ) {
     tracing::info!("HTTP DLQ drain worker started");
     loop {
@@ -1620,7 +1687,7 @@ async fn drain_worker(
                     tracing::info!("HTTP DLQ drain channel closed, worker exiting");
                     return;
                 };
-                drain_target(&target_name, &targets, &dlq).await;
+                drain_target(&target_name, &targets, &dlq, &stopping).await;
             }
         }
     }
@@ -1642,7 +1709,20 @@ async fn drain_worker(
 /// and the next sealed segment is skipped until the next recovery
 /// trigger. This prevents a flapping endpoint from burning the entire
 /// backlog in a single pass against an unhealthy target.
-async fn drain_target(target_name: &str, targets: &[TargetState], dlq: &DeadLetterQueue) {
+///
+/// Once `stopping` is set (publisher shutdown), the remaining entries of
+/// the current segment are re-DLQ'd unsent under reason
+/// `"replay_deferred_shutdown"` and later segments are left sealed on
+/// disk, so [`HttpPublisher::shutdown`] never waits on a whole backlog.
+/// Deferred entries are re-persisted with their original `delivery_id`
+/// but a new timestamp and reason, so on the next pass they replay after
+/// any older segments that shutdown left unread.
+async fn drain_target(
+    target_name: &str,
+    targets: &[TargetState],
+    dlq: &DeadLetterQueue,
+    stopping: &AtomicBool,
+) {
     let Some(target) = targets.iter().find(|t| t.name == target_name) else {
         tracing::warn!(
             target = %sanitize_for_log(target_name),
@@ -1667,14 +1747,20 @@ async fn drain_target(target_name: &str, targets: &[TargetState], dlq: &DeadLett
     );
 
     if segments.is_empty() {
-        rustgate_core::audit::http_dlq_drain_completed(target_name, 0, 0);
+        rustgate_core::audit::http_dlq_drain_completed(target_name, 0, 0, 0);
         return;
     }
 
     let mut replayed: u64 = 0;
     let mut failed: u64 = 0;
+    let mut deferred: u64 = 0;
 
     for segment in segments {
+        // Publisher shutdown: leave segments not yet started sealed on
+        // disk for the next recovery trigger (or the next process).
+        if stopping.load(Ordering::Acquire) {
+            break;
+        }
         let entries = match dlq.read_segment(&segment) {
             Ok(e) => e,
             Err(err) => {
@@ -1692,6 +1778,20 @@ async fn drain_target(target_name: &str, targets: &[TargetState], dlq: &DeadLett
         };
 
         for entry in entries {
+            // Shutdown began mid-segment: re-persist the remaining
+            // entries unchanged (id preserved) instead of replaying
+            // them, so `shutdown` waits on at most the replay already in
+            // flight and the segment can still be removed below without
+            // losing anything.
+            if stopping.load(Ordering::Acquire) {
+                deferred += 1;
+                #[cfg(feature = "metrics")]
+                crate::metrics::dlq_replayed()
+                    .with_label_values(&[target.name.as_str(), "deferred"])
+                    .inc();
+                requeue_failed_entry(dlq, target_name, &entry, "replay_deferred_shutdown");
+                continue;
+            }
             match replay_entry(target, &entry).await {
                 ReplayOutcome::Delivered => {
                     replayed += 1;
@@ -1706,7 +1806,7 @@ async fn drain_target(target_name: &str, targets: &[TargetState], dlq: &DeadLett
                     crate::metrics::dlq_replayed()
                         .with_label_values(&[target.name.as_str(), "failed"])
                         .inc();
-                    requeue_failed_entry(dlq, target_name, &entry);
+                    requeue_failed_entry(dlq, target_name, &entry, "replay_failed");
                 }
                 ReplayOutcome::Dropped => {
                     failed += 1;
@@ -1725,11 +1825,12 @@ async fn drain_target(target_name: &str, targets: &[TargetState], dlq: &DeadLett
         let _ = dlq.remove_segment(&segment);
     }
 
-    rustgate_core::audit::http_dlq_drain_completed(target_name, replayed, failed);
+    rustgate_core::audit::http_dlq_drain_completed(target_name, replayed, failed, deferred);
     tracing::info!(
         target = %sanitize_for_log(target_name),
         replayed,
         failed,
+        deferred,
         "HTTP DLQ drain pass completed"
     );
 }
@@ -1923,13 +2024,15 @@ async fn replay_entry(
     }
 }
 
-/// Re-persist a replay-failed entry into a fresh DLQ segment,
-/// preserving the original `delivery_id` so a future retry against a
-/// receiver that actually accepted the first replay can dedup on id.
+/// Re-persist a replay-failed (or shutdown-deferred) entry into a fresh
+/// DLQ segment under `reason`, preserving the original `delivery_id` so
+/// a future retry against a receiver that actually accepted the first
+/// replay can dedup on id.
 fn requeue_failed_entry(
     dlq: &DeadLetterQueue,
     target_name: &str,
     entry: &crate::dlq_reader::OwnedDlqEntry,
+    reason: &str,
 ) {
     let payload_bytes = match entry.decode_payload() {
         Ok(b) => b,
@@ -1962,9 +2065,9 @@ fn requeue_failed_entry(
         // Pre-migration entry without an id: re-persist with a fresh
         // id generated by the normal path so the receiver at least has
         // some idempotency token to work with on the next replay.
-        dlq.dead_letter(target_name, &msg, "replay_failed");
+        dlq.dead_letter(target_name, &msg, reason);
     } else {
-        dlq.dead_letter_with_id(target_name, &msg, "replay_failed", &entry.delivery_id);
+        dlq.dead_letter_with_id(target_name, &msg, reason, &entry.delivery_id);
     }
 }
 

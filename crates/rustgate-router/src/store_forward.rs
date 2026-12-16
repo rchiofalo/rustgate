@@ -1675,6 +1675,37 @@ mod tests {
         panic!("timed out waiting for {expected} persisted entries within poll window");
     }
 
+    /// Drop `q` and wait until its background writer has released the
+    /// redb file, so the caller can reopen it.
+    ///
+    /// Dropping a [`ClientQueue`] does not close the database: the writer
+    /// task holds its own `Arc<Database>` and only lets go after it has
+    /// committed every message still in its channel and then observed the
+    /// channel close. `wait_for_depth` returns as soon as the in-memory
+    /// index counts a message, which is before that commit (and its
+    /// fsync), so a fixed sleep after `drop` races the commit on a loaded
+    /// host and the reopen fails with `DatabaseAlreadyOpen`. Polling the
+    /// lock itself waits for exactly the condition a reopen needs.
+    async fn close_and_wait_released(q: ClientQueue) {
+        let path = q.path().to_path_buf();
+        drop(q);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            match Database::create(&path) {
+                Ok(db) => {
+                    drop(db);
+                    return;
+                }
+                Err(redb::DatabaseError::DatabaseAlreadyOpen)
+                    if tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                Err(e) => panic!("redb file {} was not released: {e}", path.display()),
+            }
+        }
+    }
+
     #[tokio::test]
     async fn enqueue_and_drain_preserves_fifo() {
         let tmp = TempDir::new().unwrap();
@@ -1833,11 +1864,8 @@ mod tests {
             q.enqueue("bob", &msg_for("alice", "bob", b"one")).unwrap();
             q.enqueue("bob", &msg_for("alice", "bob", b"two")).unwrap();
             wait_for_depth(&q, "bob", 2).await;
-            drop(q);
+            close_and_wait_released(q).await;
         }
-        // Give the writer task a moment to observe the closed channel
-        // and release its Arc<Database> so redb can unlock the file.
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         let q2 = ClientQueue::open_with_hmac_key(tmp.path(), 1_000_000, Some(key.clone())).unwrap();
         assert_eq!(q2.stats("bob").depth, 2);
         let drained = q2.drain("bob").unwrap();
@@ -1884,9 +1912,8 @@ mod tests {
             q.enqueue("bob", &msg_for("alice", "bob", b"valid"))
                 .unwrap();
             wait_for_depth(&q, "bob", 1).await;
-            drop(q);
+            close_and_wait_released(q).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
         // Inject a corrupt entry directly into the redb table.
         {
@@ -1899,9 +1926,10 @@ mod tests {
                 table.insert(999_u64, &[0xFF, 0xFF][..]).unwrap();
             }
             write.commit().unwrap();
+            // Synchronous: no background task shares this handle, so
+            // the file lock is released when it drops.
             drop(db);
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
         // Reopen — corrupt entry should be purged from disk.
         let q2 = ClientQueue::open_with_hmac_key(tmp.path(), 1_000_000, Some(key.clone())).unwrap();
@@ -2029,12 +2057,11 @@ mod tests {
             let drained = q.drain("bob").unwrap();
             assert_eq!(drained.len(), 3);
             // The drain already recorded delivered markers in the DB.
-            drop(q);
+            close_and_wait_released(q).await;
         }
 
         // Phase 2: reopen. The delivered markers should cause the
         // already-delivered entries to be skipped during index rebuild.
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         let q2 = ClientQueue::open_with_hmac_key(tmp.path(), 1_000_000, Some(key.clone())).unwrap();
 
         // No messages should be pending — they were all delivered.
@@ -2067,11 +2094,8 @@ mod tests {
             q.enqueue("bob", &msg_for("alice", "bob", b"msg-a3"))
                 .unwrap();
             wait_for_depth(&q, "bob", 3).await;
-            drop(q);
+            close_and_wait_released(q).await;
         }
-
-        // Give the writer task time to flush and release the DB lock.
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
         // Phase 2: reopen with key B and drain.
         // All messages written under key A should fail HMAC verification.
@@ -2114,10 +2138,8 @@ mod tests {
             q.enqueue("bob", &msg_for("alice", "bob", b"one")).unwrap();
             q.enqueue("bob", &msg_for("alice", "bob", b"two")).unwrap();
             wait_for_depth(&q, "bob", 2).await;
-            drop(q);
+            close_and_wait_released(q).await;
         }
-        // Allow the writer task to release the exclusive DB lock.
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
         // Phase 2: try to reopen without a persistent key. This is the
         // old fail-open code path; it must now fail closed.
@@ -2163,9 +2185,8 @@ mod tests {
             q.enqueue("bob", &msg_for("alice", "bob", b"doomed-3"))
                 .unwrap();
             wait_for_depth(&q, "bob", 3).await;
-            drop(q);
+            close_and_wait_released(q).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
         // Wipe-and-open: the stale entries are discarded, the key is
         // regenerated as ephemeral, and the queue is ready for new work.
