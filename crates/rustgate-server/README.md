@@ -381,7 +381,7 @@ No functions: this module only declares types, constants or child modules.
 | [`from`](src/cli.rs) | trait impl method | `From<MqttWildcardPolicy> for WildcardPolicy` | trait | (`cfg(feature = "mqtt")`) |
 | [`from`](src/cli.rs) | trait impl method | `From<Framing> for FramingStrategy` | trait |  |
 | [`build_codec`](src/cli.rs) | fn |  | pub(crate) | Build a codec from the CLI `--framing` and `--encoding` flags. |
-| [`apply_to`](src/cli.rs) | fn in macro | `macro define_config_file!` | pub(crate) |  |
+| [`apply_to`](src/cli.rs) | fn in macro | `macro define_config_file!` | pub(crate) | Apply this file's values to `cli`, overwriting only fields whose value source is `DefaultValue` (i.e. not supplied by the user on the command line or via an environment variable). |
 | [`plaintext_host`](src/cli.rs) | fn |  | pub(crate) | The host of `url` when connecting to it would carry traffic to another host without TLS: its scheme is not one of `tls_schemes` (a URL without a scheme counts as plaintext) and the host is not loopback. |
 | [`is_loopback_host`](src/cli.rs) | fn |  | private |  |
 | [`crypto_policy`](src/cli.rs) | method | `Cli` | pub(crate) | Resolve `--crypto-profile` and the operator's narrowing choices (#1834). |
