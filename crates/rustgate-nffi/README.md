@@ -87,8 +87,9 @@ without help from this crate.
 
 - **Transport binding.** NFFI rides over DDS topics, SOAP over
   HTTP, or REST endpoints depending on the deployment. This
-  crate consumes / emits the XML payload only; the listener
-  wiring lands in a follow-up PR.
+  crate consumes / emits the XML payload only. `rustgate-server`
+  has a plain TCP listener for it (`--nffi-bind`); DDS, SOAP and
+  REST bindings are not implemented.
 - **`<operStatusData>` typed decode.** Operational-status
   fields (fuel, ammunition, casualty count, mission state)
   round-trip verbatim through `UnknownElement`. A typed
@@ -123,8 +124,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_nffi["rustgate-nffi"]
@@ -153,8 +155,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-nffi"]
@@ -178,7 +181,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-21 functions in 4 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+19 functions in 4 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -188,7 +191,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>codec</code> (<code>src/codec.rs</code>): 19 functions</summary>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 17 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -209,8 +212,6 @@ No functions: this module only declares types, constants or child modules.
 | [`is_leap`](src/codec.rs) | fn |  | private |  |
 | [`track_to_entity`](src/codec.rs) | fn |  | private | Translate an `NffiTrack` into the canonical `Entity` shape. |
 | [`entity_to_document`](src/codec.rs) | fn |  | private | Translate an `Entity` back into an `NffiDocument` carrying a single track. |
-| [`attr_str`](src/codec.rs) | fn |  | private |  |
-| [`attr_float`](src/codec.rs) | fn |  | private |  |
 
 </details>
 

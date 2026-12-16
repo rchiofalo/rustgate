@@ -767,14 +767,13 @@ fn check_config_json_flag_emits_machine_readable_output() {
 fn check_config_does_not_bind_listeners() {
     use std::net::{SocketAddr, TcpListener};
 
-    // Grab an ephemeral port and immediately drop the listener so
-    // the OS marks the port free.
-    let probe = TcpListener::bind("127.0.0.1:0").expect("bind probe");
-    let addr: SocketAddr = probe.local_addr().expect("local_addr");
-    drop(probe);
-
-    // Configure the server to bind that exact port. If check-config
-    // erroneously starts the listener, the probe rebind below fails.
+    // Hold a port for the whole test and point the config at it. If
+    // check-config started the listener, binding the held port would fail
+    // and it would exit with an error. Releasing the port and probing it
+    // again afterwards would race tests running in parallel, which can
+    // take the port in between.
+    let held = TcpListener::bind("127.0.0.1:0").expect("bind a port to hold");
+    let addr: SocketAddr = held.local_addr().expect("local_addr");
     let (_dir, mut toml) = check_config_minimal_toml();
     toml.push_str(&format!("bind = \"{addr}\"\n"));
     let f = write_check_config_toml(&toml);
@@ -788,15 +787,7 @@ fn check_config_does_not_bind_listeners() {
         "check-config must exit 0; stderr={}",
         String::from_utf8_lossy(&out.stderr),
     );
-
-    // Probe the port: if check-config bound it, the second bind will
-    // fail with EADDRINUSE. If it didn't, we can grab the port.
-    let probe_after = TcpListener::bind(addr);
-    assert!(
-        probe_after.is_ok(),
-        "check-config must not bind listeners; rebind {addr:?} failed: {:?}",
-        probe_after.err()
-    );
+    drop(held);
 }
 
 #[test]

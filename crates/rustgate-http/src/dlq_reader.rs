@@ -101,7 +101,7 @@ pub struct OwnedDlqEntry {
     pub source_cn: String,
     /// Source client group memberships.
     pub source_groups: Vec<String>,
-    /// Message destination (formatted via `payload::format_destination`).
+    /// Message destination (formatted via `destination::format_destination`).
     pub destination: String,
     /// Message type (position, chat, alert, etc.).
     pub message_type: String,

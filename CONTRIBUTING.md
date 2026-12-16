@@ -60,9 +60,9 @@ CI runs as parallel jobs. All checks must pass before merging to `main` (enforce
 |-----|----------------|
 | `commit-lint` | PR title follows Conventional Commits format |
 | `lint` | `scripts/check-lock-pins.sh` + `cargo +nightly fmt --check` + `cargo machete` |
-| `clippy` | `cargo clippy` with all features + `cargo doc` |
+| `clippy` | `cargo clippy` + `cargo doc` with `FULL_FEATURES`, then again for `CRATE_FEATURES` |
 | `check-features` | `cargo hack` feature powerset (depth 2, excludes fips/jemalloc/post-quantum) |
-| `test` | `cargo nextest run` with all features (except fips/jemalloc/post-quantum) + doc tests |
+| `test` | `cargo nextest run` + doc tests with `FULL_FEATURES` (every `rustgate-server` feature except fips, jemalloc, post-quantum and the `*-real` partner backends), then again for `CRATE_FEATURES` (crate features no server feature enables) |
 | `coverage` | `cargo llvm-cov --nextest` code coverage |
 | `fips` | Clippy, build, and tests with `--features fips` |
 | `post-quantum` | MAVLink ML-KEM rekey (`mavlink-pq`), federation v2 clippy |
@@ -498,9 +498,16 @@ decide whether the change matters to them.
 # Format — CI uses nightly fmt
 cargo +nightly fmt --all
 
-# Clippy — all features the workspace ships, warnings as errors
-cargo clippy --locked --workspace --all-targets \
-  --features nats,enrollment,est,proto,full-detail,metrics,federation,federation-ha,websocket,mqtt,otel,http \
+# Clippy — the FULL_FEATURES list from .github/workflows/ci.yml,
+# warnings as errors
+FULL_FEATURES=$(sed -n 's/^  FULL_FEATURES: //p' .github/workflows/ci.yml)
+cargo clippy --locked --workspace --all-targets --features "$FULL_FEATURES" \
+  -- -D warnings
+
+# ...and the crate features no rustgate-server feature enables
+CRATE_FEATURES=$(sed -n 's/^  CRATE_FEATURES: //p' .github/workflows/ci.yml)
+CRATE_FEATURE_PACKAGES=$(sed -n 's/^  CRATE_FEATURE_PACKAGES: //p' .github/workflows/ci.yml)
+cargo clippy --locked $CRATE_FEATURE_PACKAGES --all-targets --features "$CRATE_FEATURES" \
   -- -D warnings
 
 # Tests for the affected crate

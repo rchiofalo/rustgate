@@ -47,13 +47,18 @@ exclude = ["fuzz"]
 # Architectural groups, in the order the workspace graph in README.md draws
 # them. Each crate names its group in its own Cargo.toml
 # ([package.metadata.rustgate]); `cargo xtask check` fails on a crate with no
-# group or a group not listed here.
+# group or a group not listed here. The groups are layers, top to bottom: a
+# crate may depend only on its own group and the groups after it, and
+# `cargo xtask check` fails on any other dependency unless `layer-exceptions`
+# lists it, e.g.
+#   layer-exceptions = [{ from = "rustgate-x", to = "rustgate-y", reason = "..." }]
 [workspace.metadata.rustgate]
 groups = [
     { id = "ops", title = "Server, client and operations" },
     { id = "pipeline", title = "Higher-order pipeline" },
     { id = "partners", title = "Partner and platform integrations" },
     { id = "transports", title = "Client-facing transports" },
+    { id = "routing", title = "Routing and framing" },
     { id = "codecs", title = "Tactical protocol codecs" },
     { id = "foundation", title = "Foundation" },
 ]
@@ -107,7 +112,7 @@ aws-lc-rs = "1.18"
 ciborium = "0.2"
 # Pure-Rust FIPS 204 (ML-DSA), test-only: a second implementation that checks
 # what aws-lc-rs signs (enrollment ML-DSA issuance) and verifies (TLS).
-fips204 = "0.5.0"
+fips204 = "0.5.1"
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 bytes = "1"
 quick-xml = "0.42"
@@ -207,7 +212,11 @@ lru = "0.19.0"
 # O(log N) per submit instead of scanning the whole fused-entity map.
 rstar = "0.14"
 zeroize = { version = "1", features = ["derive"] }
-ocsp-stapler = { version = "0.4", default-features = false, features = ["prometheus", "aws-lc-rs"] }
+# Without its `prometheus` feature: that feature turns on prometheus's
+# `protobuf` feature, which swaps the metric model for protobuf types, so
+# `get_counter().get_value()` no longer compiles in an `ocsp` + `metrics`
+# build. `Stapler::new` registers no metrics either way.
+ocsp-stapler = { version = "0.4", default-features = false, features = ["aws-lc-rs"] }
 # Direct edge on the OCSP ASN.1 crate so the client-OCSP verifier can match
 # `CertStatus` variants directly instead of via a Debug-string comparison.
 # Must stay version-unified with ocsp-stapler's transitive rasn-ocsp (0.28.x).

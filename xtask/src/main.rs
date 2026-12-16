@@ -45,6 +45,8 @@ fn run() -> Result<ExitCode> {
     };
     let ws = Workspace::load()?;
     let mut changes: Vec<(PathBuf, String)> = Vec::new();
+    let mut cycles: Vec<String> = Vec::new();
+    let mut undocumented: Vec<String> = Vec::new();
 
     let root_readme = ws.root.join("README.md");
     let text = read(&root_readme)?;
@@ -92,7 +94,18 @@ fn run() -> Result<ExitCode> {
         let text = read(&c.readme)?;
         let mut targets = Vec::new();
         for (label, root) in &c.targets {
-            targets.push((label.clone(), modules::read(&c.dir, root)?));
+            let mods = modules::read(&c.dir, root)?;
+            for cycle in modules::cycles(&mods) {
+                cycles.push(format!("  {} ({label}): {}", c.name, cycle.join(", ")));
+            }
+            for (name, file) in modules::undocumented(&mods) {
+                undocumented.push(format!(
+                    "  {} ({label}): {name} in {}",
+                    c.name,
+                    file.display()
+                ));
+            }
+            targets.push((label.clone(), mods));
         }
         let block = render::crate_block(&ws, c, &targets);
         render::validate(&block).map_err(|e| {
@@ -108,6 +121,20 @@ fn run() -> Result<ExitCode> {
         update(&ws, &c.readme, &text, new, &mut changes);
     }
 
+    if !cycles.is_empty() {
+        bail!(
+            "these modules use each other in a loop; move what one of them needs from the \
+             other into a module both can use:\n{}",
+            cycles.join("\n")
+        );
+    }
+    if !undocumented.is_empty() {
+        bail!(
+            "these public functions have no doc comment; add a `///` line saying what each \
+             one does:\n{}",
+            undocumented.join("\n")
+        );
+    }
     if check {
         if changes.is_empty() {
             println!("all crate graphs are current");

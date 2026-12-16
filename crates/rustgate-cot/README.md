@@ -66,8 +66,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_cot["rustgate-cot"]
@@ -81,7 +82,8 @@ flowchart LR
   c_rustgate_2d_cot -.-> c_rustgate_2d_metrics["rustgate-metrics"]
   class c_rustgate_2d_server ops
   class c_rustgate_2d_http,c_rustgate_2d_nats,c_rustgate_2d_websocket transports
-  class c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_metrics,c_rustgate_2d_router,c_rustgate_2d_transport foundation
+  class c_rustgate_2d_router,c_rustgate_2d_transport routing
+  class c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_metrics foundation
   class c_rustgate_2d_cot focus
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
   click c_rustgate_2d_http href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-http/README.md" "Open the rustgate-http README"
@@ -108,8 +110,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-cot"]
@@ -134,7 +137,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-116 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+114 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 30 functions</summary>
@@ -164,7 +167,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`parse_iso8601`](src/lib.rs) | fn |  | private |  |
 | [`day_of_year`](src/lib.rs) | fn |  | private |  |
 | [`fmt`](src/lib.rs) | trait impl method | `Debug for MessageBuilder` | trait |  |
-| [`new`](src/lib.rs) | method | `MessageBuilder` | pub |  |
+| [`new`](src/lib.rs) | method | `MessageBuilder` | pub | Creates a builder with no sticky session group, SA upgrade observer or default classification. |
 | [`with_on_sa_upgraded`](src/lib.rs) | method | `MessageBuilder` | pub | Install the SA auto-upgrade observer. |
 | [`with_default_classification`](src/lib.rs) | method | `MessageBuilder` | pub | Refs #849: install a per-listener default CAPCO classification marking. |
 | [`build`](src/lib.rs) | method | `MessageBuilder` | pub | Parse payload bytes and build a routable message. |
@@ -237,7 +240,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 </details>
 
 <details>
-<summary><code>entity</code> (<code>src/entity.rs</code>): 17 functions</summary>
+<summary><code>entity</code> (<code>src/entity.rs</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -254,8 +257,6 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`day_of_year`](src/entity.rs) | fn |  | private |  |
 | [`encode_cot`](src/entity.rs) | fn |  | private | Encode an `Entity` back into a minimal CoT XML payload. |
 | [`kind_to_event_type`](src/entity.rs) | fn |  | private | Render the `EntityKind` back to a CoT type string when the entity carries no `cot.event_type` carry-over (i.e. it was built programmatically rather than parsed from CoT). |
-| [`attr_str`](src/entity.rs) | fn |  | private | Look up a string attribute under the `cot.<key>` namespace. |
-| [`attr_float`](src/entity.rs) | fn |  | private | Look up a float attribute under the `cot.<key>` namespace. |
 | [`collect_detail_children`](src/entity.rs) | fn |  | private | Triples of `(detail_element, attribute_or_text_key, value_string)` extracted from the entity's attributes bag for `cot.detail.<elem>.<k>` keys. |
 | [`format_f64`](src/entity.rs) | fn |  | private | Render an `f64` with the `{}` formatter. |
 

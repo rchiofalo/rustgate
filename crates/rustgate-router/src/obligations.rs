@@ -1114,6 +1114,32 @@ fn apply_inject_marking(
     handle_cdi_helper_result(msg, "InjectMarking", policy_id, rate_limiter, result);
 }
 
+/// Map an [`Obligation`] variant to the small fixed-vocabulary label
+/// used by the `rustgate_obligation_applied_total{kind}` counter. The
+/// `_` arm covers the `#[non_exhaustive]` contract on the authz crate's
+/// [`Obligation`] enum: a future variant the transport build does not
+/// recognise renders as `"unknown"` so cardinality stays bounded
+/// regardless of which authz version is deployed. Closes #768.
+pub(crate) fn obligation_kind_label(obligation: &Obligation) -> &'static str {
+    match obligation {
+        Obligation::MaskPoint => "mask_point",
+        Obligation::MaskPayload => "mask_payload",
+        Obligation::TagClassified => "tag_classified",
+        Obligation::AuditExtended => "audit_extended",
+        // Refs #857 — cross-domain inspection scaffold. Labels are
+        // bounded snake_case so Prometheus cardinality stays under the
+        // documented 8-element vocabulary plus the `unknown` fallback
+        // for `#[non_exhaustive]` future variants.
+        Obligation::StripPii => "strip_pii",
+        Obligation::DegradePosition { .. } => "degrade_position",
+        Obligation::InjectMarking { .. } => "inject_marking",
+        // `#[non_exhaustive]` — bucket future variants under a single
+        // label so a new authz release cannot grow Prometheus
+        // cardinality without an explicit transport change.
+        _ => "unknown",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::panic, clippy::unwrap_used)]
@@ -2079,5 +2105,42 @@ mod tests {
         let s = std::str::from_utf8(&a.payload).expect("masked payload is utf8");
         assert!(s.contains(r#"lat="0.0""#));
         assert!(!s.contains("38.8977"));
+    }
+
+    #[test]
+    fn obligation_kind_label_maps_known_variants() {
+        // Closes #768. The label vocabulary is load-bearing for
+        // bounded Prometheus cardinality. Pin the exact mapping so a
+        // future Obligation::Foo variant cannot silently drift onto
+        // the "unknown" bucket without a deliberate transport
+        // change.
+        use rustgate_authz::Obligation;
+        assert_eq!(obligation_kind_label(&Obligation::MaskPoint), "mask_point");
+        assert_eq!(
+            obligation_kind_label(&Obligation::MaskPayload),
+            "mask_payload"
+        );
+        assert_eq!(
+            obligation_kind_label(&Obligation::TagClassified),
+            "tag_classified"
+        );
+        assert_eq!(
+            obligation_kind_label(&Obligation::AuditExtended),
+            "audit_extended"
+        );
+        // Refs #857 — cross-domain inspection scaffold labels.
+        assert_eq!(obligation_kind_label(&Obligation::StripPii), "strip_pii");
+        assert_eq!(
+            obligation_kind_label(&Obligation::DegradePosition {
+                precision_meters: 1000
+            }),
+            "degrade_position"
+        );
+        assert_eq!(
+            obligation_kind_label(&Obligation::InjectMarking {
+                marking: "//S".to_string()
+            }),
+            "inject_marking"
+        );
     }
 }

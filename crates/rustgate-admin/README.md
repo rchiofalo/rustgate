@@ -82,8 +82,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_admin["rustgate-admin"]
@@ -101,7 +102,8 @@ flowchart LR
   class c_rustgate_2d_admin,c_rustgate_2d_server ops
   class c_rustgate_2d_correlation,c_rustgate_2d_missions pipeline
   class c_rustgate_2d_enrollment,c_rustgate_2d_federation,c_rustgate_2d_http,c_rustgate_2d_nats transports
-  class c_rustgate_2d_archive,c_rustgate_2d_core,c_rustgate_2d_router,c_rustgate_2d_tls foundation
+  class c_rustgate_2d_router routing
+  class c_rustgate_2d_archive,c_rustgate_2d_core,c_rustgate_2d_tls foundation
   class c_rustgate_2d_admin focus
   click c_rustgate_2d_archive href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-archive/README.md" "Open the rustgate-archive README"
   click c_rustgate_2d_core href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-core/README.md" "Open the rustgate-core README"
@@ -131,8 +133,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_lib_20_["rustgate-admin"]
@@ -141,6 +144,7 @@ flowchart LR
   c_m_20_lib_20_acl__reloader["acl_reloader"]
   c_m_20_lib_20_correlation["correlation<br/>cfg(feature = #quot;correlation#quot;)"]
   c_m_20_lib_20_error["error"]
+  c_m_20_lib_20_http__response["http_response"]
   c_m_20_lib_20_management__api["management_api<br/>cfg(feature = #quot;management-api#quot;)"]
   c_m_20_lib_20_marti__compat["marti_compat<br/>cfg(feature = #quot;marti-compat#quot;)"]
   c_m_20_lib_20_missions__api["missions_api<br/>cfg(feature = #quot;missions#quot;)"]
@@ -151,6 +155,7 @@ flowchart LR
   c_m_20_lib_20_ --> c_m_20_lib_20_acl__reloader
   c_m_20_lib_20_ --> c_m_20_lib_20_correlation
   c_m_20_lib_20_ --> c_m_20_lib_20_error
+  c_m_20_lib_20_ --> c_m_20_lib_20_http__response
   c_m_20_lib_20_ --> c_m_20_lib_20_management__api
   c_m_20_lib_20_ --> c_m_20_lib_20_marti__compat
   c_m_20_lib_20_ --> c_m_20_lib_20_missions__api
@@ -167,12 +172,17 @@ flowchart LR
   c_m_20_lib_20_ -.-> c_m_20_lib_20_video
   c_m_20_lib_20_acl__api -.-> c_m_20_lib_20_acl__config
   c_m_20_lib_20_acl__api -.-> c_m_20_lib_20_acl__reloader
+  c_m_20_lib_20_acl__api -.-> c_m_20_lib_20_http__response
   c_m_20_lib_20_acl__reloader -.-> c_m_20_lib_20_acl__config
   c_m_20_lib_20_acl__reloader -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_management__api -.-> c_m_20_lib_20_http__response
+  c_m_20_lib_20_marti__compat -.-> c_m_20_lib_20_http__response
   c_m_20_lib_20_marti__compat -.-> c_m_20_lib_20_video
+  c_m_20_lib_20_missions__api -.-> c_m_20_lib_20_http__response
   c_m_20_lib_20_server -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_server -.-> c_m_20_lib_20_http__response
   c_m_20_lib_20_server -.-> c_m_20_lib_20_management__api
-  class c_m_20_lib_20_,c_m_20_lib_20_acl__api,c_m_20_lib_20_acl__config,c_m_20_lib_20_acl__reloader,c_m_20_lib_20_error,c_m_20_lib_20_server,c_m_20_lib_20_correlation,c_m_20_lib_20_management__api,c_m_20_lib_20_marti__compat,c_m_20_lib_20_missions__api,c_m_20_lib_20_video ops
+  class c_m_20_lib_20_,c_m_20_lib_20_acl__api,c_m_20_lib_20_acl__config,c_m_20_lib_20_acl__reloader,c_m_20_lib_20_error,c_m_20_lib_20_http__response,c_m_20_lib_20_server,c_m_20_lib_20_correlation,c_m_20_lib_20_management__api,c_m_20_lib_20_marti__compat,c_m_20_lib_20_missions__api,c_m_20_lib_20_video ops
   class c_m_20_lib_20_correlation,c_m_20_lib_20_management__api,c_m_20_lib_20_marti__compat,c_m_20_lib_20_missions__api,c_m_20_lib_20_video gated
   linkStyle default stroke:#8a939b,stroke-width:1px
 ```
@@ -181,7 +191,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-121 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+114 functions in 12 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -191,14 +201,11 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>acl_api</code> (<code>src/acl_api.rs</code>): 17 functions</summary>
+<summary><code>acl_api</code> (<code>src/acl_api.rs</code>): 14 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/acl_api.rs) | trait impl method | `Debug for AclApiState` | trait |  |
-| [`internal_error_response`](src/acl_api.rs) | fn |  | private |  |
-| [`json_ok`](src/acl_api.rs) | fn |  | private |  |
-| [`json_error`](src/acl_api.rs) | fn |  | private |  |
 | [`build_policy`](src/acl_api.rs) | fn |  | private | Convert an in-memory `GroupAclFile` into a runtime `rustgate_router::GroupAclPolicy`. |
 | [`install_current`](src/acl_api.rs) | fn |  | private | Atomically install the current in-memory file as the router policy. |
 | [`valid_group_id`](src/acl_api.rs) | fn |  | private | Validate a group identifier against a strict allow list of characters. |
@@ -254,16 +261,25 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>management_api</code> (<code>src/management_api.rs</code>, <code>cfg(feature = "management-api")</code>): 18 functions</summary>
+<summary><code>http_response</code> (<code>src/http_response.rs</code>): 4 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`internal_error_response`](src/http_response.rs) | fn |  | pub | Build a 500 Internal Server Error response with the plain-text body `internal server error` and no headers. |
+| [`json_ok`](src/http_response.rs) | fn |  | pub | Build a 200 OK JSON response wrapping `data` in a `{"data": ...}` envelope. |
+| [`json_error`](src/http_response.rs) | fn |  | pub | Build a JSON error response with the given `status` and a `{"error": "<message>"}` envelope. |
+| [`json_body`](src/http_response.rs) | fn |  | private |  |
+
+</details>
+
+<details>
+<summary><code>management_api</code> (<code>src/management_api.rs</code>, <code>cfg(feature = "management-api")</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/management_api.rs) | trait impl method | `Debug for Providers` | trait |  |
 | [`fmt`](src/management_api.rs) | trait impl method | `Debug for ManagementApiState` | trait |  |
-| [`internal_error_response`](src/management_api.rs) | fn |  | private |  |
-| [`json_ok`](src/management_api.rs) | fn |  | private |  |
 | [`json_status`](src/management_api.rs) | fn |  | private |  |
-| [`json_error`](src/management_api.rs) | fn |  | private |  |
 | [`auth_ok`](src/management_api.rs) | fn |  | private | Constant-time bearer-token check. |
 | [`handles_path`](src/management_api.rs) | fn |  | pub | Returns `true` when `path` is a route this handler owns. |
 | [`handle_request`](src/management_api.rs) | async fn |  | pub | Top-level dispatch entrypoint. |
@@ -280,16 +296,14 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>marti_compat</code> (<code>src/marti_compat.rs</code>, <code>cfg(feature = "marti-compat")</code>): 23 functions</summary>
+<summary><code>marti_compat</code> (<code>src/marti_compat.rs</code>, <code>cfg(feature = "marti-compat")</code>): 21 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/marti_compat.rs) | trait impl method | `Debug for MartiCompatState` | trait |  |
 | [`empty`](src/marti_compat.rs) | method | `MartiCompatState` | pub | Construct a fully-empty state. |
 | [`default`](src/marti_compat.rs) | trait impl method | `Default for MartiCompatState` | trait |  |
-| [`internal_error_response`](src/marti_compat.rs) | fn |  | private |  |
 | [`json_response`](src/marti_compat.rs) | fn |  | private |  |
-| [`json_error`](src/marti_compat.rs) | fn |  | private |  |
 | [`unavailable`](src/marti_compat.rs) | fn |  | private |  |
 | [`bearer_ok`](src/marti_compat.rs) | fn |  | private | Constant-time bearer-token comparison. |
 | [`handle_request`](src/marti_compat.rs) | async fn |  | pub | Top-level dispatcher entrypoint registered against `/Marti/`. |
@@ -311,14 +325,11 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>missions_api</code> (<code>src/missions_api.rs</code>, <code>cfg(feature = "missions")</code>): 14 functions</summary>
+<summary><code>missions_api</code> (<code>src/missions_api.rs</code>, <code>cfg(feature = "missions")</code>): 11 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/missions_api.rs) | trait impl method | `Debug for MissionsApiState` | trait |  |
-| [`internal_error_response`](src/missions_api.rs) | fn |  | private |  |
-| [`json_ok`](src/missions_api.rs) | fn |  | private |  |
-| [`json_error`](src/missions_api.rs) | fn |  | private |  |
 | [`auth_ok`](src/missions_api.rs) | fn |  | private |  |
 | [`map_error`](src/missions_api.rs) | fn |  | private | Map a `MissionsError` to an HTTP status code and a client-safe error string. |
 | [`handle_request`](src/missions_api.rs) | async fn |  | pub | Top-level dispatch entrypoint registered with the admin server's `/api/packages/` routing slot. |
@@ -340,7 +351,6 @@ No functions: this module only declares types, constants or child modules.
 | [`init`](src/server.rs) | fn |  | pub | Register the admin-owned Prometheus metrics with the default registry. |
 | [`register_metrics`](src/server.rs) | fn |  | pub | Register admin metrics with the given Prometheus registry. |
 | [`cert_expiry_seconds`](src/server.rs) | fn |  | pub | Returns the server-cert expiry gauge. |
-| [`internal_error_response`](src/server.rs) | fn |  | private | Fallback response when `Response::builder()` unexpectedly fails. |
 | [`new`](src/server.rs) | method | `HealthState` | pub | Create a new `HealthState`. |
 | [`set_live`](src/server.rs) | method | `HealthState` | pub | Mark the process as live. |
 | [`set_ready`](src/server.rs) | method | `HealthState` | pub | Mark the instance as ready (or not) to serve traffic. |
@@ -372,6 +382,7 @@ No functions: this module only declares types, constants or child modules.
 | [`handle_request`](src/server.rs) | fn |  | private |  |
 | [`authz_health_response`](src/server.rs) | fn |  | private | Build a JSON response for the `/health/authz` endpoint. |
 | [`serve`](src/server.rs) | async fn |  | pub | Serve Prometheus metrics and health endpoints at the given address. |
+| [`serve_on_listener`](src/server.rs) | async fn |  | pub | Like `serve`, on a listener the caller has already bound. |
 
 </details>
 

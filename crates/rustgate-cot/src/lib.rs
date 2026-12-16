@@ -807,6 +807,8 @@ impl std::fmt::Debug for MessageBuilder {
 }
 
 impl MessageBuilder {
+    /// Creates a builder with no sticky session group, SA upgrade observer or default
+    /// classification.
     pub fn new() -> Self {
         Self::default()
     }

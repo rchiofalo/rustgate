@@ -54,6 +54,7 @@ use rustgate_core::message::RoutableMessage;
 use rustgate_core::{PeerId, audit};
 use tracing::debug;
 
+use crate::obligations::obligation_kind_label;
 // `GroupId` is the workspace-canonical group identifier (`String`); the
 // multicast variant of `Destination` carries `Arc<str>` for cheap
 // per-fanout sharing. The helper accepts the borrowed `Arc<str>` form
@@ -63,7 +64,6 @@ use crate::obligations::{
     ObligationRateLimiter, UnknownObligationPolicy, apply_obligations_with_limiter,
     obligations_mutate_payload,
 };
-use crate::router::obligation_kind_label;
 
 /// Sink class for the egress envelope. Each variant identifies a
 /// distinct egress consumer so the policy engine can address it as an

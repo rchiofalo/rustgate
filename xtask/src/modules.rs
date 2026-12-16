@@ -18,7 +18,7 @@
 //! crate's macro expands to is not seen, since only this crate's source
 //! files are read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -63,6 +63,94 @@ pub struct Function {
     pub cfg: Vec<String>,
     /// The first sentence of its doc comment.
     pub doc: Option<String>,
+}
+
+/// Public functions with no doc comment: the path to each (module, owner
+/// and name) and the file that defines it. `pub(crate)`, private and
+/// trait-impl methods are not public API and are left out.
+pub fn undocumented(mods: &[Module]) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    for m in mods {
+        for f in m
+            .functions
+            .iter()
+            .filter(|f| f.visibility == "pub" && f.doc.is_none())
+        {
+            let mut path = String::new();
+            if !m.path.is_empty() {
+                path.push_str(&m.path);
+                path.push_str("::");
+            }
+            if let Some(owner) = &f.owner {
+                path.push_str(owner);
+                path.push_str("::");
+            }
+            path.push_str(&f.name);
+            out.push((path, m.file.clone()));
+        }
+    }
+    out
+}
+
+/// Groups of modules that use each other in a loop: each group is a set
+/// of two or more module paths, every one reachable from every other
+/// through `uses`. The crate root is left out (it re-exports from its
+/// modules, and they name items through it), and so is a module's use of
+/// one of its own ancestors (`super::`), since the two are one unit. A
+/// parent's use of its child still counts, so a loop that runs through a
+/// parent `mod.rs` (a call into the child, or a `pub use` of it) is found.
+/// Modules that `cfg` alternatives give the same path count as one.
+pub fn cycles(mods: &[Module]) -> Vec<Vec<String>> {
+    // `b` is `a` itself or one of its ancestors.
+    let related = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}::"));
+    let nodes: BTreeSet<&str> = mods
+        .iter()
+        .map(|m| m.path.as_str())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let mut edges: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for m in mods.iter().filter(|m| !m.path.is_empty()) {
+        for u in &m.uses {
+            if let Some(&to) = nodes.get(u.as_str())
+                && !related(&m.path, to)
+            {
+                let _ = edges.entry(m.path.as_str()).or_default().insert(to);
+            }
+        }
+    }
+    let reach = |from: &str| {
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut stack = vec![from];
+        while let Some(n) = stack.pop() {
+            for &next in edges.get(n).into_iter().flatten() {
+                if seen.insert(next) {
+                    stack.push(next);
+                }
+            }
+        }
+        seen
+    };
+    let reachable: BTreeMap<&str, BTreeSet<&str>> = nodes.iter().map(|&n| (n, reach(n))).collect();
+    let mut grouped: BTreeSet<&str> = BTreeSet::new();
+    let mut out = Vec::new();
+    for &n in &nodes {
+        if grouped.contains(n) || !reachable[n].contains(n) {
+            continue;
+        }
+        let group: Vec<String> = nodes
+            .iter()
+            .filter(|&&m| reachable[n].contains(m) && reachable[m].contains(n))
+            .map(|m| (*m).to_string())
+            .collect();
+        grouped.extend(
+            nodes
+                .iter()
+                .copied()
+                .filter(|m| group.iter().any(|g| g == m)),
+        );
+        out.push(group);
+    }
+    out
 }
 
 /// Read a target's module tree, starting at its root file.
@@ -376,14 +464,14 @@ fn collect(item: &syn::Item, cfg: &[String], out: &mut Vec<Function>) {
             let gates = joined(cfg, &cfg_gates(&m.attrs));
             let mut found = Vec::new();
             macro_rules_fns(m.mac.tokens.clone(), &mut found);
-            for (fname, vis) in found {
+            for (fname, vis, doc) in found {
                 out.push(Function {
                     name: fname,
                     kind: "fn in macro".to_string(),
                     owner: Some(format!("macro {name}!")),
                     visibility: vis,
                     cfg: gates.clone(),
-                    doc: None,
+                    doc,
                 });
             }
         }
@@ -471,7 +559,7 @@ fn push(
 
 /// Functions a `macro_rules!` defines: those in each rule's expansion (the
 /// part after `=>`), not in the pattern it matches.
-fn macro_rules_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) {
+fn macro_rules_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<MacroFn>) {
     use proc_macro2::TokenTree;
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (i, tt) in trees.iter().enumerate() {
@@ -485,10 +573,14 @@ fn macro_rules_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, Stri
     }
 }
 
+/// A function a macro expansion defines: its name, the visibility written
+/// before it, and the first sentence of its doc comment.
+type MacroFn = (String, String, Option<String>);
+
 /// `fn name` definitions inside a macro expansion, with the visibility
-/// written before them. `$name` metavariables are skipped, since they are
-/// not names, and so are functions marked as tests.
-fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) {
+/// written before them and their doc comment. `$name` metavariables are
+/// skipped, since they are not names, and so are functions marked as tests.
+fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<MacroFn>) {
     use proc_macro2::{Delimiter, TokenTree};
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
     for (i, tt) in trees.iter().enumerate() {
@@ -522,8 +614,9 @@ fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) 
                     (_, Some(TokenTree::Ident(p))) if p == "pub" => ("pub".to_string(), j - 1),
                     _ => ("private".to_string(), j),
                 };
-                // Attributes before it: `#[...]` pairs.
+                // Attributes before it: `#[...]` pairs, read back to front.
                 let mut test = false;
+                let mut metas = Vec::new();
                 while k >= 2 {
                     let (TokenTree::Punct(hash), TokenTree::Group(attr)) =
                         (&trees[k - 2], &trees[k - 1])
@@ -533,11 +626,15 @@ fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<(String, String)>) 
                     if hash.as_char() != '#' || attr.delimiter() != Delimiter::Bracket {
                         break;
                     }
-                    test |= syn::parse2::<syn::Meta>(attr.stream()).is_ok_and(|m| meta_is_test(&m));
+                    if let Ok(meta) = syn::parse2::<syn::Meta>(attr.stream()) {
+                        test |= meta_is_test(&meta);
+                        metas.push(meta);
+                    }
                     k -= 2;
                 }
                 if !test {
-                    out.push((name.unraw().to_string(), vis));
+                    metas.reverse();
+                    out.push((name.unraw().to_string(), vis, doc_summary_of(metas.iter())));
                 }
             }
             _ => {}
@@ -662,12 +759,21 @@ fn normalize_tokens(tokens: &str) -> String {
 /// The first sentence of an item's doc comment: its first paragraph, up
 /// to the first full stop followed by a space or the end.
 fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
+    doc_summary_of(attrs.iter().map(|a| &a.meta))
+}
+
+/// [`doc_summary`] over attribute contents. A doc attribute whose value is
+/// not a string literal, such as `#[doc = include_str!("..")]`, documents
+/// the item although its text cannot be read here, so it gives an empty
+/// summary rather than none.
+fn doc_summary_of<'a>(metas: impl IntoIterator<Item = &'a syn::Meta>) -> Option<String> {
     let mut lines = Vec::new();
-    for a in attrs {
-        if !a.path().is_ident("doc") {
+    let mut opaque = false;
+    for meta in metas {
+        if !meta.path().is_ident("doc") {
             continue;
         }
-        let syn::Meta::NameValue(nv) = &a.meta else {
+        let syn::Meta::NameValue(nv) = meta else {
             continue;
         };
         let syn::Expr::Lit(syn::ExprLit {
@@ -675,6 +781,7 @@ fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
             ..
         }) = &nv.value
         else {
+            opaque = true;
             continue;
         };
         let value = s.value();
@@ -693,10 +800,12 @@ fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
             }
         }
     }
-    if lines.is_empty() {
-        None
-    } else {
+    if !lines.is_empty() {
         summary(&lines.join(" "))
+    } else if opaque {
+        Some(String::new())
+    } else {
+        None
     }
 }
 
@@ -907,6 +1016,41 @@ impl<'ast> Visit<'ast> for Paths {
         syn::visit::visit_path(self, p);
     }
 
+    // Test-only code is not part of the module's dependencies, wherever it
+    // is nested: a `#[cfg(test)]` method in a non-test impl, or a test
+    // item inside a function.
+    fn visit_item(&mut self, i: &'ast syn::Item) {
+        if !is_test(item_attrs(i)) {
+            syn::visit::visit_item(self, i);
+        }
+    }
+
+    fn visit_impl_item(&mut self, i: &'ast syn::ImplItem) {
+        let attrs = match i {
+            syn::ImplItem::Const(c) => &c.attrs[..],
+            syn::ImplItem::Fn(f) => &f.attrs,
+            syn::ImplItem::Type(t) => &t.attrs,
+            syn::ImplItem::Macro(m) => &m.attrs,
+            _ => &[],
+        };
+        if !is_test(attrs) {
+            syn::visit::visit_impl_item(self, i);
+        }
+    }
+
+    fn visit_trait_item(&mut self, i: &'ast syn::TraitItem) {
+        let attrs = match i {
+            syn::TraitItem::Const(c) => &c.attrs[..],
+            syn::TraitItem::Fn(f) => &f.attrs,
+            syn::TraitItem::Type(t) => &t.attrs,
+            syn::TraitItem::Macro(m) => &m.attrs,
+            _ => &[],
+        };
+        if !is_test(attrs) {
+            syn::visit::visit_trait_item(self, i);
+        }
+    }
+
     fn visit_macro(&mut self, m: &'ast syn::Macro) {
         // Macro arguments are not parsed, so read paths from their tokens.
         token_paths(m.tokens.clone(), &mut self.0);
@@ -983,6 +1127,155 @@ fn use_tree(tree: &syn::UseTree, prefix: &mut Vec<String>, out: &mut Vec<Vec<Str
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undocumented_lists_only_public_functions_without_docs() {
+        let src = "\
+            /// Documented.\n\
+            pub fn documented() {}\n\
+            pub fn bare() {}\n\
+            pub(crate) fn internal() {}\n\
+            fn private() {}\n\
+            pub struct S;\n\
+            impl S { pub fn method(&self) {} }\n";
+        let module = Module {
+            path: "m".to_string(),
+            parent: None,
+            file: PathBuf::from("src/m.rs"),
+            cfg: Vec::new(),
+            uses: BTreeSet::new(),
+            functions: functions(src),
+        };
+        let names: Vec<String> = undocumented(&[module])
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
+        assert_eq!(
+            names,
+            vec!["m::bare".to_string(), "m::S::method".to_string()]
+        );
+    }
+
+    fn module(path: &str, uses: &[&str]) -> Module {
+        Module {
+            path: path.to_string(),
+            parent: None,
+            file: PathBuf::new(),
+            cfg: Vec::new(),
+            uses: uses.iter().map(|u| (*u).to_string()).collect(),
+            functions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn cycles_finds_each_loop_once() {
+        let mods = [
+            module("", &["a", "b"]),
+            module("a", &["b", ""]),
+            module("b", &["c"]),
+            module("c", &["a"]),
+            module("d", &["e"]),
+            module("e", &["d"]),
+            module("f", &["a"]),
+        ];
+        assert_eq!(
+            cycles(&mods),
+            vec![
+                vec!["a".to_string(), "b".to_string(), "c".to_string()],
+                vec!["d".to_string(), "e".to_string()],
+            ]
+        );
+    }
+
+    #[test]
+    fn functions_a_macro_defines_carry_their_doc_comment() {
+        let src = "\
+            macro_rules! make {\n\
+                () => {\n\
+                    /// Made by the macro.\n\
+                    pub fn documented() {}\n\
+                    pub fn bare() {}\n\
+                };\n\
+            }\n";
+        let fns = functions(src);
+        let doc = |name: &str| {
+            fns.iter()
+                .find(|f| f.name == name)
+                .map(|f| f.doc.clone())
+                .unwrap()
+        };
+        assert_eq!(doc("documented"), Some("Made by the macro.".to_string()));
+        assert_eq!(doc("bare"), None);
+    }
+
+    #[test]
+    fn a_doc_attribute_with_an_expression_counts_as_documented() {
+        let src = "\
+            #[doc = include_str!(\"doc.md\")]\n\
+            pub fn included() {}\n\
+            #[doc = concat!(\"Built \", \"here.\")]\n\
+            pub fn concatenated() {}\n";
+        for f in functions(src) {
+            assert_eq!(f.doc, Some(String::new()), "{}", f.name);
+        }
+    }
+
+    #[test]
+    fn cycles_ignores_the_root_and_ancestors() {
+        let mods = [
+            module("", &["a"]),
+            module("a", &["a::inner", ""]),
+            module("a::inner", &["a"]),
+            module("b", &["a::inner"]),
+        ];
+        assert!(cycles(&mods).is_empty());
+    }
+
+    #[test]
+    fn cycles_find_a_loop_through_a_parent_module() {
+        // `server` calls into `handlers`, whose `mod.rs` calls (or
+        // re-exports) `handlers::sign`, which uses `server`.
+        let mods = [
+            module("", &["server", "handlers"]),
+            module("server", &["handlers"]),
+            module("handlers", &["handlers::sign"]),
+            module("handlers::sign", &["server", "handlers"]),
+        ];
+        assert_eq!(
+            cycles(&mods),
+            vec![vec![
+                "handlers".to_string(),
+                "handlers::sign".to_string(),
+                "server".to_string(),
+            ]]
+        );
+    }
+
+    #[test]
+    fn test_only_items_nested_in_non_test_code_add_no_paths() {
+        let src = r#"
+            impl A {
+                #[cfg(test)]
+                pub fn helper() { crate::b::g(); }
+                pub fn real() { crate::c::h(); }
+            }
+            trait T {
+                #[cfg(test)]
+                fn t_helper() { crate::d::i(); }
+            }
+            fn outer() {
+                #[cfg(test)]
+                fn nested() { crate::e::j(); }
+            }
+        "#;
+        let file = syn::parse_file(src).unwrap();
+        let mut paths = Paths::default();
+        for item in &file.items {
+            paths.visit_item(item);
+        }
+        let firsts: Vec<String> = paths.0.iter().map(|p| p[1].clone()).collect();
+        assert_eq!(firsts, vec!["c".to_string()]);
+    }
 
     fn functions(src: &str) -> Vec<Function> {
         let file = syn::parse_file(src).unwrap();
