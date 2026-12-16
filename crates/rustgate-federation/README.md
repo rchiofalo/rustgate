@@ -316,7 +316,9 @@ flowchart LR
   c_m_20_lib_20_api -.-> c_m_20_lib_20_trust__store
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_api_3a__3a_helpers
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_api_3a__3a_types
+  c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_error
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_store
+  c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_trust__store
   c_m_20_lib_20_api_3a__3a_helpers -.-> c_m_20_lib_20_api_3a__3a_types
   c_m_20_lib_20_api_3a__3a_types -.-> c_m_20_lib_20_config
   class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_connector,c_m_20_lib_20_dedup,c_m_20_lib_20_error,c_m_20_lib_20_heartbeat,c_m_20_lib_20_jwks,c_m_20_lib_20_jwt,c_m_20_lib_20_manager,c_m_20_lib_20_peer,c_m_20_lib_20_provenance,c_m_20_lib_20_replay__buffer,c_m_20_lib_20_replay__persist,c_m_20_lib_20_store,c_m_20_lib_20_store_3a__3a_file,c_m_20_lib_20_topology,c_m_20_lib_20_trust__store,c_m_20_lib_20_v1,c_m_20_lib_20_v1_3a__3a_client,c_m_20_lib_20_v1_3a__3a_server,c_m_20_lib_20_v2,c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics transports
@@ -328,7 +330,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-564 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+578 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -594,8 +596,8 @@ No functions: this module only declares types, constants or child modules.
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
-| [`serialize`](src/jwks_client.rs) | fn |  | pub |  |
-| [`deserialize`](src/jwks_client.rs) | fn |  | pub |  |
+| [`serialize`](src/jwks_client.rs) | fn |  | pub | Serializes a `Duration` as whole seconds, dropping any fractional part. |
+| [`deserialize`](src/jwks_client.rs) | fn |  | pub | Deserializes a non-negative integer number of seconds into a `Duration`. |
 
 </details>
 
@@ -670,7 +672,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>manager</code> (<code>src/manager.rs</code>): 47 functions</summary>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 48 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -690,6 +692,7 @@ No functions: this module only declares types, constants or child modules.
 | [`forward`](src/manager.rs) | async method | `FederationManager` | pub | Forward a message payload to all relevant connected federation peers. |
 | [`forward_with_metadata`](src/manager.rs) | async method | `FederationManager` | pub | Forward a message and re-check its TTL at the federation boundary. |
 | [`forward_inner`](src/manager.rs) | async method | `FederationManager` | private | Inner forwarding logic, separated so the caller's `#[tracing::instrument]` boundary stays small. |
+| [`v2_event_for_forward`](src/manager.rs) | method | `FederationManager` | private | Return `payload` as a V2 `FederatedEvent`, converting it on the first call of a forwarding pass and reusing the cached event for every later V2 peer. (`cfg(feature = "v2")`) |
 | [`buffer_for_replay`](src/manager.rs) | method | `FederationManager` | private | Store a message in the replay buffer for all configured peers. |
 | [`make_replay_buffer_for`](src/manager.rs) | method | `FederationManager` | private | Construct a fresh `ReplayBuffer` for `peer_id`, attaching the shared persistent store when one is configured. |
 | [`rehydrate_replay_buffers_from_store`](src/manager.rs) | method | `FederationManager` | private | Restore per-peer replay buffers from the persistent store on startup. |
@@ -752,7 +755,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>peer</code> (<code>src/peer.rs</code>): 38 functions</summary>
+<summary><code>peer</code> (<code>src/peer.rs</code>): 39 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -787,7 +790,8 @@ No functions: this module only declares types, constants or child modules.
 | [`record_sent`](src/peer.rs) | method | `PeerHandle` | pub | Increment the sent message counter. |
 | [`record_recv`](src/peer.rs) | method | `PeerHandle` | pub | Increment the received message counter. |
 | [`circuit_state`](src/peer.rs) | method | `PeerHandle` | pub | Get the current circuit breaker state. |
-| [`is_available`](src/peer.rs) | method | `PeerHandle` | pub | Check if the peer is available for sending. |
+| [`would_be_available`](src/peer.rs) | method | `PeerHandle` | pub | Check whether a send to this peer would be admitted right now, without admitting one. |
+| [`admit`](src/peer.rs) | method | `PeerHandle` | pub | Admit one send to this peer, or return `None` if the peer is disconnected or its circuit breaker refuses. |
 | [`record_success`](src/peer.rs) | method | `PeerHandle` | pub | Record a successful send, resetting the circuit breaker. |
 | [`record_failure`](src/peer.rs) | method | `PeerHandle` | pub | Record a send failure, potentially tripping the circuit breaker. |
 | [`circuit_trip_count`](src/peer.rs) | method | `PeerHandle` | pub | Get the total number of times the circuit breaker has tripped. |
@@ -952,25 +956,37 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>trust_store</code> (<code>src/trust_store.rs</code>): 16 functions</summary>
+<summary><code>trust_store</code> (<code>src/trust_store.rs</code>): 28 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/trust_store.rs) | trait impl method | `Debug for TrustStore` | trait |  |
 | [`new`](src/trust_store.rs) | method | `TrustStore` | pub | Create a new empty trust store with optional disk persistence. |
+| [`record_other_trust`](src/trust_store.rs) | method | `TrustStore` | pub | Record the trust the federation manager layers outside this store, so `Self::still_trusted_by` can tell an API caller that removing a CA here did not stop it being trusted. |
+| [`still_trusted_by`](src/trust_store.rs) | method | `TrustStore` | pub | What still trusts the certificate with `fingerprint` (as in `CertInfo::fingerprint`) after it leaves this store. |
 | [`load_from_directory`](src/trust_store.rs) | method | `TrustStore` | pub | Load certificates from a directory. |
 | [`add_certificate_from_pem`](src/trust_store.rs) | method | `TrustStore` | pub | Add a certificate from PEM-encoded data. |
-| [`remove_certificate`](src/trust_store.rs) | method | `TrustStore` | pub | Remove a certificate by common name. |
-| [`get_certificate_pem`](src/trust_store.rs) | method | `TrustStore` | pub | Get a certificate's PEM data by common name. |
-| [`get_certificate_info`](src/trust_store.rs) | method | `TrustStore` | pub | Get certificate metadata by common name. |
+| [`insert`](src/trust_store.rs) | method | `TrustStore` | private | Index one certificate, recording `source` as a file that holds it. |
+| [`remove_certificate`](src/trust_store.rs) | method | `TrustStore` | pub | Remove the certificate `id` names: a SHA-256 fingerprint (colon-separated or plain hex), or a common name that exactly one certificate has. |
+| [`find_certificates`](src/trust_store.rs) | method | `TrustStore` | pub | Metadata for the certificates `id` names: the one with that SHA-256 fingerprint (colon-separated or plain hex), or else every one with that common name. |
+| [`certificates_pem`](src/trust_store.rs) | method | `TrustStore` | pub | Every stored certificate as concatenated PEM blocks, for TLS configurations that take a CA bundle rather than this store. |
+| [`lock_changes`](src/trust_store.rs) | method | `TrustStore` | private |  |
+| [`read`](src/trust_store.rs) | method | `TrustStore` | private |  |
+| [`write`](src/trust_store.rs) | method | `TrustStore` | private |  |
 | [`list_certificates`](src/trust_store.rs) | method | `TrustStore` | pub | List metadata for all stored certificates. |
 | [`count`](src/trust_store.rs) | method | `TrustStore` | pub | Return the number of stored certificates. |
 | [`generation`](src/trust_store.rs) | method | `TrustStore` | pub | Return the current generation counter. |
-| [`is_trusted`](src/trust_store.rs) | method | `TrustStore` | pub | Check if a certificate with the given common name is trusted. |
+| [`is_trusted`](src/trust_store.rs) | method | `TrustStore` | pub | Whether `id` names a stored certificate: a SHA-256 fingerprint, or a common name at least one certificate has. |
 | [`build_root_cert_store`](src/trust_store.rs) | method | `TrustStore` | pub | Build a `RootCertStore` containing all certificates in the trust store. |
 | [`build_root_cert_store_with_base`](src/trust_store.rs) | method | `TrustStore` | pub | Build a `RootCertStore` starting from a base CA PEM, then adding all certificates from the trust store. |
 | [`extract_cert_info`](src/trust_store.rs) | fn |  | private | Extract certificate metadata from DER-encoded certificate data. |
-| [`persist_cert_to_disk`](src/trust_store.rs) | fn |  | private | Persist a certificate PEM to disk. |
+| [`resolve`](src/trust_store.rs) | fn |  | private | Store keys of the certificates `id` names: the one with that SHA-256 fingerprint (colon-separated or plain hex, any case), or else every one with that common name, sorted. |
+| [`fingerprint`](src/trust_store.rs) | fn |  | private | SHA-256 fingerprint of a DER certificate as colon-separated lowercase hex. |
+| [`persist_cert_to_disk`](src/trust_store.rs) | fn |  | private | Write one certificate to `dir` as `{CN}-{fingerprint prefix}.pem` and return the path. |
+| [`write_atomically`](src/trust_store.rs) | fn |  | private | Replace `path` with `contents` so a crash leaves the old file or the new one, never a truncated mix. |
+| [`sync_parent_dir`](src/trust_store.rs) | fn |  | private | Flush the directory holding `path`, so a rename or unlink just made in it survives a power loss. (`cfg(unix)`) |
+| [`sync_parent_dir`](src/trust_store.rs) | fn |  | private | See the unix version: directory entries cannot be flushed this way here. (`cfg(not(unix))`) |
+| [`remove_cert_from_file`](src/trust_store.rs) | fn |  | private | Remove the certificate with `fingerprint` from the PEM file at `path`: delete the file if nothing else is left in it, else rewrite it with the remaining certificates. |
 | [`sanitize_filename`](src/trust_store.rs) | fn |  | private | Sanitize a certificate common name for use as a filename. |
 
 </details>
@@ -1175,18 +1191,19 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>api</code> (<code>src/api/mod.rs</code>, <code>cfg(feature = "api")</code>): 3 functions</summary>
+<summary><code>api</code> (<code>src/api/mod.rs</code>, <code>cfg(feature = "api")</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/api/mod.rs) | trait impl method | `Debug for ApiState<S>` | trait |  |
 | [`handle_request`](src/api/mod.rs) | fn |  | pub | Handle a federation API request. |
 | [`route`](src/api/mod.rs) | fn |  | private | Internal routing logic. |
+| [`invalid_segment_response`](src/api/mod.rs) | fn |  | private | 400 response for a path segment (a certificate CN, federate id or connection id) that is not valid percent-encoded UTF-8. |
 
 </details>
 
 <details>
-<summary><code>api::handlers</code> (<code>src/api/handlers.rs</code>, <code>cfg(feature = "api")</code>): 16 functions</summary>
+<summary><code>api::handlers</code> (<code>src/api/handlers.rs</code>, <code>cfg(feature = "api")</code>): 18 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -1199,10 +1216,12 @@ No functions: this module only declares types, constants or child modules.
 | [`handle_delete_federate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_enable_federate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_set_routing_mode`](src/api/handlers.rs) | fn |  | pub(crate) |  |
+| [`live_trust_store`](src/api/handlers.rs) | fn |  | private | The live trust store, or the `503` answer when none is configured. |
 | [`handle_list_certificates`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_add_certificate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
-| [`handle_get_certificate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
-| [`handle_delete_certificate`](src/api/handlers.rs) | fn |  | pub(crate) |  |
+| [`ambiguous_certificate`](src/api/handlers.rs) | fn |  | private | The 409 answer for a common name several certificates share. |
+| [`handle_get_certificate`](src/api/handlers.rs) | fn |  | pub(crate) | `id` is a SHA-256 fingerprint or a common name. |
+| [`handle_delete_certificate`](src/api/handlers.rs) | fn |  | pub(crate) | `id` is a SHA-256 fingerprint or a common name. |
 | [`handle_stats`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_status`](src/api/handlers.rs) | fn |  | pub(crate) |  |
 | [`handle_jwks`](src/api/handlers.rs) | fn |  | pub(crate) | Serve the federation JWT verifier's currently-trusted JWKS at `/.well-known/jwks.json`. |
@@ -1210,7 +1229,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>api::helpers</code> (<code>src/api/helpers.rs</code>, <code>cfg(feature = "api")</code>): 7 functions</summary>
+<summary><code>api::helpers</code> (<code>src/api/helpers.rs</code>, <code>cfg(feature = "api")</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -1218,9 +1237,6 @@ No functions: this module only declares types, constants or child modules.
 | [`json_ok`](src/api/helpers.rs) | fn |  | pub(crate) | Build a 200 OK JSON response wrapping `data` in a `{"data": ...}` envelope. |
 | [`json_created`](src/api/helpers.rs) | fn |  | pub(crate) | Build a 201 Created JSON response wrapping `data` in a `{"data": ...}` envelope. |
 | [`json_error`](src/api/helpers.rs) | fn |  | pub(crate) | Build a JSON error response with the given status code and message. |
-| [`percent_decode`](src/api/helpers.rs) | fn |  | pub(crate) | Simple percent-decoding for URL path segments. |
-| [`hex_byte`](src/api/helpers.rs) | fn |  | pub(crate) |  |
-| [`hex_nibble`](src/api/helpers.rs) | fn |  | pub(crate) |  |
 
 </details>
 

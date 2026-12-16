@@ -187,7 +187,7 @@ mod federation_gate {
 
         let state = ApiState {
             store: std::sync::Arc::new(std::sync::RwLock::new(store)),
-            trust_store: std::sync::Arc::new(trust_store),
+            trust_store: Some(std::sync::Arc::new(trust_store)),
             status_fn: std::sync::Arc::new(|| FederationStatus {
                 running: false,
                 v1_server_active: false,
