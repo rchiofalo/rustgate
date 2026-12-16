@@ -207,7 +207,7 @@ jobs:
         continue-on-error: true
         run: cargo xtask affected HEAD^1 >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-machete
@@ -274,7 +274,7 @@ jobs:
       - name: Install protoc
         run: bash scripts/install-protoc.sh
 
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-hack
@@ -562,7 +562,7 @@ jobs:
             curl -LsSf https://get.nexte.st/latest/linux | tar zxf - -C ${CARGO_HOME:-~/.cargo}/bin
           fi
 
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-llvm-cov
@@ -895,7 +895,7 @@ jobs:
         with:
           toolchain: "1.100"
 
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-deny
@@ -955,7 +955,7 @@ jobs:
         with:
           toolchain: "1.100"
 
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tool: cargo-audit
