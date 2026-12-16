@@ -140,7 +140,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-83 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+82 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -190,7 +190,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>audit_chain</code> (<code>src/audit_chain.rs</code>): 20 functions</summary>
+<summary><code>audit_chain</code> (<code>src/audit_chain.rs</code>): 19 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -203,7 +203,6 @@ No functions: this module only declares types, constants or child modules.
 | [`process_line`](src/audit_chain.rs) | method | `HashChainWriter<W>` | private | Process a single complete line (without trailing newline). |
 | [`write`](src/audit_chain.rs) | trait impl method | `Write for HashChainWriter<W>` | trait |  |
 | [`flush`](src/audit_chain.rs) | trait impl method | `Write for HashChainWriter<W>` | trait |  |
-| [`hex_encode`](src/audit_chain.rs) | fn |  | private |  |
 | [`verify_audit_log`](src/audit_chain.rs) | fn |  | pub | Verify the hash chain in `path`. |
 | [`read_chain_tip`](src/audit_chain.rs) | fn |  | pub | Read the last chain tip from an existing audit log so a writer can resume the chain across process restarts. |
 | [`read_chain_state`](src/audit_chain.rs) | fn |  | pub | Recover both the chain tip and the next sequence number a writer should use after resuming an existing log. |

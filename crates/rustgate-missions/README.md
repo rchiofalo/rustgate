@@ -17,11 +17,6 @@ Feature 17). Content-addressed, HMAC-tagged, filesystem-backed.
   download via `rustgate_core::crypto::hmac_sha256_verify`. An
   attacker who tampers with the JSON sidecar cannot redirect a
   download by rewriting the `name` or `creator_uid` fields.
-- Refuses a package whose sidecar was copied from another package,
-  names a media type other than `application/zip`, or whose body no
-  longer hashes to its name; refused downloads are audited.
-- Writes bodies and sidecars through a temporary file, `fsync` and a
-  rename, so a crash never leaves a truncated file.
 - Enforces per-package and per-store size caps so a malicious or
   buggy uploader cannot fill the operator's disk.
 
@@ -85,21 +80,10 @@ metadata blob `hash || size || name || creator_uid || upload_time`.
                        hex(tag) → sidecar
 ```
 
-Verification on every read uses
+Verification on every download uses
 `rustgate_core::crypto::hmac_sha256_verify`, which delegates to
 `subtle::ConstantTimeEq` — the timing-side-channel discipline lives
 in one place workspace-wide.
-
-The tag does not bind a sidecar to its file or its body, and does
-not cover `mime_type`, which a download serves as its
-`Content-Type`. So every read also refuses a sidecar whose `hash` is
-not the one it is stored under (`metadata_mismatch`) or whose
-`mime_type` is not `application/zip`, the only type the store
-writes (`media_type_mismatch`), and a download refuses a body whose
-size or SHA-256 no longer matches (`content_mismatch`). A bad tag is
-`tag_mismatch`. Each refused download emits
-`package.download_refused` with that reason. Uploading the same
-bytes again rewrites a missing or damaged body.
 
 ## What is **not** here (deferred)
 
@@ -200,7 +184,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-41 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+39 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -241,7 +225,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>store</code> (<code>src/store.rs</code>): 34 functions</summary>
+<summary><code>store</code> (<code>src/store.rs</code>): 32 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -261,9 +245,7 @@ No functions: this module only declares types, constants or child modules.
 | [`hex_sha256`](src/store.rs) | fn |  | private | Lowercase hex SHA-256 of `data`. |
 | [`is_valid_hex_hash`](src/store.rs) | fn |  | private | Validate that `s` is exactly 64 lowercase-hex characters. |
 | [`canonical_tag_input`](src/store.rs) | fn |  | private | Build the canonical byte sequence that the HMAC tag covers. |
-| [`hex_encode`](src/store.rs) | fn |  | private | Hex-encode a byte slice (lowercase). |
 | [`hex_decode`](src/store.rs) | fn |  | private | Decode a lowercase-hex string to bytes. |
-| [`decode_nibble`](src/store.rs) | fn |  | private |  |
 | [`build_envelope`](src/store.rs) | fn |  | private | Build a `SidecarEnvelope` by computing the HMAC tag over the canonical metadata blob. |
 | [`verify_envelope`](src/store.rs) | fn |  | private | Verify the HMAC tag inside a `SidecarEnvelope` against its metadata using constant-time comparison. |
 | [`verify_sidecar`](src/store.rs) | fn |  | private | Verify a sidecar read from `{hash}.meta.json`: its tag, that it describes the package stored under `hash` (a valid sidecar copied onto another package's name carries the other hash), and that it names the only media type the store writes (the tag does not cover `mime_type`). |

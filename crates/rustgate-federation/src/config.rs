@@ -125,8 +125,8 @@ pub enum TopologyRole {
     /// Held back from the fan-out while at least one
     /// [`TopologyRole::Active`] peer in the same tenant is available.
     /// Promoted to receive messages when every Active peer in scope
-    /// is unavailable (circuit-open, disconnected, or otherwise
-    /// filtered out by `is_available()`).
+    /// is unavailable (disconnected, or circuit-open and not yet due a
+    /// recovery probe; see `PeerHandle::would_be_available`).
     ///
     /// Standby is *not* a fully-passive backup — the gRPC client is
     /// still established and authenticated against the peer's TLS

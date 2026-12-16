@@ -49,9 +49,10 @@ use rustgate_missions::{
     MissionsError, PackageStore, extract_boundary, extract_multipart_field,
     extract_multipart_filename, parse_manifest_xml,
 };
-use serde::Serialize;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
+
+use crate::http_response::{internal_error_response, json_error, json_ok};
 
 /// Shared state for the missions REST API.
 ///
@@ -74,40 +75,6 @@ impl std::fmt::Debug for MissionsApiState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MissionsApiState").finish()
     }
-}
-
-#[derive(Serialize)]
-struct SuccessResponse<T: Serialize> {
-    data: T,
-}
-
-#[derive(Serialize)]
-struct ErrorResponse<'a> {
-    error: &'a str,
-}
-
-fn internal_error_response() -> Response<Full<Bytes>> {
-    let mut resp = Response::new(Full::new(Bytes::from("internal server error")));
-    *resp.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
-    resp
-}
-
-fn json_ok<T: Serialize>(data: &T) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&SuccessResponse { data }).unwrap_or_default();
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(CONTENT_TYPE, "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
-}
-
-fn json_error(status: StatusCode, message: &str) -> Response<Full<Bytes>> {
-    let body = serde_json::to_vec(&ErrorResponse { error: message }).unwrap_or_default();
-    Response::builder()
-        .status(status)
-        .header(CONTENT_TYPE, "application/json")
-        .body(Full::new(Bytes::from(body)))
-        .unwrap_or_else(|_| internal_error_response())
 }
 
 fn auth_ok(header: Option<&str>, expected: &[u8]) -> bool {

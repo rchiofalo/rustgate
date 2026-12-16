@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Roberto Chiofalo
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Kubernetes operator for the `RustgateCluster` CRD — closes #874.
+//! Kubernetes operator for the `RustgateCluster` CRD.
 //!
 //! This crate ships the Rust types, manifest renderer, and reconcile
 //! contract for a Kubernetes operator that manages a `RustgateCluster`

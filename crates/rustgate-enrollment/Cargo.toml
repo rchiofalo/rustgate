@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-enrollment"
-description = "Certificate enrollment endpoint for TAK client self-provisioning"
+description = "Certificate enrollment server: signs PKCS#10 CSRs and issues PKCS#12 bundles; optionally serves EST (RFC 7030, `est` feature), data packages and revocation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

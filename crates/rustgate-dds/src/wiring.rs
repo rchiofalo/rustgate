@@ -549,11 +549,7 @@ fn build_entity_from_overlay(
 /// as the fallback UID when no `uid` rule is bound on the property
 /// map. Format matches the canonical DDSI-RTPS GUID rendering.
 fn guid_to_hex(guid: &[u8; 16]) -> String {
-    let mut s = String::with_capacity(32);
-    for b in guid {
-        s.push_str(&format!("{b:02x}"));
-    }
-    s
+    hex::encode(guid)
 }
 
 /// Test-only re-export so `tests/wiring.rs` can drive the offline-
