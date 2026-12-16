@@ -23,7 +23,7 @@ post-quantum = []
 
 [dependencies]
 hex = { workspace = true }
-rustgate-core = { workspace = true, features = ["pem"] }
+rustgate-core = { workspace = true, features = ["pem", "tls-provider"] }
 rustgate-resilience = { workspace = true }
 rustgate-tls = { workspace = true }
 rcgen = { workspace = true }

@@ -487,9 +487,12 @@ mod tests {
         for c in ca_der {
             roots.add(c).unwrap();
         }
-        let inner: Arc<dyn ClientCertVerifier> = WebPkiClientVerifier::builder(Arc::new(roots))
-            .build()
-            .unwrap();
+        let inner: Arc<dyn ClientCertVerifier> = WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            rustgate_core::tls_provider::process_provider(),
+        )
+        .build()
+        .unwrap();
         let leaf_der: Vec<CertificateDer<'static>> =
             rustls_pki_types::pem::PemObject::pem_slice_iter(leaf.cert_pem.as_bytes())
                 .collect::<Result<Vec<_>, _>>()

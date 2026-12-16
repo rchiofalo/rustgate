@@ -532,11 +532,15 @@ async fn mtls_to_jwks_server_uses_federation_trust_bundle() {
     for c in rustgate_core::pem::parse_certs(ca.cert_pem.as_bytes()).expect("ca certs") {
         client_roots.add(c).expect("add ca");
     }
-    let client_verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(client_roots))
-        .build()
-        .expect("verifier");
+    let client_verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(client_roots),
+        rustgate_core::tls_provider::process_provider(),
+    )
+    .build()
+    .expect("verifier");
     let server_config = Arc::new(
-        rustls::ServerConfig::builder()
+        rustgate_core::tls_provider::server_config_builder()
+            .expect("TLS protocol versions")
             .with_client_cert_verifier(client_verifier)
             .with_single_cert(server_certs, server_key)
             .expect("server config"),
@@ -586,7 +590,8 @@ async fn mtls_to_jwks_server_uses_federation_trust_bundle() {
         roots.add(c).expect("add ca");
     }
     let tls_config = Arc::new(
-        rustls::ClientConfig::builder()
+        rustgate_core::tls_provider::client_config_builder()
+            .expect("TLS protocol versions")
             .with_root_certificates(roots)
             .with_client_auth_cert(client_certs, client_key)
             .expect("client auth"),

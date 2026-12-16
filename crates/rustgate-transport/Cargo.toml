@@ -28,7 +28,7 @@ ocsp = ["rustgate-tls/ocsp"]
 spiffe = ["rustgate-tls/spiffe"]
 
 [dependencies]
-rustgate-core = { workspace = true, features = ["pem"] }
+rustgate-core = { workspace = true, features = ["pem", "tls-provider"] }
 rustgate-cot = { workspace = true }
 rustgate-resilience = { workspace = true }
 rustgate-router = { workspace = true }

@@ -551,7 +551,8 @@ fn build_server_tls_config(
         .map_err(|e| EnrollmentError::Tls(format!("failed to parse server key: {e}")))?;
 
     // Server-only TLS (no client cert requirement)
-    let config = rustls::ServerConfig::builder()
+    let config = rustgate_core::tls_provider::server_config_builder()
+        .map_err(|e| EnrollmentError::Tls(format!("TLS protocol versions: {e}")))?
         .with_no_client_auth()
         .with_single_cert(certs, key.clone_key())
         .map_err(|e| EnrollmentError::Tls(format!("invalid server certificate: {e}")))?;

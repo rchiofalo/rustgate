@@ -344,11 +344,14 @@ async fn tls13_only_rejects_tls12_client() {
     for cert in parse_certs(&ca.cert_pem) {
         root_store.add(cert).expect("add CA cert");
     }
-    let client_config =
-        rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS12])
-            .with_root_certificates(root_store)
-            .with_client_auth_cert(certs, key)
-            .expect("client config");
+    let client_config = rustls::ClientConfig::builder_with_provider(
+        rustgate_core::tls_provider::process_provider(),
+    )
+    .with_protocol_versions(&[&rustls::version::TLS12])
+    .expect("TLS 1.2")
+    .with_root_certificates(root_store)
+    .with_client_auth_cert(certs, key)
+    .expect("client config");
 
     let connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
     let tcp = tokio::net::TcpStream::connect(addr)

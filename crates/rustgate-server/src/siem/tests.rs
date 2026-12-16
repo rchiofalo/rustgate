@@ -47,16 +47,19 @@ fn write(dir: &std::path::Path, name: &str, contents: &str) -> PathBuf {
 /// A TLS collector on 127.0.0.1. `client_ca` makes it require a client
 /// certificate signed by that CA.
 async fn collector(server: &TestCert, client_ca: Option<&TestCa>) -> (TcpListener, TlsAcceptor) {
-    let builder = rustls::ServerConfig::builder();
+    let builder = rustgate_core::tls_provider::server_config_builder().unwrap();
     let config = match client_ca {
         Some(ca) => {
             let mut roots = rustls::RootCertStore::empty();
             for cert in certs(&ca.cert_pem) {
                 roots.add(cert).unwrap();
             }
-            let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
-                .build()
-                .unwrap();
+            let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+                Arc::new(roots),
+                rustgate_core::tls_provider::process_provider(),
+            )
+            .build()
+            .unwrap();
             builder.with_client_cert_verifier(verifier)
         }
         None => builder.with_no_client_auth(),

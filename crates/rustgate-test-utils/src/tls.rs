@@ -6,6 +6,8 @@
 //! Provides PEM parsing and `rustls::ClientConfig` construction so that
 //! individual test crates do not each re-implement the same boilerplate.
 
+use std::sync::Arc;
+
 use rustls::RootCertStore;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls_pki_types::pem::PemObject;
@@ -35,7 +37,19 @@ pub fn build_client_tls_config(
     for cert in parse_certs(ca_pem) {
         root_store.add(cert).expect("add CA cert");
     }
-    rustls::ClientConfig::builder()
+    // The process-default provider, installed first if none is, as the
+    // deprecated `ClientConfig::builder()` did. This crate does not depend
+    // on rustgate-core, so it does this itself rather than through
+    // `rustgate_core::tls_provider`.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    }
+    let provider = rustls::crypto::CryptoProvider::get_default()
+        .cloned()
+        .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+    rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("TLS protocol versions")
         .with_root_certificates(root_store)
         .with_client_auth_cert(certs, key)
         .expect("client config")

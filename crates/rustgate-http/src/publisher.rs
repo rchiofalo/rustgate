@@ -1026,14 +1026,17 @@ fn build_pinned_client(
     let parsed_pins = crate::pinning::parse_pins(pins_config)?;
 
     // Build the standard WebPKI verifier as the inner chain validator
-    let inner_verifier = rustls::client::WebPkiServerVerifier::builder(Arc::new(root_store))
-        .build()
-        .map_err(|e| {
-            HttpError::Config(format!(
-                "target `{}`: failed to build WebPKI verifier: {e}",
-                tc.name
-            ))
-        })?;
+    let inner_verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+        Arc::new(root_store),
+        rustgate_core::tls_provider::process_provider(),
+    )
+    .build()
+    .map_err(|e| {
+        HttpError::Config(format!(
+            "target `{}`: failed to build WebPKI verifier: {e}",
+            tc.name
+        ))
+    })?;
 
     let pinned_verifier = Arc::new(crate::pinning::PinnedCertVerifier::new(
         inner_verifier,
@@ -1041,6 +1044,15 @@ fn build_pinned_client(
     ));
 
     // Build rustls ClientConfig with the pinning verifier
+    let builder = rustgate_core::tls_provider::client_config_builder()
+        .map_err(|e| {
+            HttpError::Config(format!(
+                "target `{}`: unsupported TLS protocol versions: {e}",
+                tc.name
+            ))
+        })?
+        .dangerous()
+        .with_custom_certificate_verifier(pinned_verifier);
     let tls_config = if let Some(cert_path) = &tls.client_cert {
         let key_path = tls.client_key.as_ref().ok_or_else(|| {
             HttpError::Config(format!(
@@ -1070,21 +1082,14 @@ fn build_pinned_client(
             ))
         })?;
 
-        rustls::ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(pinned_verifier)
-            .with_client_auth_cert(certs, key)
-            .map_err(|e| {
-                HttpError::Config(format!(
-                    "target `{}`: failed to build TLS config with client cert: {e}",
-                    tc.name
-                ))
-            })?
+        builder.with_client_auth_cert(certs, key).map_err(|e| {
+            HttpError::Config(format!(
+                "target `{}`: failed to build TLS config with client cert: {e}",
+                tc.name
+            ))
+        })?
     } else {
-        rustls::ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(pinned_verifier)
-            .with_no_client_auth()
+        builder.with_no_client_auth()
     };
 
     let timeout = Duration::from_secs(tc.effective_timeout_secs());

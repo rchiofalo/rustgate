@@ -182,7 +182,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-281 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+284 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -655,11 +655,14 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>tls_provider</code> (<code>src/tls_provider.rs</code>, <code>cfg(feature = "tls-provider")</code>): 1 function</summary>
+<summary><code>tls_provider</code> (<code>src/tls_provider.rs</code>, <code>cfg(feature = "tls-provider")</code>): 4 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`ensure_default`](src/tls_provider.rs) | fn |  | pub | Install the aws-lc-rs provider as the process default if none is installed yet. |
+| [`process_provider`](src/tls_provider.rs) | fn |  | pub | The process-default crypto provider, installing the aws-lc-rs one first if none is installed yet. |
+| [`client_config_builder`](src/tls_provider.rs) | fn |  | pub | A client config builder on `process_provider` with rustls's safe default protocol versions (TLS 1.3 and 1.2), as `ClientConfig::builder()` was. |
+| [`server_config_builder`](src/tls_provider.rs) | fn |  | pub | A server config builder on `process_provider` with rustls's safe default protocol versions (TLS 1.3 and 1.2), as `ServerConfig::builder()` was. |
 
 </details>
 

@@ -190,7 +190,7 @@ arc-swap = { workspace = true }
 rustgate-admin = { workspace = true }
 rustgate-archive = { workspace = true }
 rustgate-authz = { workspace = true }
-rustgate-core = { workspace = true }
+rustgate-core = { workspace = true, features = ["tls-provider"] }
 rustgate-cot = { workspace = true }
 rustgate-metrics = { workspace = true, optional = true }
 # Closes #847. The server registers EntityCodec implementations for

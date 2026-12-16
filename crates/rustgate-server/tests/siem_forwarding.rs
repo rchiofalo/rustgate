@@ -63,7 +63,8 @@ async fn server_forwards_its_audit_events_to_the_collector() {
     let server_cert = ca.issue_server_cert("localhost", &["localhost"]);
     let collector_cert = ca.issue_server_cert("localhost", &["localhost"]);
 
-    let collector_config = rustls::ServerConfig::builder()
+    let collector_config = rustgate_core::tls_provider::server_config_builder()
+        .expect("TLS protocol versions")
         .with_no_client_auth()
         .with_single_cert(
             CertificateDer::pem_slice_iter(collector_cert.cert_pem.as_bytes())
