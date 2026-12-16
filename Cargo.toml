@@ -81,6 +81,16 @@ panic = "deny"
 dbg_macro = "deny"
 unused_async = "warn"
 
+# Cargo's own lints: a dependency no target of its crate uses, and a
+# workspace package field no crate inherits, fail the build. A
+# `[workspace.dependencies]` entry no crate uses is left at cargo's default
+# (a warning) because `cargo hack --no-dev-deps` (check-features) strips
+# dev-dependencies and would see test-only entries as unused;
+# `cargo xtask check` fails on a truly unused entry instead.
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+unused_workspace_package_fields = "deny"
+
 [workspace.dependencies]
 tokio = { version = "1", default-features = false }
 tokio-stream = "0.1"
@@ -131,6 +141,10 @@ anyhow = "1"
 # new syn.
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = "1"
+quote = "1"
+# xtask: clap's own case conversion, so generated CLI docs spell names as
+# clap does. Already in the lockfile through clap_derive.
+heck = "0.5"
 futures = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
@@ -190,7 +204,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 tracing-opentelemetry = { version = "0.34", default-features = false }
 parking_lot = "0.13"
 tikv-jemallocator = "0.6"
-tikv-jemalloc-ctl = "0.6"
+tikv-jemalloc-ctl = { version = "0.6", features = ["stats"] }
 tempfile = "3"
 criterion = { version = "0.8", features = ["html_reports"] }
 arbitrary = { version = "1", features = ["derive"] }

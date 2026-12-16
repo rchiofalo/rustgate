@@ -62,6 +62,7 @@
 
 - [REST API](./reference/rest-api.md)
 - [Configuration Reference](./reference/configuration.md)
+- [Command-line Reference](./reference/cli-reference.md)
 - [Feature Flags Reference](./reference/feature-flags.md)
 - [Alignment Roadmap (2026–2035)](./reference/alignment-roadmap.md)
 

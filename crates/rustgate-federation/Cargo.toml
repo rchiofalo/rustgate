@@ -50,8 +50,10 @@ jwks = ["dep:reqwest"]
 # `tracing-opentelemetry`) or emits a `debug!` for log correlation when
 # OTel is off. The `traceparent` parser ships in `rustgate-core` and is
 # always available — this feature gates only the OTel-aware inject /
-# extract glue. Refs #852.
-otel = ["dep:opentelemetry", "dep:tracing-opentelemetry"]
+# extract glue, which lives in the `v2` gRPC transport, so `otel` turns on
+# `v2`: without it the OpenTelemetry crates would be linked and unused.
+# Refs #852.
+otel = ["v2", "dep:opentelemetry", "dep:tracing-opentelemetry"]
 # Mesh-native peer-to-peer multi-hop routing (issue #855). Adds the
 # `mesh` module with a distance-vector routing table and forwarding
 # helpers. Route advertisements ride alongside the existing federation

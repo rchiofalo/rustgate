@@ -190,6 +190,27 @@ pub fn read(crate_dir: &Path, root_file: &Path) -> Result<Vec<Module>> {
         .collect())
 }
 
+/// Every source file of a crate's library and binary targets that is not
+/// test-only, parsed, with its path relative to the crate directory.
+pub fn parsed_files(c: &crate::workspace::Crate) -> Result<Vec<(PathBuf, syn::File)>> {
+    let mut files: BTreeSet<PathBuf> = BTreeSet::new();
+    for (_, root) in &c.targets {
+        for m in read(&c.dir, root)? {
+            let _ = files.insert(m.file);
+        }
+    }
+    let mut out = Vec::new();
+    for rel in files {
+        let path = c.dir.join(&rel);
+        let text = read_source(&path)?;
+        let file = syn::parse_file(&text).with_context(|| format!("parsing {}", path.display()))?;
+        if !is_test(&file.attrs) {
+            out.push((rel, file));
+        }
+    }
+    Ok(out)
+}
+
 fn read_source(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
 }
@@ -642,7 +663,7 @@ fn macro_fns(tokens: proc_macro2::TokenStream, out: &mut Vec<MacroFn>) {
     }
 }
 
-fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
+pub(crate) fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
     match item {
         syn::Item::Const(i) => &i.attrs,
         syn::Item::Enum(i) => &i.attrs,
@@ -665,7 +686,7 @@ fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
 
 /// Test-only code: a `cfg` that requires `test`, or a test attribute such
 /// as `#[test]`, `#[tokio::test]` or `#[rstest]`.
-fn is_test(attrs: &[syn::Attribute]) -> bool {
+pub(crate) fn is_test(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|a| meta_is_test(&a.meta))
 }
 
@@ -712,7 +733,7 @@ fn requires_test(meta: &syn::Meta) -> bool {
 
 /// Every `cfg(...)` on an item, as `cfg(...)` with normalised spacing.
 /// `cfg(not(test))` is dropped: it is true in every non-test build.
-fn cfg_gates(attrs: &[syn::Attribute]) -> Vec<String> {
+pub(crate) fn cfg_gates(attrs: &[syn::Attribute]) -> Vec<String> {
     attrs
         .iter()
         .filter(|a| a.path().is_ident("cfg"))
@@ -758,7 +779,7 @@ fn normalize_tokens(tokens: &str) -> String {
 
 /// The first sentence of an item's doc comment: its first paragraph, up
 /// to the first full stop followed by a space or the end.
-fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
+pub(crate) fn doc_summary(attrs: &[syn::Attribute]) -> Option<String> {
     doc_summary_of(attrs.iter().map(|a| &a.meta))
 }
 

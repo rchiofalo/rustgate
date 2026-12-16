@@ -18,17 +18,6 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
-[package.metadata.cargo-machete]
-# `rustgate-meshtastic`, `rustgate-sapient`, `rustgate-foundry`, and
-# `rustgate-dds` are always-linked (when their feature is on) but dispatched
-# via runtime registration (`EntityCodecRegistry` from #1304 for codecs;
-# `FoundryBridge` / `DdsBridge` runtime impls for the partner-gated bridges)
-# rather than imported by name in this crate's source. Follow-up wire-up PRs
-# will add the explicit `register(...)` calls. The crates ship in the binary
-# regardless so the integrations are available the moment the registrations
-# land. Refs #865, #869, #851, #870.
-ignored = ["rustgate-meshtastic", "rustgate-foundry", "rustgate-dds"]
-
 [features]
 nats = ["dep:rustgate-nats", "rustgate-admin/nats"]
 # Cross-domain inspection guard (#1457). Off by default; pulls in
@@ -268,7 +257,6 @@ subtle = { workspace = true }
 x509-parser = { workspace = true }
 zeroize = { workspace = true }
 hex = { workspace = true }
-rustix = { workspace = true }
 time = { workspace = true }
 
 # `tikv-jemallocator` and `tikv-jemalloc-ctl` are POSIX-only; gating them
@@ -278,6 +266,10 @@ time = { workspace = true }
 # Linux/macOS builds with `--features jemalloc` continue to opt in via
 # the feature gate below; the dep stays optional so default builds keep
 # the system allocator. Refs #831 (F-B).
+# The owner-uid check on secret files (`geteuid`) exists only on unix.
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
+
 [target.'cfg(not(target_os = "windows"))'.dependencies]
 tikv-jemallocator = { workspace = true, optional = true }
 tikv-jemalloc-ctl = { workspace = true, optional = true }

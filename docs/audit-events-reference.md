@@ -1,9 +1,12 @@
 # Audit Events Reference
 
 This is the canonical catalogue of every audit event rustgate emits.
-**106 event types across 33 domains**, all registered in
+**114 event types across 36 domains**. Most are registered in
 `crates/rustgate-core/src/audit.rs` and emitted via the `audit!` macro
-to the `audit` tracing target at `INFO` level.
+to the `audit` tracing target at `INFO` level. The rest — the ACL,
+configuration-reload and mission-package events — are logged straight
+to the `audit` target with an `event_type` field, some at `WARN`; the
+sections for them say which.
 
 For Prometheus metrics, see [metrics-reference.md](metrics-reference.md).
 For trace spans, see [observability.md](observability.md).
@@ -65,11 +68,11 @@ For trace spans, see [observability.md](observability.md).
 ## Table of contents
 
 1. [`client` — TLS client lifecycle](#client--tls-client-lifecycle) (7)
-2. [`tls` — handshake failures](#tls--handshake-failures) (1)
+2. [`tls` — handshake failures](#tls--handshake-failures) (2)
 3. [`crypto` — crypto policy](#crypto--crypto-policy) (1)
 4. [`cert` — server certificate rotation](#cert--server-certificate-rotation) (2)
 5. [`crl` — CRL reload outcomes](#crl--crl-reload-outcomes) (5)
-6. [`enrollment` — CSR signing / EST](#enrollment--csr-signing--est) (5)
+6. [`enrollment` — CSR signing / EST](#enrollment--csr-signing--est) (6)
 7. [`federation` — peer connectivity](#federation--peer-connectivity) (12)
 8. [`authz` — policy enforcement & reload](#authz--policy-enforcement--reload) (7)
 9. [`egress` — outbound obligation actuation](#egress--outbound-obligation-actuation) (1)
@@ -88,15 +91,18 @@ For trace spans, see [observability.md](observability.md).
 22. [`tenant` — label-cardinality protection](#tenant--label-cardinality-protection) (1)
 23. [`jwks` — JWKS rotation](#jwks--jwks-rotation) (4)
 24. [`jwt` — token verification](#jwt--token-verification) (1)
-25. [`spiffe` — SPIFFE X.509-SVID refresh](#spiffe--spiffe-x509-svid-refresh) (2)
+25. [`spiffe` — SPIFFE X.509-SVID refresh](#spiffe--spiffe-x509-svid-refresh) (1)
 26. [`hw_identity` — hardware identity backends](#hw_identity--hardware-identity-backends) (3)
 27. [`verifier` — TLS verifier rebuild](#verifier--tls-verifier-rebuild) (1)
 28. [`archive` — encrypted archive key rotation](#archive--encrypted-archive-key-rotation) (2)
 29. [`audit` — hash-chain integrity](#audit--hash-chain-integrity) (3)
-30. [`admin` & `mgmt` — operator control plane](#admin--mgmt--operator-control-plane) (2)
-31. [`server` — process lifecycle](#server--process-lifecycle) (1)
-32. [`air_gap` — air-gap mode rejections](#air_gap--air-gap-mode-rejections) (1)
-33. [`siem` — SIEM forwarder](#siem--siem-forwarder) (2)
+30. [`acl` — group ACL changes](#acl--group-acl-changes) (4)
+31. [`config` — reloads and startup warnings](#config--reloads-and-startup-warnings) (2)
+32. [`missions` & `marti` — mission packages](#missions--marti--mission-packages) (2)
+33. [`admin` & `mgmt` — operator control plane](#admin--mgmt--operator-control-plane) (2)
+34. [`server` — process lifecycle](#server--process-lifecycle) (1)
+35. [`air_gap` — air-gap mode rejections](#air_gap--air-gap-mode-rejections) (1)
+36. [`siem` — SIEM forwarder](#siem--siem-forwarder) (2)
 
 ---
 
@@ -475,6 +481,43 @@ operators can distinguish "tampered" from "crashed without persisting".
 
 See the [audit-chain-corruption runbook](runbooks/audit-chain-corruption.md).
 
+## `acl` — group ACL changes
+
+Changes to the group ACL file (`--group-acl-file`), through the ACL REST
+API or the file watcher. Logged directly to the `audit` target rather
+than through `audit!`; the API events carry no `action` or `result`.
+
+| Event | Fields | Purpose |
+|---|---|---|
+| `acl.api_upsert` | `group` | `PUT /api/acl/groups/{group}` created or replaced a group, and the new policy is installed and written back to the file. |
+| `acl.api_delete` | `group` | `DELETE /api/acl/groups/{group}` removed a group, and the new policy is installed and written back to the file. |
+| `acl.reload_success` | `path`, `groups` | The file watcher saw the ACL file change and installed it (`groups` = group count). |
+| `acl.reload_failed` | `path`, `error` | The file watcher could not reload the ACL file, or its reload task panicked; the previous policy stays in force. Logged at `WARN`. |
+
+## `config` — reloads and startup warnings
+
+`config.reload` covers every runtime reload — on `SIGHUP`, on a timer, or
+from a discovery backend — with `component` saying what was reloaded and
+`result` how it went (`success`, `failure`, or `warning`). Failures are
+logged at `WARN` and leave the previous configuration in force.
+`config.secure_default_warmup` names, once at startup, each insecure
+default the next release will change.
+
+| Event | Fields | Purpose |
+|---|---|---|
+| `config.reload` | `component`, `result`, plus `error` on failure and per-component fields | A reload finished. `component` is `cert` (`rotated`), `acl` (`swapped`), `crl` (`path`, `crl_count`, `crl_max_age_seconds`; a stale CRL gives `result = "warning"` with `reason = "expired"` and `stale_count`), `federation_peers` (`path`, `added`, `removed`, `unchanged`, `failed`, or `swapped` on `SIGHUP`) or `federation_peer_discovery` (`backend`, `discovered`, `added`, `removed`, `unchanged`, `failed`). |
+| `config.secure_default_warmup` | `flip`, `opt_out`, plus the limits for `finite-rate-limit-defaults` | Logged at `WARN` at startup for each default that a later release will make stricter (ADR 0036) and that this configuration would trip: `flip` names the change (`no-policy-deny`, `metrics-require-auth` or `finite-rate-limit-defaults`) and `opt_out` the flag that keeps today's behaviour and silences it. |
+
+## `missions` & `marti` — mission packages
+
+Mission (data) package changes made through the admin API. Logged
+directly to the `audit` target; neither carries `action` or `result`.
+
+| Event | Fields | Purpose |
+|---|---|---|
+| `marti.sync_upload` | `hash`, `name`, `size` | A package was uploaded through the Marti-compatible Enterprise Sync endpoint. |
+| `missions.package_deleted` | `hash`, `name` | `DELETE` on the missions REST API removed a package. |
+
 ## `admin` & `mgmt` — operator control plane
 
 Operator-driven actions go through the management API. Every read
@@ -541,21 +584,18 @@ back.
 
 ## Keeping this catalogue in sync
 
-Audit events are hand-maintained against
-`crates/rustgate-core/src/audit.rs`. To regenerate the master list:
+This page is written by hand, and `cargo xtask check` (run by CI) keeps
+it honest. It fails when:
 
-```bash
-python3 - <<'PY'
-import re
-from pathlib import Path
-src = Path("crates/rustgate-core/src/audit.rs").read_text()
-events = sorted({m.group(1) for m in re.finditer(r'audit!\(\s*"([a-z0-9_.]+)"', src)})
-print(len(events))
-for e in events:
-    print(f"  {e}")
-PY
-```
+- an audit event in the code (outside tests) has no row here, or a row
+  names an event nothing emits. An audit event is the first argument of
+  an `audit!` call, or the `event_type = ".."` of a `tracing` macro that
+  also says `target: "audit"`;
+- the totals in the introduction are not the number of event types and
+  of sections that list events;
+- a table-of-contents count differs from the number of events its
+  section lists, or a section has no entry.
 
-— diff against the row count above (102). When you add a new
-`audit::*` function in the same PR, add a row in the appropriate
-domain section here.
+When you add an audit event, add its row to the right section and
+update the counts in the same PR. Run `cargo xtask check` to see what
+is missing.

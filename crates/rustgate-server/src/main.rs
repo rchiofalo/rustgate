@@ -16,11 +16,17 @@
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
+// `jemalloc` also links `tikv-jemalloc-ctl`, which only the metrics module
+// reads. Naming it here keeps a `--features jemalloc` build without
+// `metrics` clear of cargo's unused-dependency lint (an error in this
+// workspace).
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::Context as _;
+#[cfg(all(feature = "jemalloc", not(target_os = "windows")))]
+use tikv_jemalloc_ctl as _;
 use tokio::sync::Semaphore;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;

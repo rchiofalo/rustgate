@@ -48,6 +48,7 @@ pub mod revocation;
 pub mod sanitize;
 pub mod secrets;
 pub mod tasks;
+pub mod temp_files;
 #[cfg(feature = "tls-provider")]
 pub mod tls_provider;
 pub mod traceparent;

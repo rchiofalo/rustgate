@@ -42,8 +42,13 @@ pub struct Crate {
     /// Workspace crates it depends on (normal and build dependencies),
     /// mapped to whether every declaration of that dependency is optional.
     pub deps: BTreeMap<String, bool>,
+    /// Workspace crates it lists only as dev-dependencies: its tests,
+    /// examples and benches build against them, the crate itself does not.
+    pub dev_deps: std::collections::BTreeSet<String>,
     /// The `description` from its `Cargo.toml`.
     pub description: String,
+    /// Its `[features]`: each feature and what it turns on, as written.
+    pub features: BTreeMap<String, Vec<String>>,
 }
 
 /// The workspace: groups in drawing order, and crates by name.
@@ -55,6 +60,9 @@ pub struct Workspace {
     pub groups: Vec<Group>,
     /// Crates under `crates/`, by name.
     pub crates: BTreeMap<String, Crate>,
+    /// Every dependency any workspace member declares (normal, dev or
+    /// build), by package name and by the name it is renamed to.
+    pub member_dependencies: std::collections::BTreeSet<String>,
     /// The `repository` URL the crates declare, if any: diagrams link each
     /// crate to its README there, since GitHub draws a diagram in a frame
     /// where relative links do not resolve.
@@ -106,6 +114,8 @@ struct Package {
     description: Option<String>,
     #[serde(default)]
     metadata: Option<PackageMetadata>,
+    #[serde(default)]
+    features: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -130,6 +140,8 @@ struct Dependency {
     name: String,
     kind: Option<String>,
     optional: bool,
+    #[serde(default)]
+    rename: Option<String>,
 }
 
 impl Workspace {
@@ -238,9 +250,14 @@ impl Workspace {
                 );
             }
             let mut deps: BTreeMap<String, bool> = BTreeMap::new();
+            let mut dev_deps = std::collections::BTreeSet::new();
             for dep in &pkg.dependencies {
+                if !names.contains(&dep.name.as_str()) {
+                    continue;
+                }
                 let runtime = matches!(dep.kind.as_deref(), None | Some("build"));
-                if !runtime || !names.contains(&dep.name.as_str()) {
+                if !runtime {
+                    let _ = dev_deps.insert(dep.name.clone());
                     continue;
                 }
                 let optional = deps
@@ -279,16 +296,28 @@ impl Workspace {
                     readme: dir.join("README.md"),
                     dir: dir.to_path_buf(),
                     targets,
+                    dev_deps: dev_deps
+                        .into_iter()
+                        .filter(|d| !deps.contains_key(d))
+                        .collect(),
                     deps,
                     description: pkg.description.clone().unwrap_or_default(),
+                    features: pkg.features.clone(),
                 },
             );
         }
         check_layers(&groups, &crates, &layer_exceptions)?;
+        let member_dependencies = meta
+            .packages
+            .iter()
+            .flat_map(|p| &p.dependencies)
+            .flat_map(|d| std::iter::once(d.name.clone()).chain(d.rename.clone()))
+            .collect();
         Ok(Self {
             root: meta.workspace_root,
             groups,
             crates,
+            member_dependencies,
             repository,
         })
     }
@@ -301,6 +330,15 @@ impl Workspace {
             .collect()
     }
 
+    /// `[workspace.dependencies]` entries of the root `Cargo.toml` that no
+    /// workspace member declares.
+    pub fn unused_workspace_dependencies(&self, root_manifest: &str) -> Vec<String> {
+        workspace_dependency_names(root_manifest)
+            .into_iter()
+            .filter(|name| !self.member_dependencies.contains(name))
+            .collect()
+    }
+
     /// The group with id `id`.
     pub fn group(&self, id: &str) -> Option<&Group> {
         self.groups.iter().find(|g| g.id == id)
@@ -310,6 +348,67 @@ impl Workspace {
     pub fn relative<'a>(&self, path: &'a Path) -> &'a Path {
         path.strip_prefix(&self.root).unwrap_or(path)
     }
+}
+
+/// The keys of the `[workspace.dependencies]` table in a root manifest:
+/// `name = ...` lines in the table and `[workspace.dependencies.name]`
+/// sub-tables.
+fn workspace_dependency_names(manifest: &str) -> Vec<String> {
+    const TABLE: &str = "[workspace.dependencies]";
+    const SUB: &str = "[workspace.dependencies.";
+    let mut names = Vec::new();
+    let mut inside = false;
+    // Open `{`/`[` of a value that spans lines: `key = ...` inside one is
+    // part of that value, not a new entry.
+    let mut depth = 0i32;
+    for line in manifest.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if depth > 0 {
+            depth += nesting(line);
+            continue;
+        }
+        if line.starts_with('[') {
+            inside = line == TABLE;
+            if let Some(rest) = line.strip_prefix(SUB)
+                && let Some(name) = rest.strip_suffix(']')
+            {
+                names.push(name.trim().trim_matches('"').to_string());
+            }
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if let Some((key, value)) = line.split_once('=') {
+            depth = nesting(value);
+            let key = key.trim().trim_matches('"');
+            // A key, not the continuation of a multi-line value.
+            if !key.is_empty()
+                && key
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            {
+                names.push(key.to_string());
+            }
+        }
+    }
+    names
+}
+
+/// Brackets and braces a line opens minus those it closes, outside
+/// strings.
+fn nesting(line: &str) -> i32 {
+    let mut depth = 0;
+    let mut in_string = false;
+    for c in line.chars() {
+        match c {
+            '"' => in_string = !in_string,
+            '{' | '[' if !in_string => depth += 1,
+            '}' | ']' if !in_string => depth -= 1,
+            _ => {}
+        }
+    }
+    depth
 }
 
 /// Fail if a crate depends (normal or build dependency) on a crate in a
@@ -405,9 +504,41 @@ mod tests {
                 dir: PathBuf::new(),
                 targets: Vec::new(),
                 deps: deps.iter().map(|d| ((*d).to_string(), false)).collect(),
+                dev_deps: Default::default(),
                 description: String::new(),
+                features: BTreeMap::new(),
             },
         )
+    }
+
+    #[test]
+    fn workspace_dependency_names_reads_keys_not_values() {
+        let manifest = "\
+[workspace]
+members = [\"a\"]
+
+[workspace.dependencies]
+tokio = { version = \"1\", features = [
+    \"rt\",
+] }
+# commented = \"1\"
+rustls = { version = \"0.23\", default-features = false, features = [\"std\"] }
+multi = {
+    version = \"1\",
+    default-features = false,
+}
+plain = \"2\"
+
+[workspace.dependencies.sub]
+version = \"3\"
+
+[workspace.lints.rust]
+unsafe_code = \"forbid\"
+";
+        assert_eq!(
+            workspace_dependency_names(manifest),
+            ["tokio", "rustls", "multi", "plain", "sub"]
+        );
     }
 
     fn exception(from: &str, to: &str) -> LayerException {
