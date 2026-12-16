@@ -182,6 +182,15 @@ jobs:
         # `cargo xtask sync` locally and commit.
         run: cargo xtask check
 
+      - name: Check the fuzz lockfile is current
+        # Warns, never fails: the fuzz jobs rebuild fuzz/Cargo.lock from
+        # Cargo.lock before they run, so a stale committed copy only affects
+        # local fuzzing. Failing here would fail every Dependabot PR, which
+        # updates the root lock only. A dependency both locks share at a
+        # version Cargo.lock no longer holds is reported with the command
+        # that regenerates the file.
+        run: python3 scripts/check-fuzz-lock.py --warn
+
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -628,6 +637,13 @@ jobs:
           if ! command -v cargo-fuzz >/dev/null 2>&1; then
             cargo +nightly install cargo-fuzz --locked
           fi
+
+      - name: Build the fuzzers against the workspace lock
+        # Fuzz the dependency versions rustgate ships, whatever the committed
+        # fuzz/Cargo.lock says (Dependabot updates only the root lock).
+        run: |
+          cp Cargo.lock fuzz/Cargo.lock
+          cargo metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
 
       - name: Smoke-fuzz ${{ matrix.target }} (~45s)
         # -max_total_time caps the wall budget; the target still replays the

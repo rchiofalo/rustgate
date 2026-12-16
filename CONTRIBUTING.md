@@ -575,6 +575,16 @@ must pass before a PR is mergeable:
 - `cargo-deny` advisory checks — license, advisory, ban, and source
   audits run as the `audit` job.
 
+The fuzz jobs rebuild `fuzz/Cargo.lock` from `Cargo.lock` before they
+run, so CI always fuzzes the versions rustgate ships. The committed copy
+is what local `cargo fuzz` runs use; the `lint` job warns (without
+failing, so Dependabot PRs pass) when it has drifted. Regenerate it after
+changing `Cargo.lock`:
+
+```bash
+cp Cargo.lock fuzz/Cargo.lock && cargo metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+```
+
 ### 8. Review and merge
 
 - Maintainers may request changes. Push follow-up commits to the same
