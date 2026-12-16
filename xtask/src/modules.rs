@@ -18,7 +18,7 @@
 //! crate's macro expands to is not seen, since only this crate's source
 //! files are read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -63,6 +63,67 @@ pub struct Function {
     pub cfg: Vec<String>,
     /// The first sentence of its doc comment.
     pub doc: Option<String>,
+}
+
+/// Groups of modules that use each other in a loop: each group is a set
+/// of two or more module paths, every one reachable from every other
+/// through `uses`. The crate root is left out (it re-exports from its
+/// modules, and they name items through it), and so is a module's use of
+/// one of its own ancestors (`super::`), since the two are one unit. A
+/// parent's use of its child still counts, so a loop that runs through a
+/// parent `mod.rs` (a call into the child, or a `pub use` of it) is found.
+/// Modules that `cfg` alternatives give the same path count as one.
+pub fn cycles(mods: &[Module]) -> Vec<Vec<String>> {
+    // `b` is `a` itself or one of its ancestors.
+    let related = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}::"));
+    let nodes: BTreeSet<&str> = mods
+        .iter()
+        .map(|m| m.path.as_str())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let mut edges: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for m in mods.iter().filter(|m| !m.path.is_empty()) {
+        for u in &m.uses {
+            if let Some(&to) = nodes.get(u.as_str())
+                && !related(&m.path, to)
+            {
+                let _ = edges.entry(m.path.as_str()).or_default().insert(to);
+            }
+        }
+    }
+    let reach = |from: &str| {
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut stack = vec![from];
+        while let Some(n) = stack.pop() {
+            for &next in edges.get(n).into_iter().flatten() {
+                if seen.insert(next) {
+                    stack.push(next);
+                }
+            }
+        }
+        seen
+    };
+    let reachable: BTreeMap<&str, BTreeSet<&str>> = nodes.iter().map(|&n| (n, reach(n))).collect();
+    let mut grouped: BTreeSet<&str> = BTreeSet::new();
+    let mut out = Vec::new();
+    for &n in &nodes {
+        if grouped.contains(n) || !reachable[n].contains(n) {
+            continue;
+        }
+        let group: Vec<String> = nodes
+            .iter()
+            .filter(|&&m| reachable[n].contains(m) && reachable[m].contains(n))
+            .map(|m| (*m).to_string())
+            .collect();
+        grouped.extend(
+            nodes
+                .iter()
+                .copied()
+                .filter(|m| group.iter().any(|g| g == m)),
+        );
+        out.push(group);
+    }
+    out
 }
 
 /// Read a target's module tree, starting at its root file.
@@ -907,6 +968,41 @@ impl<'ast> Visit<'ast> for Paths {
         syn::visit::visit_path(self, p);
     }
 
+    // Test-only code is not part of the module's dependencies, wherever it
+    // is nested: a `#[cfg(test)]` method in a non-test impl, or a test
+    // item inside a function.
+    fn visit_item(&mut self, i: &'ast syn::Item) {
+        if !is_test(item_attrs(i)) {
+            syn::visit::visit_item(self, i);
+        }
+    }
+
+    fn visit_impl_item(&mut self, i: &'ast syn::ImplItem) {
+        let attrs = match i {
+            syn::ImplItem::Const(c) => &c.attrs[..],
+            syn::ImplItem::Fn(f) => &f.attrs,
+            syn::ImplItem::Type(t) => &t.attrs,
+            syn::ImplItem::Macro(m) => &m.attrs,
+            _ => &[],
+        };
+        if !is_test(attrs) {
+            syn::visit::visit_impl_item(self, i);
+        }
+    }
+
+    fn visit_trait_item(&mut self, i: &'ast syn::TraitItem) {
+        let attrs = match i {
+            syn::TraitItem::Const(c) => &c.attrs[..],
+            syn::TraitItem::Fn(f) => &f.attrs,
+            syn::TraitItem::Type(t) => &t.attrs,
+            syn::TraitItem::Macro(m) => &m.attrs,
+            _ => &[],
+        };
+        if !is_test(attrs) {
+            syn::visit::visit_trait_item(self, i);
+        }
+    }
+
     fn visit_macro(&mut self, m: &'ast syn::Macro) {
         // Macro arguments are not parsed, so read paths from their tokens.
         token_paths(m.tokens.clone(), &mut self.0);
@@ -983,6 +1079,94 @@ fn use_tree(tree: &syn::UseTree, prefix: &mut Vec<String>, out: &mut Vec<Vec<Str
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    fn module(path: &str, uses: &[&str]) -> Module {
+        Module {
+            path: path.to_string(),
+            parent: None,
+            file: PathBuf::new(),
+            cfg: Vec::new(),
+            uses: uses.iter().map(|u| (*u).to_string()).collect(),
+            functions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn cycles_finds_each_loop_once() {
+        let mods = [
+            module("", &["a", "b"]),
+            module("a", &["b", ""]),
+            module("b", &["c"]),
+            module("c", &["a"]),
+            module("d", &["e"]),
+            module("e", &["d"]),
+            module("f", &["a"]),
+        ];
+        assert_eq!(
+            cycles(&mods),
+            vec![
+                vec!["a".to_string(), "b".to_string(), "c".to_string()],
+                vec!["d".to_string(), "e".to_string()],
+            ]
+        );
+    }
+
+    #[test]
+    fn cycles_ignores_the_root_and_ancestors() {
+        let mods = [
+            module("", &["a"]),
+            module("a", &["a::inner", ""]),
+            module("a::inner", &["a"]),
+            module("b", &["a::inner"]),
+        ];
+        assert!(cycles(&mods).is_empty());
+    }
+
+    #[test]
+    fn cycles_find_a_loop_through_a_parent_module() {
+        // `server` calls into `handlers`, whose `mod.rs` calls (or
+        // re-exports) `handlers::sign`, which uses `server`.
+        let mods = [
+            module("", &["server", "handlers"]),
+            module("server", &["handlers"]),
+            module("handlers", &["handlers::sign"]),
+            module("handlers::sign", &["server", "handlers"]),
+        ];
+        assert_eq!(
+            cycles(&mods),
+            vec![vec![
+                "handlers".to_string(),
+                "handlers::sign".to_string(),
+                "server".to_string(),
+            ]]
+        );
+    }
+
+    #[test]
+    fn test_only_items_nested_in_non_test_code_add_no_paths() {
+        let src = r#"
+            impl A {
+                #[cfg(test)]
+                pub fn helper() { crate::b::g(); }
+                pub fn real() { crate::c::h(); }
+            }
+            trait T {
+                #[cfg(test)]
+                fn t_helper() { crate::d::i(); }
+            }
+            fn outer() {
+                #[cfg(test)]
+                fn nested() { crate::e::j(); }
+            }
+        "#;
+        let file = syn::parse_file(src).unwrap();
+        let mut paths = Paths::default();
+        for item in &file.items {
+            paths.visit_item(item);
+        }
+        let firsts: Vec<String> = paths.0.iter().map(|p| p[1].clone()).collect();
+        assert_eq!(firsts, vec!["c".to_string()]);
+    }
 
     fn functions(src: &str) -> Vec<Function> {
         let file = syn::parse_file(src).unwrap();

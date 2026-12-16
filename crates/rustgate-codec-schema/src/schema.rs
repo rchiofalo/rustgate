@@ -951,7 +951,7 @@ impl Schema {
                 let bw = f
                     .bit_width
                     .expect("is_bit_packed guarantees bit_width is Some");
-                crate::codec::bit_packed_byte_masks(f.offset, bo, bw)
+                bit_packed_byte_masks(f.offset, bo, bw)
                     .any(|(byte, _)| bit_usage.contains_key(&byte))
             };
             if f.offset < prev_end && !byte_shared_with_bit_packed_neighbour {
@@ -973,7 +973,7 @@ impl Schema {
             // walk this loop exactly once, preserving the original
             // behaviour bit-for-bit.
             if let (Some(bo), Some(bw)) = (f.bit_offset, f.bit_width) {
-                for (byte, mask) in crate::codec::bit_packed_byte_masks(f.offset, bo, bw) {
+                for (byte, mask) in bit_packed_byte_masks(f.offset, bo, bw) {
                     let used = bit_usage.entry(byte).or_insert(0);
                     if (*used & mask) != 0 {
                         return Err(SchemaError::Validation {
@@ -1334,6 +1334,42 @@ fn max_count_for_repeat_field(fields: &[FieldDef], count_from: &str) -> usize {
         // surrounding fields.
         FieldType::F32 | FieldType::F64 | FieldType::Bytes | FieldType::Utf8 => 0,
     }
+}
+
+/// Iterator yielding `(byte_offset, bit_mask)` pairs for every byte
+/// a bit-packed field touches. Used by the schema validator's
+/// overlap check to flag two bit-packed fields whose bit ranges
+/// intersect across one or more shared bytes.
+///
+/// Each yielded `bit_mask` has 1-bits at the positions the field
+/// claims within `byte_offset`. For a 12-bit field at
+/// `byte_offset = 0`, `bit_offset = 4`:
+///   - Yields `(0, 0b0000_1111)` — the low 4 bits of byte 0.
+///   - Yields `(1, 0b1111_1111)` — all of byte 1.
+pub(crate) fn bit_packed_byte_masks(
+    byte_offset: usize,
+    bit_offset: u8,
+    bit_width: u8,
+) -> impl Iterator<Item = (usize, u8)> {
+    let mut bits_remaining = bit_width as usize;
+    let mut cur_byte = byte_offset;
+    let mut cur_bit = bit_offset as usize;
+    std::iter::from_fn(move || {
+        if bits_remaining == 0 {
+            return None;
+        }
+        let bits_in_this_byte = (8 - cur_bit).min(bits_remaining);
+        let shift = 8 - cur_bit - bits_in_this_byte;
+        // justification: `bits_in_this_byte ≤ 8`, so the
+        // `(1u16 << bits_in_this_byte) - 1` fits in a u8.
+        #[allow(clippy::cast_possible_truncation)]
+        let mask = (((1u16 << bits_in_this_byte) - 1) as u8) << shift;
+        let byte = cur_byte;
+        cur_byte += 1;
+        bits_remaining -= bits_in_this_byte;
+        cur_bit = 0;
+        Some((byte, mask))
+    })
 }
 
 #[cfg(test)]

@@ -14,8 +14,8 @@ use rustgate_resilience::SlidingWindowLimiter;
 
 use super::util::{build_response, extract_param, malformed_param_response};
 use crate::auth::Credentials;
+use crate::rate_limit::RateLimitCallback;
 use crate::response;
-use crate::server::RateLimitCallback;
 use crate::signing::CsrSigner;
 
 /// The `clientUID` query parameter (or the legacy `clientUid` spelling),

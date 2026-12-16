@@ -143,7 +143,6 @@ flowchart LR
   c_m_20_lib_20_ -.-> c_m_20_lib_20_schema
   c_m_20_lib_20_codec -.-> c_m_20_lib_20_error
   c_m_20_lib_20_codec -.-> c_m_20_lib_20_schema
-  c_m_20_lib_20_schema -.-> c_m_20_lib_20_codec
   c_m_20_lib_20_schema -.-> c_m_20_lib_20_error
   class c_m_20_lib_20_,c_m_20_lib_20_bitstream,c_m_20_lib_20_codec,c_m_20_lib_20_error,c_m_20_lib_20_schema foundation
   linkStyle default stroke:#8a939b,stroke-width:1px
@@ -173,7 +172,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>codec</code> (<code>src/codec.rs</code>): 42 functions</summary>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 41 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -218,7 +217,6 @@ No functions: this module only declares types, constants or child modules.
 | [`read_bit_span`](src/codec.rs) | fn |  | private | Read a `bit_width`-bit MSB-first big-endian bit stream from `payload` starting at byte `byte_offset`, bit position `bit_offset` (where bit_offset = 0 is the byte's MSB). |
 | [`write_bit_span`](src/codec.rs) | fn |  | private | Write a `bit_width`-bit value to `out` starting at byte `byte_offset`, bit position `bit_offset`. |
 | [`sign_extend_bit_span`](src/codec.rs) | fn |  | private | Sign-extend a `bit_width`-bit raw bit pattern read out of the wire into a 64-bit signed value. |
-| [`bit_packed_byte_masks`](src/codec.rs) | fn |  | pub(crate) | Iterator yielding `(byte_offset, bit_mask)` pairs for every byte a bit-packed field touches. |
 
 </details>
 
@@ -230,7 +228,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>schema</code> (<code>src/schema.rs</code>): 9 functions</summary>
+<summary><code>schema</code> (<code>src/schema.rs</code>): 10 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -243,6 +241,7 @@ No functions: this module only declares types, constants or child modules.
 | [`validate`](src/schema.rs) | method | `Schema` | pub | Validate the schema's structural invariants: - Field offsets in each message are sorted ascending and do not overlap. |
 | [`validate_message_type`](src/schema.rs) | method | `Schema` | private |  |
 | [`max_count_for_repeat_field`](src/schema.rs) | fn |  | private | Upper bound on the count a `repeat.count_from` field can carry, derived from the field's wire type. |
+| [`bit_packed_byte_masks`](src/schema.rs) | fn |  | pub(crate) | Iterator yielding `(byte_offset, bit_mask)` pairs for every byte a bit-packed field touches. |
 
 </details>
 <!-- END GENERATED -->
