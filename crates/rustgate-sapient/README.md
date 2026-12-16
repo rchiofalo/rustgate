@@ -191,7 +191,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-49 functions in 4 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+46 functions in 4 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -201,7 +201,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>codec</code> (<code>src/codec.rs</code>): 18 functions</summary>
+<summary><code>codec</code> (<code>src/codec.rs</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -220,9 +220,6 @@ No functions: this module only declares types, constants or child modules.
 | [`system_time_to_timestamp`](src/codec.rs) | fn |  | private |  |
 | [`entity_to_message`](src/codec.rs) | fn |  | private | Encode an `Entity` into a `SapientMessage` with a `DetectionReport` content arm. |
 | [`build_classification_list`](src/codec.rs) | fn |  | private |  |
-| [`attr_str`](src/codec.rs) | fn |  | private |  |
-| [`attr_int`](src/codec.rs) | fn |  | private |  |
-| [`attr_float`](src/codec.rs) | fn |  | private |  |
 
 </details>
 

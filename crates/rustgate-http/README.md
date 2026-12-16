@@ -378,7 +378,7 @@ No functions: this module only declares types, constants or child modules.
 | [`is_healthy`](src/publisher.rs) | method | `HttpPublisher` | pub | True when all circuit breakers are closed (healthy). |
 | [`target_names`](src/publisher.rs) | method | `HttpPublisher` | pub | Names of every configured (and enabled) HTTP target, in configuration order. |
 | [`trigger_drain`](src/publisher.rs) | method | `HttpPublisher` | pub | Manually trigger a DLQ drain for `target_name`. |
-| [`shutdown`](src/publisher.rs) | async method | `HttpPublisher` | pub | Signal the background worker to shut down, await drain, and seal DLQ. |
+| [`shutdown`](src/publisher.rs) | async method | `HttpPublisher` | pub | Signal the background workers to shut down, await them, and seal the DLQ. |
 | [`build_target`](src/publisher.rs) | fn |  | private | Build a single target's runtime state from config. |
 | [`build_circuit_observer`](src/publisher.rs) | fn |  | private | Build the per-target `OnStateChange` observer attached to the circuit. |
 | [`build_client`](src/publisher.rs) | fn |  | private | Build a reqwest::Client for a target with timeout and optional TLS. |
@@ -391,7 +391,7 @@ No functions: this module only declares types, constants or child modules.
 | [`drain_worker`](src/publisher.rs) | async fn |  | private | Background task that replays sealed DLQ segments when a target's circuit breaker recovers (`HalfOpen → Closed`). |
 | [`drain_target`](src/publisher.rs) | async fn |  | private | Replay every sealed DLQ segment for `target_name`. |
 | [`replay_entry`](src/publisher.rs) | async fn |  | private | Decode and re-deliver a single DLQ entry to `target`. |
-| [`requeue_failed_entry`](src/publisher.rs) | fn |  | private | Re-persist a replay-failed entry into a fresh DLQ segment, preserving the original `delivery_id` so a future retry against a receiver that actually accepted the first replay can dedup on id. |
+| [`requeue_failed_entry`](src/publisher.rs) | fn |  | private | Re-persist a replay-failed (or shutdown-deferred) entry into a fresh DLQ segment under `reason`, preserving the original `delivery_id` so a future retry against a receiver that actually accepted the first replay can dedup on id. |
 | [`parse_message_type`](src/publisher.rs) | fn |  | private | Round-trip parse `MessageType` from the stringified form stored in the DLQ entry. |
 | [`drain_batchers`](src/publisher.rs) | async fn |  | private | Drain every target's in-memory batcher on shutdown, issuing one last HTTP request per non-empty batcher so buffered messages don't vanish when the worker stops. |
 | [`send_request`](src/publisher.rs) | async fn |  | private | Send a single HTTP request to the target. |

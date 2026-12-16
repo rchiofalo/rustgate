@@ -212,7 +212,9 @@ fn encode_jreap_c(entity: &Entity) -> Result<Bytes, Link16EntityError> {
         ));
     }
 
-    let track_number = lookup_int(&entity.attributes, "j2_2.track_number")
+    let track_number = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.track_number")
         .and_then(|v| u32::try_from(v).ok())
         .unwrap_or_else(|| derive_track_number_from_uid(&entity.uid));
 
@@ -271,22 +273,34 @@ fn encode_jreap_c(entity: &Entity) -> Result<Bytes, Link16EntityError> {
         None => 0,
     };
 
-    let latitude_micro_deg = lookup_int(&entity.attributes, "j2_2.latitude_micro_deg")
+    let latitude_micro_deg = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.latitude_micro_deg")
         .and_then(|v| i32::try_from(v).ok())
         .unwrap_or(fallback_latitude_micro_deg);
-    let longitude_micro_deg = lookup_int(&entity.attributes, "j2_2.longitude_micro_deg")
+    let longitude_micro_deg = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.longitude_micro_deg")
         .and_then(|v| i32::try_from(v).ok())
         .unwrap_or(fallback_longitude_micro_deg);
-    let altitude_m = lookup_int(&entity.attributes, "j2_2.altitude_m")
+    let altitude_m = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.altitude_m")
         .and_then(|v| i32::try_from(v).ok())
         .unwrap_or(fallback_altitude_m);
-    let speed_cm_s = lookup_int(&entity.attributes, "j2_2.speed_cm_s")
+    let speed_cm_s = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.speed_cm_s")
         .and_then(|v| u32::try_from(v).ok())
         .unwrap_or(fallback_speed_cm_s);
-    let course_centideg = lookup_int(&entity.attributes, "j2_2.course_centideg")
+    let course_centideg = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.course_centideg")
         .and_then(|v| u16::try_from(v).ok())
         .unwrap_or(fallback_course_centideg);
-    let climb_rate_dm_s = lookup_int(&entity.attributes, "j2_2.climb_rate_dm_s")
+    let climb_rate_dm_s = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.climb_rate_dm_s")
         .and_then(|v| i16::try_from(v).ok())
         .unwrap_or(0);
 
@@ -295,14 +309,20 @@ fn encode_jreap_c(entity: &Entity) -> Result<Bytes, Link16EntityError> {
         EntityKind::Munition => PlatformType::Missile,
         _ => PlatformType::Unknown,
     };
-    let platform_type = lookup_int(&entity.attributes, "j2_2.platform_type")
+    let platform_type = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.platform_type")
         .and_then(|v| u8::try_from(v).ok())
         .map_or(fallback_platform_type, PlatformType::from_u8);
 
-    let iff_status_byte = lookup_int(&entity.attributes, "j2_2.iff.status_byte")
+    let iff_status_byte = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.iff.status_byte")
         .and_then(|v| u8::try_from(v).ok())
         .unwrap_or(0);
-    let iff_mode_3_code = lookup_int(&entity.attributes, "j2_2.iff.mode_3_code")
+    let iff_mode_3_code = entity
+        .attr_namespace(LINK16_PREFIX)
+        .int("j2_2.iff.mode_3_code")
         .and_then(|v| u16::try_from(v).ok())
         .unwrap_or(0);
 
@@ -331,14 +351,20 @@ fn encode_jreap_c(entity: &Entity) -> Result<Bytes, Link16EntityError> {
     let header = JreapFrame {
         version: crate::header::JREAP_C_VERSION,
         message_type: JreapMessageType::JseriesData,
-        exercise_id: lookup_int(&entity.attributes, "frame.exercise_id")
+        exercise_id: entity
+            .attr_namespace(LINK16_PREFIX)
+            .int("frame.exercise_id")
             .and_then(|v| u8::try_from(v).ok())
             .unwrap_or(0),
         reserved: 0,
-        sequence: lookup_int(&entity.attributes, "frame.sequence")
+        sequence: entity
+            .attr_namespace(LINK16_PREFIX)
+            .int("frame.sequence")
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(0),
-        timestamp: lookup_int(&entity.attributes, "frame.timestamp")
+        timestamp: entity
+            .attr_namespace(LINK16_PREFIX)
+            .int("frame.timestamp")
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(0),
         body_length: body.len() as u32,
@@ -348,14 +374,6 @@ fn encode_jreap_c(entity: &Entity) -> Result<Bytes, Link16EntityError> {
     header.encode_into(&mut out);
     out.extend_from_slice(&body);
     Ok(Bytes::from(out))
-}
-
-fn lookup_int(attributes: &BTreeMap<String, AttributeValue>, suffix: &str) -> Option<i64> {
-    let key = format!("{LINK16_PREFIX}{suffix}");
-    match attributes.get(&key) {
-        Some(AttributeValue::Int(v)) => Some(*v),
-        _ => None,
-    }
 }
 
 fn derive_track_number_from_uid(uid: &str) -> u32 {

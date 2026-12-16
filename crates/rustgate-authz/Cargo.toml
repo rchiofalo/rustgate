@@ -46,6 +46,7 @@ smol_str = { workspace = true, features = ["serde"] }
 sha2 = { workspace = true }
 prometheus = { workspace = true, optional = true }
 cedar-policy = { workspace = true, optional = true }
+hex = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

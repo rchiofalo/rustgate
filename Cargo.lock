@@ -1628,9 +1628,9 @@ checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
 
 [[package]]
 name = "fips204"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a823e139c2d539b1b735d31cdce8b0b356671585eac3d54dec79d1d15052093b"
+checksum = "2b675bfcea7ac5503b568793bca3738d270e360390be5627b3798e1b31ce17a9"
 dependencies = [
  "rand_core 0.6.4",
  "sha3",
@@ -4546,6 +4546,7 @@ dependencies = [
  "ahash",
  "cedar-policy",
  "criterion",
+ "hex",
  "parking_lot 0.13.0",
  "prometheus",
  "proptest",
@@ -4590,6 +4591,7 @@ name = "rustgate-codec-schema"
 version = "0.9.0"
 dependencies = [
  "bytes",
+ "hex",
  "proptest",
  "rustgate-core",
  "serde",
@@ -4604,6 +4606,7 @@ dependencies = [
  "arbitrary",
  "base64 0.23.1",
  "bytes",
+ "hex",
  "hmac",
  "proptest",
  "rcgen",
@@ -4662,6 +4665,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "hex",
  "parking_lot 0.13.0",
  "ros2-client",
  "rustdds",
@@ -4738,6 +4742,7 @@ dependencies = [
  "criterion",
  "etcd-client",
  "futures",
+ "hex",
  "hmac",
  "http-body",
  "http-body-util",
@@ -4750,7 +4755,6 @@ dependencies = [
  "proptest",
  "prost",
  "prost-build",
- "prost-types",
  "redb",
  "reqwest",
  "rustgate-core",

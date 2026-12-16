@@ -184,7 +184,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-30 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+28 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -225,7 +225,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>store</code> (<code>src/store.rs</code>): 23 functions</summary>
+<summary><code>store</code> (<code>src/store.rs</code>): 21 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -245,9 +245,7 @@ No functions: this module only declares types, constants or child modules.
 | [`hex_sha256`](src/store.rs) | fn |  | private | Lowercase hex SHA-256 of `data`. |
 | [`is_valid_hex_hash`](src/store.rs) | fn |  | private | Validate that `s` is exactly 64 lowercase-hex characters. |
 | [`canonical_tag_input`](src/store.rs) | fn |  | private | Build the canonical byte sequence that the HMAC tag covers. |
-| [`hex_encode`](src/store.rs) | fn |  | private | Hex-encode a byte slice (lowercase). |
 | [`hex_decode`](src/store.rs) | fn |  | private | Decode a lowercase-hex string to bytes. |
-| [`decode_nibble`](src/store.rs) | fn |  | private |  |
 | [`build_envelope`](src/store.rs) | fn |  | private | Build a `SidecarEnvelope` by computing the HMAC tag over the canonical metadata blob. |
 | [`verify_envelope`](src/store.rs) | fn |  | private | Verify the HMAC tag inside a `SidecarEnvelope` against its metadata using constant-time comparison. |
 | [`read_envelope`](src/store.rs) | async fn |  | private | Read and JSON-parse a sidecar file. |
