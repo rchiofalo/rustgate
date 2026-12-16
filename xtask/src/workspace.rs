@@ -77,6 +77,21 @@ struct WorkspaceMetadata {
 #[derive(Debug, Deserialize)]
 struct GroupList {
     groups: Vec<Group>,
+    /// Dependencies allowed to point up the layers anyway.
+    #[serde(default, rename = "layer-exceptions")]
+    layer_exceptions: Vec<LayerException>,
+}
+
+/// A dependency from a crate on one in a group above its own, allowed by
+/// the root `Cargo.toml` with the reason it is needed.
+#[derive(Debug, Clone, Deserialize)]
+pub struct LayerException {
+    /// The depending crate.
+    pub from: String,
+    /// The crate it depends on.
+    pub to: String,
+    /// Why the dependency cannot point down the layers.
+    pub reason: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,10 +152,10 @@ impl Workspace {
     }
 
     fn from_metadata(meta: Metadata) -> Result<Self> {
-        let groups = meta
+        let (groups, layer_exceptions) = meta
             .metadata
             .and_then(|m| m.rustgate)
-            .map(|g| g.groups)
+            .map(|g| (g.groups, g.layer_exceptions))
             .context("root Cargo.toml has no [workspace.metadata.rustgate] groups")?;
         for g in &groups {
             // Group ids become Mermaid class and subgraph names.
@@ -269,6 +284,7 @@ impl Workspace {
                 },
             );
         }
+        check_layers(&groups, &crates, &layer_exceptions)?;
         Ok(Self {
             root: meta.workspace_root,
             groups,
@@ -293,5 +309,175 @@ impl Workspace {
     /// A path relative to the repository root, for messages.
     pub fn relative<'a>(&self, path: &'a Path) -> &'a Path {
         path.strip_prefix(&self.root).unwrap_or(path)
+    }
+}
+
+/// Fail if a crate depends (normal or build dependency) on a crate in a
+/// group above its own, unless `exceptions` allows that exact edge. Groups
+/// are listed top to bottom, so a crate may depend on its own group and the
+/// groups after it. An exception that no longer matches an upward edge is
+/// an error too, so the list cannot outlive what it excuses.
+fn check_layers(
+    groups: &[Group],
+    crates: &BTreeMap<String, Crate>,
+    exceptions: &[LayerException],
+) -> Result<()> {
+    if let Some(e) = exceptions.iter().find(|e| e.reason.trim().is_empty()) {
+        bail!(
+            "layer-exceptions entry {} -> {} needs a reason",
+            e.from,
+            e.to
+        );
+    }
+    let rank = |id: &str| groups.iter().position(|g| g.id == id);
+    let mut upward = Vec::new();
+    let mut used = vec![false; exceptions.len()];
+    for c in crates.values() {
+        for dep in c.deps.keys() {
+            let Some(d) = crates.get(dep) else { continue };
+            if rank(&d.group) >= rank(&c.group) {
+                continue;
+            }
+            match exceptions
+                .iter()
+                .position(|e| e.from == c.name && e.to == d.name)
+            {
+                Some(i) => used[i] = true,
+                None => upward.push(format!(
+                    "  {} ({}) depends on {} ({})",
+                    c.name, c.group, d.name, d.group
+                )),
+            }
+        }
+    }
+    let stale: Vec<String> = exceptions
+        .iter()
+        .zip(&used)
+        .filter(|(_, used)| !**used)
+        .map(|(e, _)| format!("  {} -> {}", e.from, e.to))
+        .collect();
+    if upward.is_empty() && stale.is_empty() {
+        return Ok(());
+    }
+    let mut msg = String::new();
+    if !upward.is_empty() {
+        msg.push_str(&format!(
+            "dependencies point up the crate layers (groups in the root Cargo.toml are \
+             listed top to bottom; a crate may depend only on its own group and the ones \
+             below it):\n{}\nMove the code that needs the higher crate up a layer, put a \
+             crate in a different group, or, if neither is possible, add the edge to \
+             [workspace.metadata.rustgate] layer-exceptions with the reason.\n",
+            upward.join("\n")
+        ));
+    }
+    if !stale.is_empty() {
+        msg.push_str(&format!(
+            "layer-exceptions lists edges that are no longer upward dependencies; remove \
+             them:\n{}\n",
+            stale.join("\n")
+        ));
+    }
+    bail!("{}", msg.trim_end())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn groups() -> Vec<Group> {
+        ["top", "mid", "low"]
+            .iter()
+            .map(|id| Group {
+                id: (*id).to_string(),
+                title: id.to_uppercase(),
+            })
+            .collect()
+    }
+
+    fn krate(name: &str, group: &str, deps: &[&str]) -> (String, Crate) {
+        (
+            name.to_string(),
+            Crate {
+                name: name.to_string(),
+                group: group.to_string(),
+                readme: PathBuf::new(),
+                dir: PathBuf::new(),
+                targets: Vec::new(),
+                deps: deps.iter().map(|d| ((*d).to_string(), false)).collect(),
+                description: String::new(),
+            },
+        )
+    }
+
+    fn exception(from: &str, to: &str) -> LayerException {
+        LayerException {
+            from: from.to_string(),
+            to: to.to_string(),
+            reason: "test".to_string(),
+        }
+    }
+
+    #[test]
+    fn downward_and_same_group_dependencies_pass() {
+        let crates = BTreeMap::from([
+            krate("a", "top", &["b", "c"]),
+            krate("b", "mid", &["c", "b2"]),
+            krate("b2", "mid", &[]),
+            krate("c", "low", &[]),
+        ]);
+        assert!(check_layers(&groups(), &crates, &[]).is_ok());
+    }
+
+    #[test]
+    fn an_upward_dependency_fails_and_names_the_edge() {
+        let crates = BTreeMap::from([krate("a", "top", &[]), krate("c", "low", &["a"])]);
+        let err = check_layers(&groups(), &crates, &[])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("c (low) depends on a (top)"), "{err}");
+    }
+
+    #[test]
+    fn an_exception_allows_exactly_its_edge() {
+        let crates = BTreeMap::from([
+            krate("a", "top", &[]),
+            krate("b", "mid", &["a"]),
+            krate("c", "low", &["a"]),
+        ]);
+        let err = check_layers(&groups(), &crates, &[exception("c", "a")])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("b (mid) depends on a (top)"), "{err}");
+        assert!(!err.contains("c (low)"), "{err}");
+        assert!(
+            check_layers(
+                &groups(),
+                &crates,
+                &[exception("c", "a"), exception("b", "a")]
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn an_exception_needs_a_reason() {
+        let crates = BTreeMap::from([krate("a", "top", &[]), krate("c", "low", &["a"])]);
+        let mut e = exception("c", "a");
+        e.reason = " ".to_string();
+        let err = check_layers(&groups(), &crates, &[e])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("needs a reason"), "{err}");
+    }
+
+    #[test]
+    fn a_stale_exception_fails() {
+        let crates = BTreeMap::from([krate("a", "top", &["c"]), krate("c", "low", &[])]);
+        let err = check_layers(&groups(), &crates, &[exception("c", "a")])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("no longer upward"), "{err}");
+        assert!(err.contains("c -> a"), "{err}");
     }
 }

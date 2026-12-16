@@ -91,8 +91,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_rustgate_2d_server["rustgate-server"]
@@ -133,9 +134,10 @@ flowchart LR
   class c_rustgate_2d_admin,c_rustgate_2d_server ops
   class c_rustgate_2d_correlation,c_rustgate_2d_guard,c_rustgate_2d_inference,c_rustgate_2d_missions pipeline
   class c_rustgate_2d_dds,c_rustgate_2d_foundry,c_rustgate_2d_lattice,c_rustgate_2d_ogc_2d_sensorthings partners
-  class c_rustgate_2d_enrollment,c_rustgate_2d_federation,c_rustgate_2d_http,c_rustgate_2d_mqtt,c_rustgate_2d_nats,c_rustgate_2d_proto,c_rustgate_2d_websocket transports
-  class c_rustgate_2d_asterix,c_rustgate_2d_dis,c_rustgate_2d_link16,c_rustgate_2d_mavlink,c_rustgate_2d_meshtastic,c_rustgate_2d_nffi,c_rustgate_2d_sapient,c_rustgate_2d_stanag4586,c_rustgate_2d_vmf codecs
-  class c_rustgate_2d_archive,c_rustgate_2d_authz,c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_metrics,c_rustgate_2d_resilience,c_rustgate_2d_router,c_rustgate_2d_tls,c_rustgate_2d_transport foundation
+  class c_rustgate_2d_enrollment,c_rustgate_2d_federation,c_rustgate_2d_http,c_rustgate_2d_mqtt,c_rustgate_2d_nats,c_rustgate_2d_websocket transports
+  class c_rustgate_2d_router,c_rustgate_2d_transport routing
+  class c_rustgate_2d_asterix,c_rustgate_2d_dis,c_rustgate_2d_link16,c_rustgate_2d_mavlink,c_rustgate_2d_meshtastic,c_rustgate_2d_nffi,c_rustgate_2d_proto,c_rustgate_2d_sapient,c_rustgate_2d_stanag4586,c_rustgate_2d_vmf codecs
+  class c_rustgate_2d_archive,c_rustgate_2d_authz,c_rustgate_2d_core,c_rustgate_2d_cot,c_rustgate_2d_metrics,c_rustgate_2d_resilience,c_rustgate_2d_tls foundation
   class c_rustgate_2d_server focus
   click c_rustgate_2d_admin href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-admin/README.md" "Open the rustgate-admin README"
   click c_rustgate_2d_archive href "https://github.com/rchiofalo/rustgate/blob/main/crates/rustgate-archive/README.md" "Open the rustgate-archive README"
@@ -188,8 +190,9 @@ flowchart LR
   classDef pipeline fill:#ffffff,stroke:#ef6c00,stroke-width:1.5px,color:#4a2600
   classDef partners fill:#ffffff,stroke:#6a1b9a,stroke-width:1.5px,color:#2e0a3a
   classDef transports fill:#ffffff,stroke:#1565c0,stroke-width:1.5px,color:#0d2a4a
-  classDef codecs fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
-  classDef foundation fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef routing fill:#ffffff,stroke:#f9a825,stroke-width:1.5px,color:#3e2f00
+  classDef codecs fill:#ffffff,stroke:#2e7d32,stroke-width:1.5px,color:#1b3a1d
+  classDef foundation fill:#ffffff,stroke:#455a64,stroke-width:1.5px,color:#1c262b
   classDef focus stroke-width:4px
   classDef gated stroke-dasharray:4 3
   c_m_20_bin_20_rustgate_20_["rustgate-server"]
