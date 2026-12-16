@@ -45,6 +45,19 @@ pub enum MissionsError {
     #[error("integrity tag failure: {0}")]
     Hmac(#[from] HmacError),
 
+    /// A stored package failed an integrity check its tag does not
+    /// cover: its sidecar describes another package, names a media
+    /// type the store never writes, or its body no longer hashes to
+    /// its name. The download path refuses to serve it.
+    #[error("package {hash} failed its integrity check: {reason}")]
+    Tampered {
+        /// The hash the package is stored under.
+        hash: String,
+        /// Which check failed: `metadata_mismatch`,
+        /// `media_type_mismatch` or `content_mismatch`.
+        reason: &'static str,
+    },
+
     /// The supplied SHA-256 hash string was not exactly 64 lowercase
     /// hex characters. Surfaced for any operation that takes a
     /// caller-supplied hash (`download`, `delete`, `metadata`).

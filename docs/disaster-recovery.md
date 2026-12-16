@@ -53,7 +53,7 @@ This document covers recovery procedures for rustgate subsystem failures, includ
        --data-binary @"$cert"
    done
    ```
-2. New CAs take effect on the next TLS handshake without restart.
+2. New CAs take effect on the next V1 TLS handshake without restart. V2 (gRPC) peers and other HA pods pick them up only after a restart (see [Trust Store](federation.md#trust-store)). Upload a bundle one certificate per file: an upload holding several certificates is refused.
 
 ### CRL File Loss
 

@@ -1149,6 +1149,34 @@ fn use_tree(tree: &syn::UseTree, prefix: &mut Vec<String>, out: &mut Vec<Vec<Str
 mod tests {
     use super::*;
 
+    #[test]
+    fn undocumented_lists_only_public_functions_without_docs() {
+        let src = "\
+            /// Documented.\n\
+            pub fn documented() {}\n\
+            pub fn bare() {}\n\
+            pub(crate) fn internal() {}\n\
+            fn private() {}\n\
+            pub struct S;\n\
+            impl S { pub fn method(&self) {} }\n";
+        let module = Module {
+            path: "m".to_string(),
+            parent: None,
+            file: PathBuf::from("src/m.rs"),
+            cfg: Vec::new(),
+            uses: BTreeSet::new(),
+            functions: functions(src),
+        };
+        let names: Vec<String> = undocumented(&[module])
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
+        assert_eq!(
+            names,
+            vec!["m::bare".to_string(), "m::S::method".to_string()]
+        );
+    }
+
     fn module(path: &str, uses: &[&str]) -> Module {
         Module {
             path: path.to_string(),
@@ -1177,45 +1205,6 @@ mod tests {
                 vec!["a".to_string(), "b".to_string(), "c".to_string()],
                 vec!["d".to_string(), "e".to_string()],
             ]
-        );
-    }
-
-    #[test]
-    fn cycles_ignores_the_root_and_ancestors() {
-        let mods = [
-            module("", &["a"]),
-            module("a", &["a::inner", ""]),
-            module("a::inner", &["a"]),
-            module("b", &["a::inner"]),
-        ];
-        assert!(cycles(&mods).is_empty());
-    }
-
-    #[test]
-    fn undocumented_lists_only_public_functions_without_docs() {
-        let src = "\
-            /// Documented.\n\
-            pub fn documented() {}\n\
-            pub fn bare() {}\n\
-            pub(crate) fn internal() {}\n\
-            fn private() {}\n\
-            pub struct S;\n\
-            impl S { pub fn method(&self) {} }\n";
-        let module = Module {
-            path: "m".to_string(),
-            parent: None,
-            file: PathBuf::from("src/m.rs"),
-            cfg: Vec::new(),
-            uses: BTreeSet::new(),
-            functions: functions(src),
-        };
-        let names: Vec<String> = undocumented(&[module])
-            .into_iter()
-            .map(|(n, _)| n)
-            .collect();
-        assert_eq!(
-            names,
-            vec!["m::bare".to_string(), "m::S::method".to_string()]
         );
     }
 
@@ -1250,6 +1239,17 @@ mod tests {
         for f in functions(src) {
             assert_eq!(f.doc, Some(String::new()), "{}", f.name);
         }
+    }
+
+    #[test]
+    fn cycles_ignores_the_root_and_ancestors() {
+        let mods = [
+            module("", &["a"]),
+            module("a", &["a::inner", ""]),
+            module("a::inner", &["a"]),
+            module("b", &["a::inner"]),
+        ];
+        assert!(cycles(&mods).is_empty());
     }
 
     #[test]

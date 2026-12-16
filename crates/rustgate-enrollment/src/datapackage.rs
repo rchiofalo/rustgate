@@ -14,11 +14,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use aws_lc_rs::signature::{ParsedPublicKey, VerificationAlgorithm};
 use rustgate_core::b64;
 use rustgate_core::sanitize::sanitize_for_log;
+use rustgate_core::temp_files::remove_stale_files;
 use sha2::{Digest, Sha256};
 use tokio::fs;
 
@@ -651,37 +652,11 @@ fn write_atomically_blocking(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// [`STALE_TEMP_AGE`] from `dir`. A write deletes its own temporary file
 /// when it fails, but not when the process dies. Best effort.
 async fn remove_stale_temp_files(dir: &Path) {
-    let Ok(mut entries) = fs::read_dir(dir).await else {
-        return;
-    };
-    let mut removed = 0usize;
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let path = entry.path();
-        let is_temp = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(is_temp_file_name);
-        if !is_temp {
-            continue;
-        }
-        let stale = entry
-            .metadata()
-            .await
-            .ok()
-            .filter(std::fs::Metadata::is_file)
-            .and_then(|meta| meta.modified().ok())
-            .and_then(|modified| SystemTime::now().duration_since(modified).ok())
-            .is_some_and(|age| age > STALE_TEMP_AGE);
-        if stale && fs::remove_file(&path).await.is_ok() {
-            removed += 1;
-        }
-    }
-    if removed > 0 {
-        tracing::info!(
-            removed,
-            "removed temporary files left by interrupted package writes"
-        );
-    }
+    let dir = dir.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || {
+        remove_stale_files(&dir, is_temp_file_name, STALE_TEMP_AGE)
+    })
+    .await;
 }
 
 /// Whether `name` is a temporary file name from [`write_atomically`]:
@@ -943,6 +918,8 @@ pub fn extract_multipart_filename(body: &[u8], boundary: &str) -> Option<String>
 #[cfg(test)]
 mod tests {
     #![allow(clippy::panic, clippy::unwrap_used)]
+
+    use std::time::SystemTime;
 
     use super::*;
 

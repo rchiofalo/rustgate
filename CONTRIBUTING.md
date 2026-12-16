@@ -59,7 +59,7 @@ CI runs as parallel jobs. All checks must pass before merging to `main` (enforce
 | Job | What it checks |
 |-----|----------------|
 | `commit-lint` | PR title follows Conventional Commits format |
-| `lint` | `scripts/check-lock-pins.sh` + `cargo +nightly fmt --check` + `cargo xtask check` (see [Repository checks](#repository-checks-cargo-xtask)) + `cargo machete`; on pull requests, the crates the change affects in the job summary |
+| `lint` | `scripts/check-lock-pins.sh` + `cargo +nightly fmt --check` + `cargo xtask check` (see [Repository checks](#repository-checks-cargo-xtask)) + `scripts/check-fuzz-lock.py --warn` + `cargo machete`; on pull requests, the crates the change affects in the job summary |
 | `clippy` | `cargo clippy` + `cargo doc` with `FULL_FEATURES`, then again for `CRATE_FEATURES` |
 | `check-features` | `cargo hack` feature powerset (depth 2, excludes fips/jemalloc/post-quantum) |
 | `test` | `cargo nextest run` + doc tests with `FULL_FEATURES` (every `rustgate-server` feature except fips, jemalloc, post-quantum and the `*-real` partner backends), then again for `CRATE_FEATURES` (crate features no server feature enables) |
@@ -618,6 +618,16 @@ must pass before a PR is mergeable:
   `Cargo.toml` and call out the bump in the CHANGELOG.
 - `cargo-deny` advisory checks — license, advisory, ban, and source
   audits run as the `audit` job.
+
+The fuzz jobs rebuild `fuzz/Cargo.lock` from `Cargo.lock` before they
+run, so CI always fuzzes the versions rustgate ships. The committed copy
+is what local `cargo fuzz` runs use; the `lint` job warns (without
+failing, so Dependabot PRs pass) when it has drifted. Regenerate it after
+changing `Cargo.lock`:
+
+```bash
+cp Cargo.lock fuzz/Cargo.lock && cargo metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+```
 
 ### 8. Review and merge
 

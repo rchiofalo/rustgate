@@ -7,7 +7,7 @@
 //!
 //! Moved from `rustgate-server/src/metrics.rs` as part of the
 //! `rustgate-admin` extraction (#895). These tests exercise the
-//! `serve()` entrypoint, the bearer-token auth path, and the structured
+//! `serve()` / `serve_on_listener()` entrypoints, the bearer-token auth path, and the structured
 //! readiness/liveness/startup probes end-to-end on a real loopback
 //! socket. Lives in the integration-test directory rather than under
 //! `#[cfg(test)] mod tests` because the tests need to bind a TCP
@@ -19,8 +19,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rustgate_admin::{
-    AclApiHandler, DEFAULT_MAX_HTTP_CONNECTIONS, HealthState, MgmtApiHandler, ReadinessState,
-    RouterSlot, serve,
+    AclApiHandler, AdminServerError, DEFAULT_MAX_HTTP_CONNECTIONS, HealthState, MgmtApiHandler,
+    ReadinessState, RouterSlot, serve, serve_on_listener,
 };
 
 /// Minimal HTTP/1.1 GET helper — used for assertions on `/health/*` and
@@ -108,11 +108,12 @@ async fn start_test_server(token: Option<&[u8]>) -> SocketAddr {
     health.set_ready(true);
     let readiness = Arc::new(ReadinessState::new());
 
+    // Keep the port-0 listener and serve on it: releasing it and binding
+    // the port again later would let a test running in parallel take it.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
     let addr = listener.local_addr().expect("local_addr");
-    drop(listener);
 
     let metrics_token = token.map(|t| Arc::new(zeroize::Zeroizing::new(t.to_vec())));
     let router_slot: RouterSlot = Arc::new(OnceLock::new());
@@ -121,8 +122,8 @@ async fn start_test_server(token: Option<&[u8]>) -> SocketAddr {
     let server_health = Arc::clone(&health);
     let server_readiness = Arc::clone(&readiness);
     drop(tokio::spawn(async move {
-        let _ = serve(
-            addr,
+        let _ = serve_on_listener(
+            listener,
             server_health,
             server_readiness,
             #[cfg(feature = "federation")]
@@ -144,7 +145,6 @@ async fn start_test_server(token: Option<&[u8]>) -> SocketAddr {
         .await;
     }));
 
-    tokio::time::sleep(Duration::from_millis(50)).await;
     addr
 }
 
@@ -154,11 +154,12 @@ async fn serve_health_and_metrics_endpoints() {
     let readiness = Arc::new(ReadinessState::new());
     health.set_ready(true);
 
+    // Keep the port-0 listener and serve on it: releasing it and binding
+    // the port again later would let a test running in parallel take it.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
     let addr = listener.local_addr().expect("local_addr");
-    drop(listener);
 
     let router_slot: RouterSlot = Arc::new(OnceLock::new());
     let _ = router_slot.set(Arc::new(rustgate_router::Router::new()));
@@ -167,8 +168,8 @@ async fn serve_health_and_metrics_endpoints() {
     let server_router_slot = Arc::clone(&router_slot);
     let server_readiness = Arc::clone(&readiness);
     drop(tokio::spawn(async move {
-        let _ = serve(
-            addr,
+        let _ = serve_on_listener(
+            listener,
             server_health,
             server_readiness,
             #[cfg(feature = "federation")]
@@ -189,8 +190,6 @@ async fn serve_health_and_metrics_endpoints() {
         )
         .await;
     }));
-
-    tokio::time::sleep(Duration::from_millis(50)).await;
 
     // /health/live returns 200 once serve() is up.
     let (status, body) = http_get(addr, "/health/live").await;
@@ -352,4 +351,45 @@ fn handler_aliases_are_send_sync() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<AclApiHandler>();
     assert_send_sync::<MgmtApiHandler>();
+}
+
+/// `serve` reports a bind failure instead of serving: the test holds the
+/// port, so the bind fails deterministically and nothing else can race it.
+#[tokio::test]
+async fn serve_reports_bind_failure_on_a_held_port() {
+    let held = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = held.local_addr().expect("local_addr");
+
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        serve(
+            addr,
+            Arc::new(HealthState::new()),
+            Arc::new(ReadinessState::new()),
+            #[cfg(feature = "federation")]
+            Arc::new(OnceLock::new()),
+            Arc::new(OnceLock::new()),
+            Arc::new(OnceLock::new()),
+            #[cfg(feature = "management-api")]
+            Arc::new(OnceLock::new()),
+            #[cfg(feature = "video")]
+            Arc::new(OnceLock::new()),
+            #[cfg(feature = "correlation")]
+            Arc::new(OnceLock::new()),
+            #[cfg(feature = "missions")]
+            Arc::new(OnceLock::new()),
+            None,
+            Arc::new(OnceLock::new()),
+            DEFAULT_MAX_HTTP_CONNECTIONS,
+        ),
+    )
+    .await
+    .expect("serve must return instead of serving on a held port");
+    assert!(
+        matches!(result, Err(AdminServerError::Bind { addr: a, .. }) if a == addr),
+        "expected a bind error for {addr}, got {result:?}"
+    );
+    drop(held);
 }

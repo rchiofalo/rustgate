@@ -1,6 +1,6 @@
 [package]
 name = "rustgate-server"
-description = "Rustgate server binary"
+description = "The rustgate server binary: CLI, configuration and the wiring of every subsystem"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
