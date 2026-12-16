@@ -4962,9 +4962,11 @@ dependencies = [
 name = "rustgate-missions"
 version = "0.9.0"
 dependencies = [
+ "aws-lc-rs",
  "hex",
  "quick-xml 0.42.0",
  "rustgate-core",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4972,6 +4974,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
