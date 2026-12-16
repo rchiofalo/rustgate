@@ -139,7 +139,7 @@ anyhow = "1"
 # xtask: reading crate sources for the generated README maps. syn 2 is the
 # version bindgen is pinned to (scripts/check-lock-pins.sh), so this adds no
 # new syn.
-syn = { version = "2", features = ["full", "visit"] }
+syn = { version = "3", features = ["full", "visit"] }
 proc-macro2 = "1"
 quote = "1"
 # xtask: clap's own case conversion, so generated CLI docs spell names as
