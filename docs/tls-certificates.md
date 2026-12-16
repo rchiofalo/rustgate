@@ -146,7 +146,7 @@ curl -X POST http://localhost:9090/api/federation/certificates \
 # List trusted CAs
 curl http://localhost:9090/api/federation/certificates
 
-# Remove a CA by CN
+# Remove a CA by CN, or by fingerprint when several share the CN
 curl -X DELETE http://localhost:9090/api/federation/certificates/partner-ca
 ```
 

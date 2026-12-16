@@ -466,7 +466,9 @@ curl -X PUT http://localhost:9090/api/federation/federates/peer-1/routing-mode \
 
 #### GET /api/federation/certificates
 
-List all trusted CA certificates in the federation trust store.
+List all trusted CA certificates in the federation trust store. Every
+certificate in every `.pem` or `.crt` file in the trust store directory
+is listed, each once, however many files hold it.
 
 **Response:**
 
@@ -481,11 +483,16 @@ List all trusted CA certificates in the federation trust store.
       "common_name": "Federation CA",
       "issuer": "Federation CA",
       "not_before": "2025-01-01 00:00:00 UTC",
-      "not_after": "2035-01-01 00:00:00 UTC"
+      "not_after": "2035-01-01 00:00:00 UTC",
+      "fingerprint": "3f:a9:...:0c"
     }
   ]
 }
 ```
+
+`fingerprint` is the SHA-256 of the certificate's DER encoding, as
+colon-separated lowercase hex. It identifies a certificate uniquely; the
+common name does not, since two CAs may share one across a rollover.
 
 ```bash
 curl http://localhost:9090/api/federation/certificates
@@ -493,7 +500,12 @@ curl http://localhost:9090/api/federation/certificates
 
 #### POST /api/federation/certificates
 
-Upload a CA certificate to the trust store. The request body must be PEM-encoded certificate data.
+Upload one CA certificate to the trust store. The request body must be
+PEM data holding exactly one certificate; upload the certificates of a
+bundle one at a time. The certificate is written to the trust store
+directory as `{CN}-{first 16 fingerprint hex digits}.pem` before it is
+trusted. Uploading a certificate already in the store changes nothing and
+answers with its info.
 
 **Request body:** Raw PEM-encoded certificate (`application/x-pem-file` or `text/plain`)
 
@@ -502,7 +514,8 @@ Upload a CA certificate to the trust store. The request body must be PEM-encoded
 | Status | Description |
 |--------|-------------|
 | `201 Created` | Certificate info object for the added certificate |
-| `400 Bad Request` | `{"error": "PEM body is required"}` or `{"error": "no certificates found in PEM data"}` |
+| `400 Bad Request` | The body is empty, is not PEM, or holds more than one certificate |
+| `500 Internal Server Error` | The certificate could not be written to the trust store directory; nothing was added |
 
 ```bash
 curl -X POST http://localhost:9090/api/federation/certificates \
@@ -510,15 +523,21 @@ curl -X POST http://localhost:9090/api/federation/certificates \
   --data-binary @ca-cert.pem
 ```
 
-#### GET /api/federation/certificates/{cn}
+#### GET /api/federation/certificates/{id}
 
-Get certificate info by common name. The CN in the path is a percent-encoded UTF-8 path segment: `%XX` escapes are decoded (`%C3%A9` is `é`) and `+` is a literal plus, not a space. Send a space as `%20` (`My%20CA`); `My+CA` names a certificate called `My+CA`. A malformed escape (`%GG`, a truncated `%4`) or a segment that does not decode to UTF-8 is refused with `400`.
+Get certificate info. `{id}` is a SHA-256 fingerprint (colon-separated
+or plain hex, any case) or a common name. The id in the path is a
+percent-encoded UTF-8 path segment: `%XX` escapes are decoded (`%C3%A9`
+is `é`) and `+` is a literal plus, not a space. Send a space as `%20`
+(`My%20CA`); `My+CA` names a certificate called `My+CA`. A malformed
+escape (`%GG`, a truncated `%4`) or a segment that does not decode to
+UTF-8 is refused with `400`.
 
 **Path parameters:**
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `cn` | string | Certificate common name (URL-encoded if it contains special characters) |
+| `id` | string | Fingerprint, or certificate common name (URL-encoded if it contains special characters) |
 
 **Response:**
 
@@ -527,28 +546,36 @@ Get certificate info by common name. The CN in the path is a percent-encoded UTF
 | `200 OK` | Certificate info object |
 | `400 Bad Request` | `{"error": "invalid certificate CN in path: ..."}` (malformed percent-escape or non-UTF-8 CN) |
 | `404 Not Found` | `{"error": "certificate not found"}` |
+| `409 Conflict` | Several certificates share this common name; the error lists their fingerprints. Use a fingerprint instead. |
 
 ```bash
 curl http://localhost:9090/api/federation/certificates/Federation%20CA
 ```
 
-#### DELETE /api/federation/certificates/{cn}
+#### DELETE /api/federation/certificates/{id}
 
-Remove a certificate from the trust store by common name. The CN is decoded as for `GET`: `+` is a literal plus (send a space as `%20`), and a malformed segment is refused with `400` rather than deleting under a mis-decoded name.
+Remove a certificate from the trust store. `{id}` is as for `GET`, and
+a malformed segment is refused with `400` rather than deleting under a
+mis-decoded name. The certificate stops being trusted for new handshakes
+at once, and is then removed from every file in the trust store
+directory that holds it, including files the operator placed there; a
+file that still holds other certificates is rewritten without it.
 
 **Path parameters:**
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `cn` | string | Certificate common name (URL-encoded if it contains special characters) |
+| `id` | string | Fingerprint, or certificate common name (URL-encoded if it contains special characters) |
 
 **Response:**
 
 | Status | Description |
 |--------|-------------|
-| `200 OK` | `{"data": {"deleted": "Federation CA"}}` |
-| `400 Bad Request` | `{"error": "invalid certificate CN in path: ..."}` (malformed percent-escape or non-UTF-8 CN) |
+| `200 OK` | `{"data": {"deleted": "Federation CA", "fingerprint": "3f:a9:...:0c"}}` |
+| `400 Bad Request` | `{"error": "invalid certificate CN in path: ..."}` (malformed percent-escape or non-UTF-8 id) |
 | `404 Not Found` | `{"error": "certificate not found"}` |
+| `409 Conflict` | Several certificates share this common name; nothing was removed. Remove each by fingerprint. |
+| `500 Internal Server Error` | The certificate is no longer trusted, but a file holding it could not be changed, so it would be trusted again after a restart. The error names the file; remove the certificate from it by hand. A repeated `DELETE` answers `404`. |
 
 ```bash
 curl -X DELETE http://localhost:9090/api/federation/certificates/Federation%20CA

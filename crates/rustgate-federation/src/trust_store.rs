@@ -9,12 +9,18 @@
 //!
 //! Changes take effect on the next TLS handshake when the trust store is
 //! queried to build a fresh [`RootCertStore`].
+//!
+//! Certificates are keyed by their SHA-256 fingerprint, so CAs that share
+//! a common name (as across a CA rollover) are all trusted, and every
+//! certificate in a PEM bundle is indexed. Each records the files that
+//! hold it, so removing it also removes it from the operator's own files
+//! and it is not trusted again after a restart.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, RwLock};
 
 use rustgate_core::masking::hash_cn;
 use rustls::RootCertStore;
@@ -26,9 +32,10 @@ use tracing::{debug, error, info, warn};
 use crate::error::{FederationError, Result};
 
 /// Metadata about a stored certificate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CertInfo {
-    /// Subject common name (used as the store key).
+    /// Subject common name. Not unique: two CAs may share one, for
+    /// example across a CA rollover.
     pub common_name: String,
     /// Issuer common name.
     pub issuer: String,
@@ -36,22 +43,45 @@ pub struct CertInfo {
     pub not_before: String,
     /// Validity end (human-readable).
     pub not_after: String,
-    /// SHA-256 fingerprint of the DER encoding.
+    /// SHA-256 fingerprint of the DER encoding, as colon-separated
+    /// lowercase hex. The store's key.
     pub fingerprint: String,
 }
 
-/// A stored certificate with its DER data, PEM representation, and metadata.
+/// A stored certificate with its DER data, metadata and the files it
+/// lives in.
 struct StoredCert {
     der: CertificateDer<'static>,
-    pem: Vec<u8>,
     info: CertInfo,
+    /// Every file in the data directory that holds this certificate:
+    /// the operator's own files found at load, and the file written when
+    /// it was added. Removing the certificate removes it from each.
+    sources: Vec<PathBuf>,
+}
+
+/// The result of [`TrustStore::remove_certificate`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Removal {
+    /// The certificate was removed, from memory and from every file
+    /// that held it.
+    Removed(CertInfo),
+    /// The certificate is no longer trusted, but a file that holds it
+    /// could not be changed, so it would be trusted again after a
+    /// restart. Carries the error.
+    NotPersisted(CertInfo, String),
+    /// No certificate matched.
+    NotFound,
+    /// The identifier is a common name shared by several certificates;
+    /// nothing was removed. Remove each by its fingerprint.
+    Ambiguous(Vec<CertInfo>),
 }
 
 /// Dynamic CA certificate store for federation TLS.
 ///
-/// Certificates can be added and removed at runtime. The store
-/// persists certificates to disk as PEM files if a data directory
-/// is configured.
+/// Certificates can be added and removed at runtime. Each is keyed by
+/// its SHA-256 fingerprint, so CAs that share a common name are all
+/// trusted. The store persists certificates to disk as PEM files if a
+/// data directory is configured.
 pub struct TrustStore {
     certs: RwLock<HashMap<String, StoredCert>>,
     data_dir: Option<PathBuf>,
@@ -59,6 +89,10 @@ pub struct TrustStore {
     /// Consumers can poll this to detect when the trust store contents have changed
     /// and cached TLS configurations need rebuilding.
     generation: AtomicU64,
+    /// Held for the whole of every add and remove, so their file writes
+    /// never interleave: two removals rewriting one bundle would otherwise
+    /// each write back the certificate the other removed.
+    changes: Mutex<()>,
 }
 
 impl std::fmt::Debug for TrustStore {
@@ -104,6 +138,7 @@ impl TrustStore {
             certs: RwLock::new(HashMap::new()),
             data_dir,
             generation: AtomicU64::new(0),
+            changes: Mutex::new(()),
         }
     }
 
@@ -172,29 +207,34 @@ impl TrustStore {
                 continue;
             }
 
-            match fs::read(&path) {
-                Ok(pem_data) => match store.add_certificate_from_pem(&pem_data) {
-                    Ok(cert_info) => {
-                        debug!(
-                            cn = %hash_cn(&cert_info.common_name),
-                            path = %path.display(),
-                            "loaded certificate"
-                        );
-                    }
-                    Err(e) => {
-                        warn!(
-                            path = %path.display(),
-                            error = %e,
-                            "failed to load certificate"
-                        );
-                    }
-                },
+            let certs = fs::read(&path)
+                .map_err(|e| FederationError::io("failed to read certificate file", e))
+                .and_then(|pem| {
+                    rustgate_core::pem::parse_certs(&pem)
+                        .map_err(|e| FederationError::pem("failed to parse PEM data", e))
+                });
+            let certs = match certs {
+                Ok(certs) => certs,
                 Err(e) => {
-                    warn!(
+                    warn!(path = %path.display(), error = %e, "failed to load certificate file");
+                    continue;
+                }
+            };
+            // Every certificate in the file is a trust anchor, so each is
+            // indexed: one left out would be trusted by nothing here but
+            // also be invisible to the API.
+            for der in certs {
+                match store.insert(der, Some(path.clone())) {
+                    Ok(info) => debug!(
+                        cn = %hash_cn(&info.common_name),
+                        path = %path.display(),
+                        "loaded certificate"
+                    ),
+                    Err(e) => warn!(
                         path = %path.display(),
                         error = %e,
-                        "failed to read certificate file"
-                    );
+                        "failed to load certificate"
+                    ),
                 }
             }
         }
@@ -207,118 +247,185 @@ impl TrustStore {
 
     /// Add a certificate from PEM-encoded data.
     ///
-    /// The certificate is stored in memory and optionally persisted to disk.
-    /// Returns metadata about the added certificate.
+    /// The input must hold exactly one certificate: a bundle would make
+    /// every certificate in it a trust anchor under one entry. When a data
+    /// directory is configured the certificate is written there first, and
+    /// an error leaves the store unchanged. Adding a certificate already in
+    /// the store changes nothing. Returns metadata about the certificate.
     pub fn add_certificate_from_pem(&self, pem_data: &[u8]) -> Result<CertInfo> {
         // Shared helper — `parse_certs` already rejects empty inputs via
         // `ConfigError::EmptyPem`, so we lose the separate empty-check.
         let mut certs = rustgate_core::pem::parse_certs(pem_data)
             .map_err(|e| FederationError::pem("failed to parse PEM data", e))?;
-
-        // Take the first certificate (safe: parse_certs guarantees non-empty).
+        if certs.len() != 1 {
+            return Err(FederationError::other(format!(
+                "PEM data holds {} certificates; add each CA certificate on its own",
+                certs.len()
+            )));
+        }
         let der = certs.remove(0);
+        let info = extract_cert_info(&der)?;
+        let _changes = self.lock_changes()?;
+        if let Some(existing) = self.read()?.get(&info.fingerprint) {
+            return Ok(existing.info.clone());
+        }
 
-        let cert_info = extract_cert_info(&der)?;
-        let cn = cert_info.common_name.clone();
-
-        let stored = StoredCert {
-            der,
-            pem: pem_data.to_vec(),
-            info: cert_info.clone(),
+        let source = match self.data_dir {
+            Some(ref dir) => Some(persist_cert_to_disk(dir, &info, &der)?),
+            None => None,
         };
-
-        // Store in memory
-        {
-            let mut certs = self
-                .certs
-                .write()
-                .map_err(|e| FederationError::lock("lock poisoned", e))?;
-            let _ = certs.insert(cn.clone(), stored);
-        }
-        let _ = self.generation.fetch_add(1, Ordering::Release);
-
-        // Persist to disk
-        if let Some(ref dir) = self.data_dir
-            && let Err(e) = persist_cert_to_disk(dir, &cn, pem_data)
-        {
-            warn!(cn = %hash_cn(&cn), error = %e, "failed to persist certificate to disk");
-        }
-
-        info!(cn = %hash_cn(&cn), "added certificate to trust store");
-        Ok(cert_info)
+        let info = self.insert(der, source)?;
+        info!(cn = %hash_cn(&info.common_name), "added certificate to trust store");
+        Ok(info)
     }
 
-    /// Remove a certificate by common name.
-    ///
-    /// Returns `true` if the certificate was found and removed.
-    pub fn remove_certificate(&self, cn: &str) -> Result<bool> {
-        let removed = {
-            let mut certs = self.certs.write().map_err(|e| {
-                error!("trust store lock poisoned — cannot remove certificate");
-                FederationError::lock("trust store lock poisoned", e)
-            })?;
-            certs.remove(cn).is_some()
-        };
+    /// Index one certificate, recording `source` as a file that holds it.
+    fn insert(&self, der: CertificateDer<'static>, source: Option<PathBuf>) -> Result<CertInfo> {
+        let info = extract_cert_info(&der)?;
+        let mut certs = self.write()?;
+        if let Some(existing) = certs.get_mut(&info.fingerprint) {
+            if let Some(source) = source
+                && !existing.sources.contains(&source)
+            {
+                existing.sources.push(source);
+            }
+            return Ok(info);
+        }
+        if certs
+            .values()
+            .any(|c| c.info.common_name == info.common_name)
+        {
+            info!(
+                cn = %hash_cn(&info.common_name),
+                "trust store holds several certificates with this common name; all are trusted"
+            );
+        }
+        let _ = certs.insert(
+            info.fingerprint.clone(),
+            StoredCert {
+                der,
+                info: info.clone(),
+                sources: source.into_iter().collect(),
+            },
+        );
+        drop(certs);
+        let _ = self.generation.fetch_add(1, Ordering::Release);
+        Ok(info)
+    }
 
-        if removed {
-            let _ = self.generation.fetch_add(1, Ordering::Release);
-            // Remove from disk
-            if let Some(ref dir) = self.data_dir {
-                let filename = sanitize_filename(cn);
-                let path = dir.join(format!("{filename}.pem"));
-                if path.exists()
-                    && let Err(e) = fs::remove_file(&path)
-                {
-                    // The file name is derived from the CN, so log the
-                    // directory rather than the full path.
-                    warn!(
-                        cn = %hash_cn(cn),
-                        dir = %dir.display(),
-                        error = %e,
-                        "failed to remove certificate file"
-                    );
+    /// Remove the certificate `id` names: a SHA-256 fingerprint
+    /// (colon-separated or plain hex), or a common name that exactly one
+    /// certificate has.
+    ///
+    /// The certificate stops being trusted at once, and is then removed
+    /// from every file in the data directory that holds it, including the
+    /// operator's own files; a file that holds other certificates is
+    /// rewritten without it. [`Removal::NotPersisted`] means a file could
+    /// not be changed. An error means the store's lock was poisoned and
+    /// nothing changed.
+    pub fn remove_certificate(&self, id: &str) -> Result<Removal> {
+        let _changes = self.lock_changes()?;
+        let removed = {
+            let mut certs = self.write()?;
+            let keys = resolve(&certs, id);
+            match keys.as_slice() {
+                [] => return Ok(Removal::NotFound),
+                [key] => certs.remove(key),
+                _ => {
+                    return Ok(Removal::Ambiguous(
+                        keys.iter()
+                            .filter_map(|k| certs.get(k).map(|c| c.info.clone()))
+                            .collect(),
+                    ));
                 }
             }
+        };
+        let Some(removed) = removed else {
+            return Ok(Removal::NotFound);
+        };
+        let _ = self.generation.fetch_add(1, Ordering::Release);
+        info!(cn = %hash_cn(&removed.info.common_name), "removed certificate from trust store");
 
-            info!(cn = %hash_cn(cn), "removed certificate from trust store");
+        let failure = removed
+            .sources
+            .iter()
+            .filter_map(|source| remove_cert_from_file(source, &removed.info.fingerprint).err())
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>();
+        if failure.is_empty() {
+            return Ok(Removal::Removed(removed.info));
         }
-
-        Ok(removed)
+        // The errors name the files, and uploaded files are named after the
+        // certificate's CN, so they go only to the authenticated API caller
+        // (in `NotPersisted`), never to the log (#1769).
+        warn!(
+            cn = %hash_cn(&removed.info.common_name),
+            failed_files = failure.len(),
+            dir = %removed
+                .sources
+                .first()
+                .and_then(|p| p.parent())
+                .map(|d| d.display().to_string())
+                .unwrap_or_default(),
+            "certificate removed from memory but not from disk; it will be trusted again after a \
+             restart"
+        );
+        Ok(Removal::NotPersisted(removed.info, failure.join("; ")))
     }
 
-    /// Get a certificate's PEM data by common name.
-    pub fn get_certificate_pem(&self, cn: &str) -> Result<Option<Vec<u8>>> {
-        let certs = self.certs.read().map_err(|e| {
-            error!("trust store lock poisoned — cannot retrieve certificate PEM");
-            FederationError::lock("trust store lock poisoned", e)
-        })?;
-        Ok(certs.get(cn).map(|c| c.pem.clone()))
+    /// Metadata for the certificates `id` names: the one with that SHA-256
+    /// fingerprint (colon-separated or plain hex), or else every one with
+    /// that common name.
+    pub fn find_certificates(&self, id: &str) -> Result<Vec<CertInfo>> {
+        let certs = self.read()?;
+        Ok(resolve(&certs, id)
+            .iter()
+            .filter_map(|k| certs.get(k).map(|c| c.info.clone()))
+            .collect())
     }
 
-    /// Get certificate metadata by common name.
-    pub fn get_certificate_info(&self, cn: &str) -> Result<Option<CertInfo>> {
-        let certs = self.certs.read().map_err(|e| {
-            error!("trust store lock poisoned — cannot retrieve certificate info");
+    /// Every stored certificate as concatenated PEM blocks, for TLS
+    /// configurations that take a CA bundle rather than this store.
+    pub fn certificates_pem(&self) -> Result<String> {
+        let certs = self.read()?;
+        let mut sorted: Vec<&StoredCert> = certs.values().collect();
+        sorted.sort_by(|a, b| a.info.fingerprint.cmp(&b.info.fingerprint));
+        Ok(sorted
+            .iter()
+            .map(|c| rustgate_core::pem::encode_certificate(c.der.as_ref()))
+            .collect())
+    }
+
+    fn lock_changes(&self) -> Result<MutexGuard<'_, ()>> {
+        self.changes.lock().map_err(|e| {
+            error!("trust store change lock poisoned");
+            FederationError::lock("trust store change lock poisoned", e)
+        })
+    }
+
+    fn read(&self) -> Result<std::sync::RwLockReadGuard<'_, HashMap<String, StoredCert>>> {
+        self.certs.read().map_err(|e| {
+            error!("trust store lock poisoned");
             FederationError::lock("trust store lock poisoned", e)
-        })?;
-        Ok(certs.get(cn).map(|c| c.info.clone()))
+        })
+    }
+
+    fn write(&self) -> Result<std::sync::RwLockWriteGuard<'_, HashMap<String, StoredCert>>> {
+        self.certs.write().map_err(|e| {
+            error!("trust store lock poisoned");
+            FederationError::lock("trust store lock poisoned", e)
+        })
     }
 
     /// List metadata for all stored certificates.
     pub fn list_certificates(&self) -> Result<Vec<CertInfo>> {
-        let certs = self.certs.read().map_err(|e| {
-            error!("trust store lock poisoned — cannot list certificates");
-            FederationError::lock("trust store lock poisoned", e)
-        })?;
+        let certs = self.read()?;
         Ok(certs.values().map(|c| c.info.clone()).collect())
     }
 
     /// Return the number of stored certificates.
     pub fn count(&self) -> Result<usize> {
-        let certs = self.certs.read().map_err(|e| {
-            error!("trust store lock poisoned — cannot read certificate count");
-            FederationError::lock("trust store lock poisoned", e)
-        })?;
+        let certs = self.read()?;
         Ok(certs.len())
     }
 
@@ -332,13 +439,11 @@ impl TrustStore {
         self.generation.load(Ordering::Acquire)
     }
 
-    /// Check if a certificate with the given common name is trusted.
-    pub fn is_trusted(&self, cn: &str) -> Result<bool> {
-        let certs = self.certs.read().map_err(|e| {
-            error!("trust store lock poisoned — cannot check certificate trust");
-            FederationError::lock("trust store lock poisoned", e)
-        })?;
-        Ok(certs.contains_key(cn))
+    /// Whether `id` names a stored certificate: a SHA-256 fingerprint, or
+    /// a common name at least one certificate has.
+    pub fn is_trusted(&self, id: &str) -> Result<bool> {
+        let certs = self.read()?;
+        Ok(!resolve(&certs, id).is_empty())
     }
 
     /// Build a [`RootCertStore`] containing all certificates in the trust store.
@@ -358,9 +463,9 @@ impl TrustStore {
             FederationError::lock("trust store lock poisoned", e)
         })?;
 
-        for (cn, cert) in certs.iter() {
+        for (fingerprint, cert) in certs.iter() {
             if let Err(e) = store.add(cert.der.clone()) {
-                warn!(cn = %hash_cn(cn), error = %e, "failed to add certificate to root store");
+                warn!(fingerprint = %fingerprint, error = %e, "failed to add certificate to root store");
             }
         }
 
@@ -380,9 +485,9 @@ impl TrustStore {
             .read()
             .map_err(|e| FederationError::lock("lock poisoned", e))?;
 
-        for (cn, cert) in certs.iter() {
+        for (fingerprint, cert) in certs.iter() {
             if let Err(e) = store.add(cert.der.clone()) {
-                warn!(cn = %hash_cn(cn), error = %e, "failed to add trust store cert to root store");
+                warn!(fingerprint = %fingerprint, error = %e, "failed to add trust store cert to root store");
             }
         }
 
@@ -414,27 +519,57 @@ fn extract_cert_info(der: &CertificateDer<'_>) -> Result<CertInfo> {
     let not_before = format!("{}", cert.validity().not_before);
     let not_after = format!("{}", cert.validity().not_after);
 
-    // SHA-256 fingerprint of the DER encoding
-    let mut hasher = Sha256::new();
-    hasher.update(der.as_ref());
-    let hash = hasher.finalize();
-    let fingerprint = hash
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(":");
-
     Ok(CertInfo {
         common_name,
         issuer,
         not_before,
         not_after,
-        fingerprint,
+        fingerprint: fingerprint(der),
     })
 }
 
-/// Persist a certificate PEM to disk.
-fn persist_cert_to_disk(dir: &Path, cn: &str, pem_data: &[u8]) -> Result<()> {
+/// Store keys of the certificates `id` names: the one with that SHA-256
+/// fingerprint (colon-separated or plain hex, any case), or else every one
+/// with that common name, sorted.
+fn resolve(certs: &HashMap<String, StoredCert>, id: &str) -> Vec<String> {
+    let hex: String = id
+        .chars()
+        .filter(|c| *c != ':')
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let key = hex
+            .as_bytes()
+            .chunks(2)
+            .map(|pair| String::from_utf8_lossy(pair).into_owned())
+            .collect::<Vec<_>>()
+            .join(":");
+        if certs.contains_key(&key) {
+            return vec![key];
+        }
+    }
+    let mut keys: Vec<String> = certs
+        .iter()
+        .filter(|(_, c)| c.info.common_name == id)
+        .map(|(k, _)| k.clone())
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// SHA-256 fingerprint of a DER certificate as colon-separated lowercase hex.
+fn fingerprint(der: &CertificateDer<'_>) -> String {
+    Sha256::digest(der.as_ref())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// Write one certificate to `dir` as `{CN}-{fingerprint prefix}.pem` and
+/// return the path. The fingerprint keeps CAs that share a common name in
+/// separate files.
+fn persist_cert_to_disk(dir: &Path, info: &CertInfo, der: &CertificateDer<'_>) -> Result<PathBuf> {
     if !dir.exists() {
         fs::create_dir_all(dir).map_err(|e| {
             FederationError::io(
@@ -443,15 +578,111 @@ fn persist_cert_to_disk(dir: &Path, cn: &str, pem_data: &[u8]) -> Result<()> {
             )
         })?;
     }
-    let filename = sanitize_filename(cn);
-    let path = dir.join(format!("{filename}.pem"));
-    fs::write(&path, pem_data).map_err(|e| {
-        FederationError::io(
-            format!("failed to write certificate to {}", path.display()),
+    let prefix: String = info
+        .fingerprint
+        .chars()
+        .filter(|c| *c != ':')
+        .take(16)
+        .collect();
+    // A CN may be up to 64 characters by RFC 5280 but is not enforced;
+    // cap the name part so a long one cannot exceed the 255-byte file
+    // name limit and make the upload fail.
+    let name: String = sanitize_filename(&info.common_name)
+        .chars()
+        .take(MAX_FILE_STEM_CHARS)
+        .collect();
+    let path = dir.join(format!("{name}-{prefix}.pem"));
+    write_atomically(
+        &path,
+        rustgate_core::pem::encode_certificate(der.as_ref()).as_bytes(),
+    )?;
+    Ok(path)
+}
+
+/// Longest CN part of a written certificate's file name, in characters.
+/// A sanitized character is at most 4 bytes, so with the 22-byte
+/// `-{16 hex}.pem` suffix the name stays under 255 bytes.
+const MAX_FILE_STEM_CHARS: usize = 56;
+
+/// Replace `path` with `contents` so a crash leaves the old file or the
+/// new one, never a truncated mix. The temporary file ends in `.tmp`, so
+/// [`TrustStore::load_from_directory`] never loads one left by a crash.
+/// Renaming over a symlink replaces the link, not the file it points to.
+fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{file_name}.tmp"));
+    let written = fs::File::create(&tmp).and_then(|mut file| {
+        std::io::Write::write_all(&mut file, contents)?;
+        file.sync_all()
+    });
+    let result = written
+        .and_then(|()| fs::rename(&tmp, path))
+        .and_then(|()| sync_parent_dir(path));
+    if let Err(e) = result {
+        let _ = fs::remove_file(&tmp);
+        return Err(FederationError::io(
+            format!("failed to write {}", path.display()),
             e,
-        )
-    })?;
+        ));
+    }
     Ok(())
+}
+
+/// Flush the directory holding `path`, so a rename or unlink just made in
+/// it survives a power loss. Without this a removed CA can reappear after
+/// a crash even though the API reported it removed. Not needed on
+/// platforms without directory handles.
+#[cfg(unix)]
+fn sync_parent_dir(path: &Path) -> std::io::Result<()> {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => fs::File::open(dir)?.sync_all(),
+        _ => Ok(()),
+    }
+}
+
+/// See the unix version: directory entries cannot be flushed this way here.
+#[cfg(not(unix))]
+fn sync_parent_dir(_path: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Remove the certificate with `fingerprint` from the PEM file at `path`:
+/// delete the file if nothing else is left in it, else rewrite it with the
+/// remaining certificates. A file that is already gone is not an error.
+fn remove_cert_from_file(path: &Path, fingerprint_hex: &str) -> Result<()> {
+    let pem = match fs::read(path) {
+        Ok(pem) => pem,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(FederationError::io(
+                format!("failed to read {}", path.display()),
+                e,
+            ));
+        }
+    };
+    let keep: Vec<CertificateDer<'static>> = rustgate_core::pem::parse_certs(&pem)
+        .map_err(|e| FederationError::pem(format!("failed to parse {}", path.display()), e))?
+        .into_iter()
+        .filter(|der| fingerprint(der) != fingerprint_hex)
+        .collect();
+    if keep.is_empty() {
+        return match fs::remove_file(path).and_then(|()| sync_parent_dir(path)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(FederationError::io(
+                format!("failed to delete {}", path.display()),
+                e,
+            )),
+        };
+    }
+    let remaining: String = keep
+        .iter()
+        .map(|der| rustgate_core::pem::encode_certificate(der.as_ref()))
+        .collect();
+    write_atomically(path, remaining.as_bytes())
 }
 
 /// Sanitize a certificate common name for use as a filename.
@@ -488,7 +719,20 @@ fn sanitize_filename(cn: &str) -> String {
 #[cfg(test)]
 #[allow(unused_results, clippy::unwrap_used, clippy::panic)]
 mod tests {
+    use rustgate_test_utils::certs::TestCa;
+
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_parent_dir_accepts_a_real_directory_and_a_bare_name() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("ca.pem");
+        fs::write(&file, b"x").expect("write");
+        sync_parent_dir(&file).expect("flush the containing directory");
+        // A bare file name has an empty parent: nothing to flush.
+        sync_parent_dir(Path::new("ca.pem")).expect("bare name");
+    }
 
     /// Generate a self-signed CA certificate for testing.
     fn test_ca_pem() -> Vec<u8> {
@@ -546,84 +790,88 @@ mod tests {
     }
 
     #[test]
-    fn get_certificate_pem_returns_data() {
+    fn certificates_pem_round_trips() {
         let store = TrustStore::new(None);
         let pem = test_ca_pem();
-        let info = store
+        let _ = store
             .add_certificate_from_pem(&pem)
             .expect("add certificate");
-
-        let retrieved = store
-            .get_certificate_pem(&info.common_name)
-            .expect("get pem")
-            .expect("should be Some");
-        assert_eq!(retrieved, pem);
+        assert_eq!(
+            rustgate_core::pem::parse_certs(store.certificates_pem().unwrap().as_bytes()).unwrap(),
+            rustgate_core::pem::parse_certs(&pem).unwrap()
+        );
     }
 
     #[test]
-    fn get_certificate_pem_nonexistent_returns_none() {
-        let store = TrustStore::new(None);
-        assert!(store.get_certificate_pem("nonexistent").unwrap().is_none());
+    fn certificates_pem_empty_store() {
+        assert_eq!(TrustStore::new(None).certificates_pem().unwrap(), "");
     }
 
     #[test]
-    fn get_certificate_info_returns_metadata() {
+    fn find_certificates_by_cn_or_fingerprint() {
         let store = TrustStore::new(None);
-        let pem = test_ca_pem();
         let info = store
-            .add_certificate_from_pem(&pem)
+            .add_certificate_from_pem(&test_ca_pem())
             .expect("add certificate");
 
-        let retrieved = store
-            .get_certificate_info(&info.common_name)
-            .expect("get info")
-            .expect("should be Some");
-        assert_eq!(retrieved.common_name, info.common_name);
-        assert_eq!(retrieved.fingerprint, info.fingerprint);
+        assert_eq!(
+            store.find_certificates(&info.common_name).unwrap(),
+            vec![info.clone()]
+        );
+        assert_eq!(
+            store.find_certificates(&info.fingerprint).unwrap(),
+            vec![info.clone()]
+        );
+        let plain = info.fingerprint.replace(':', "").to_ascii_uppercase();
+        assert_eq!(store.find_certificates(&plain).unwrap(), vec![info]);
     }
 
     #[test]
-    fn get_certificate_info_nonexistent_returns_none() {
+    fn find_certificates_nonexistent_is_empty() {
         let store = TrustStore::new(None);
-        assert!(store.get_certificate_info("nonexistent").unwrap().is_none());
+        assert!(store.find_certificates("nonexistent").unwrap().is_empty());
+        assert!(
+            store
+                .find_certificates(&"ab".repeat(32))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn remove_certificate() {
         let store = TrustStore::new(None);
-        let pem = test_ca_pem();
         let info = store
-            .add_certificate_from_pem(&pem)
+            .add_certificate_from_pem(&test_ca_pem())
             .expect("add certificate");
 
-        assert!(store.remove_certificate(&info.common_name).unwrap());
-        assert_eq!(store.count().unwrap(), 0);
-        assert!(
-            store
-                .get_certificate_pem(&info.common_name)
-                .unwrap()
-                .is_none()
+        assert_eq!(
+            store.remove_certificate(&info.common_name).unwrap(),
+            Removal::Removed(info.clone())
         );
+        assert_eq!(store.count().unwrap(), 0);
+        assert!(!store.is_trusted(&info.fingerprint).unwrap());
     }
 
     #[test]
-    fn remove_nonexistent_returns_false() {
+    fn remove_nonexistent_is_not_found() {
         let store = TrustStore::new(None);
-        assert!(!store.remove_certificate("nonexistent").unwrap());
+        assert_eq!(
+            store.remove_certificate("nonexistent").unwrap(),
+            Removal::NotFound
+        );
     }
 
     #[test]
     fn list_certificates() {
         let store = TrustStore::new(None);
-        let pem1 = test_ca_pem();
-        let pem2 = test_ca_pem_2();
-
-        store.add_certificate_from_pem(&pem1).expect("add cert 1");
-        store.add_certificate_from_pem(&pem2).expect("add cert 2");
-
-        let list = store.list_certificates().unwrap();
-        // Could be 1 or 2 depending on CN uniqueness
-        assert!(!list.is_empty());
+        let _ = store
+            .add_certificate_from_pem(&test_ca_pem())
+            .expect("add cert 1");
+        let _ = store
+            .add_certificate_from_pem(&test_ca_pem_2())
+            .expect("add cert 2");
+        assert_eq!(store.list_certificates().unwrap().len(), 2);
     }
 
     #[test]
@@ -755,10 +1003,11 @@ mod tests {
             .add_certificate_from_pem(&pem)
             .expect("add certificate");
 
-        // Verify file was written
-        let filename = sanitize_filename(&info.common_name);
-        let path = trust_dir.join(format!("{filename}.pem"));
-        assert!(path.exists());
+        // One file, named after the CN and the fingerprint.
+        let names = pem_files(&trust_dir);
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert!(names[0].starts_with(&sanitize_filename(&info.common_name)));
+        assert!(names[0].contains(&info.fingerprint.replace(':', "")[..16]));
     }
 
     #[test]
@@ -773,12 +1022,10 @@ mod tests {
             .add_certificate_from_pem(&pem)
             .expect("add certificate");
 
-        let filename = sanitize_filename(&info.common_name);
-        let path = trust_dir.join(format!("{filename}.pem"));
-        assert!(path.exists());
+        assert_eq!(pem_files(&trust_dir).len(), 1);
 
-        store.remove_certificate(&info.common_name).unwrap();
-        assert!(!path.exists());
+        let _ = store.remove_certificate(&info.common_name).unwrap();
+        assert!(pem_files(&trust_dir).is_empty());
     }
 
     #[test]
@@ -802,17 +1049,304 @@ mod tests {
     }
 
     #[test]
-    fn add_replaces_existing_cert_with_same_cn() {
-        let store = TrustStore::new(None);
+    fn adding_the_same_certificate_twice_is_a_no_op() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = TrustStore::new(Some(dir.path().to_path_buf()));
         let pem = test_ca_pem();
 
         let info1 = store.add_certificate_from_pem(&pem).expect("add first");
-
-        // Adding the same PEM again should replace, not duplicate
+        let generation = store.generation();
         let info2 = store.add_certificate_from_pem(&pem).expect("add second");
 
-        assert_eq!(info1.common_name, info2.common_name);
+        assert_eq!(info1, info2);
         assert_eq!(store.count().unwrap(), 1);
+        assert_eq!(store.generation(), generation);
+        assert_eq!(pem_files(dir.path()).len(), 1);
+    }
+
+    /// Two CAs with the same CN, as across a CA rollover, are both
+    /// trusted, from the API and from the directory (#85 of the audit).
+    #[test]
+    fn cas_sharing_a_cn_are_all_trusted() {
+        let old_ca = TestCa::new("Federation CA");
+        let new_ca = TestCa::new("Federation CA");
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(dir.path().join("old-ca.pem"), &old_ca.cert_pem).unwrap();
+        fs::write(dir.path().join("new-ca.pem"), &new_ca.cert_pem).unwrap();
+
+        let store = TrustStore::load_from_directory(dir.path()).expect("load");
+        assert_eq!(store.count().unwrap(), 2);
+        assert_eq!(store.build_root_cert_store().unwrap().len(), 2);
+
+        let api = TrustStore::new(None);
+        let _ = api
+            .add_certificate_from_pem(old_ca.cert_pem.as_bytes())
+            .unwrap();
+        let _ = api
+            .add_certificate_from_pem(new_ca.cert_pem.as_bytes())
+            .unwrap();
+        assert_eq!(api.count().unwrap(), 2);
+    }
+
+    /// A common name several certificates share names none of them for
+    /// removal; each is removed by its fingerprint.
+    #[test]
+    fn a_shared_cn_is_ambiguous_for_removal() {
+        let store = TrustStore::new(None);
+        let a = store
+            .add_certificate_from_pem(TestCa::new("Shared").cert_pem.as_bytes())
+            .unwrap();
+        let b = store
+            .add_certificate_from_pem(TestCa::new("Shared").cert_pem.as_bytes())
+            .unwrap();
+
+        match store.remove_certificate("Shared").unwrap() {
+            Removal::Ambiguous(matches) => {
+                let mut want = vec![a.clone(), b.clone()];
+                want.sort_by(|x, y| x.fingerprint.cmp(&y.fingerprint));
+                assert_eq!(matches, want);
+            }
+            other => panic!("expected Ambiguous, got {}", variant(&other)),
+        }
+        assert_eq!(store.count().unwrap(), 2);
+        assert_eq!(
+            store.remove_certificate(&a.fingerprint).unwrap(),
+            Removal::Removed(a)
+        );
+        assert_eq!(store.find_certificates("Shared").unwrap(), vec![b.clone()]);
+        assert_eq!(
+            store.remove_certificate("Shared").unwrap(),
+            Removal::Removed(b)
+        );
+    }
+
+    /// Removing a CA loaded from the operator's own file deletes that
+    /// file, so the CA is not trusted again after a restart (#84).
+    #[test]
+    fn removal_deletes_the_operators_file() {
+        let ca = TestCa::new("Partner CA");
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(dir.path().join("partner.crt"), &ca.cert_pem).unwrap();
+
+        let store = TrustStore::load_from_directory(dir.path()).expect("load");
+        // Loading does not write a second copy.
+        assert_eq!(pem_files(dir.path()), vec!["partner.crt".to_string()]);
+        assert!(matches!(
+            store.remove_certificate("Partner CA").unwrap(),
+            Removal::Removed(_)
+        ));
+        assert!(pem_files(dir.path()).is_empty());
+        let reloaded = TrustStore::load_from_directory(dir.path()).expect("reload");
+        assert_eq!(reloaded.count().unwrap(), 0);
+    }
+
+    /// Files written by earlier versions, named after the CN alone, are
+    /// removed too.
+    #[test]
+    fn removal_deletes_files_from_earlier_versions() {
+        let ca = TestCa::new("Legacy CA");
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(dir.path().join("Legacy_CA.pem"), &ca.cert_pem).unwrap();
+        let store = TrustStore::load_from_directory(dir.path()).expect("load");
+        let _ = store.remove_certificate("Legacy CA").unwrap();
+        assert!(pem_files(dir.path()).is_empty());
+    }
+
+    /// Every certificate in a bundle file is indexed, so each is visible
+    /// and removable; removing one rewrites the file with the rest (#86).
+    #[test]
+    fn every_certificate_in_a_bundle_file_is_indexed() {
+        let a = TestCa::new("Bundle A");
+        let b = TestCa::new("Bundle B");
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bundle = dir.path().join("bundle.pem");
+        fs::write(&bundle, format!("{}{}", a.cert_pem, b.cert_pem)).unwrap();
+
+        let store = TrustStore::load_from_directory(dir.path()).expect("load");
+        assert_eq!(store.count().unwrap(), 2);
+        assert!(matches!(
+            store.remove_certificate("Bundle A").unwrap(),
+            Removal::Removed(_)
+        ));
+        let left = rustgate_core::pem::parse_certs(&fs::read(&bundle).unwrap()).unwrap();
+        assert_eq!(
+            left,
+            rustgate_core::pem::parse_certs(b.cert_pem.as_bytes()).unwrap()
+        );
+        let reloaded = TrustStore::load_from_directory(dir.path()).expect("reload");
+        assert_eq!(reloaded.find_certificates("Bundle A").unwrap(), vec![]);
+        assert_eq!(reloaded.find_certificates("Bundle B").unwrap().len(), 1);
+    }
+
+    /// After an upgrade the same CA can sit in two files: the operator's
+    /// own and the `{CN}.pem` copy older versions wrote. Removal deletes
+    /// both, so neither brings it back after a restart.
+    #[test]
+    fn removal_deletes_every_file_that_holds_the_certificate() {
+        let ca = TestCa::new("Partner CA");
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::write(dir.path().join("partner.crt"), &ca.cert_pem).unwrap();
+        fs::write(dir.path().join("Partner_CA.pem"), &ca.cert_pem).unwrap();
+
+        let store = TrustStore::load_from_directory(dir.path()).expect("load");
+        assert_eq!(store.count().unwrap(), 1);
+        assert!(matches!(
+            store.remove_certificate("Partner CA").unwrap(),
+            Removal::Removed(_)
+        ));
+        assert!(pem_files(dir.path()).is_empty());
+        let reloaded = TrustStore::load_from_directory(dir.path()).expect("reload");
+        assert_eq!(reloaded.count().unwrap(), 0);
+    }
+
+    /// Removals racing on one bundle file must not write back what the
+    /// other removed: every removed CA stays gone after a restart.
+    #[test]
+    fn concurrent_removals_from_one_bundle_all_stick() {
+        const CAS: usize = 8;
+        let cas: Vec<TestCa> = (0..CAS)
+            .map(|i| TestCa::new(&format!("Racer {i}")))
+            .collect();
+        for _ in 0..20 {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let bundle: String = cas.iter().map(|ca| ca.cert_pem.as_str()).collect();
+            fs::write(dir.path().join("bundle.pem"), bundle).unwrap();
+            let store = TrustStore::load_from_directory(dir.path()).expect("load");
+            let barrier = std::sync::Barrier::new(CAS);
+            std::thread::scope(|scope| {
+                for i in 0..CAS {
+                    let (store, barrier) = (&store, &barrier);
+                    let _ = scope.spawn(move || {
+                        let _ = barrier.wait();
+                        let removal = store.remove_certificate(&format!("Racer {i}")).unwrap();
+                        assert!(
+                            matches!(removal, Removal::Removed(_)),
+                            "{}",
+                            variant(&removal)
+                        );
+                    });
+                }
+            });
+            let reloaded = TrustStore::load_from_directory(dir.path()).expect("reload");
+            assert_eq!(reloaded.count().unwrap(), 0, "a removed CA came back");
+        }
+    }
+
+    /// A common name too long for a file name is still accepted, and the
+    /// file it is written to can be found and removed.
+    #[test]
+    fn long_common_names_can_be_uploaded() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = TrustStore::new(Some(dir.path().to_path_buf()));
+        let cn = "C".repeat(300);
+        let info = store
+            .add_certificate_from_pem(TestCa::new(&cn).cert_pem.as_bytes())
+            .expect("add");
+        assert_eq!(pem_files(dir.path()).len(), 1);
+        assert!(matches!(
+            store.remove_certificate(&info.fingerprint).unwrap(),
+            Removal::Removed(_)
+        ));
+        assert!(pem_files(dir.path()).is_empty());
+    }
+
+    /// Rewriting a bundle replaces a symlink rather than writing through
+    /// it, and leaves no temporary file behind.
+    #[cfg(unix)]
+    #[test]
+    fn rewriting_a_symlinked_bundle_leaves_its_target_alone() {
+        let a = TestCa::new("Link A");
+        let b = TestCa::new("Link B");
+        let outside = tempfile::tempdir().expect("temp dir");
+        let target = outside.path().join("system.pem");
+        let both = format!("{}{}", a.cert_pem, b.cert_pem);
+        fs::write(&target, &both).unwrap();
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::os::unix::fs::symlink(&target, dir.path().join("bundle.pem")).unwrap();
+
+        let store = TrustStore::load_from_directory(dir.path()).expect("load");
+        assert!(matches!(
+            store.remove_certificate("Link A").unwrap(),
+            Removal::Removed(_)
+        ));
+        assert_eq!(fs::read_to_string(&target).unwrap(), both);
+        let names: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, vec!["bundle.pem".to_string()]);
+        let reloaded = TrustStore::load_from_directory(dir.path()).expect("reload");
+        assert_eq!(reloaded.find_certificates("Link A").unwrap(), vec![]);
+        assert_eq!(reloaded.find_certificates("Link B").unwrap().len(), 1);
+    }
+
+    /// An upload must hold exactly one certificate: otherwise the others
+    /// would be trust anchors the API cannot list or remove (#86).
+    #[test]
+    fn uploads_with_several_certificates_are_refused() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = TrustStore::new(Some(dir.path().to_path_buf()));
+        let bundle = format!(
+            "{}{}",
+            TestCa::new("One").cert_pem,
+            TestCa::new("Two").cert_pem
+        );
+        assert!(store.add_certificate_from_pem(bundle.as_bytes()).is_err());
+        assert_eq!(store.count().unwrap(), 0);
+        assert!(pem_files(dir.path()).is_empty());
+    }
+
+    /// A file that cannot be changed leaves the certificate untrusted now,
+    /// and says it will be trusted again after a restart.
+    #[cfg(unix)]
+    #[test]
+    fn removal_reports_a_file_it_cannot_change() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let ca = TestCa::new("Pinned CA");
+        let dir = tempfile::tempdir().expect("temp dir");
+        let trust = dir.path().join("trust");
+        fs::create_dir_all(&trust).unwrap();
+        fs::write(trust.join("pinned.pem"), &ca.cert_pem).unwrap();
+        let store = TrustStore::load_from_directory(&trust).expect("load");
+
+        fs::set_permissions(&trust, fs::Permissions::from_mode(0o500)).unwrap();
+        let removal = store.remove_certificate("Pinned CA").unwrap();
+        fs::set_permissions(&trust, fs::Permissions::from_mode(0o700)).unwrap();
+        // Running as root ignores the permission bits.
+        if pem_files(&trust).is_empty() {
+            return;
+        }
+        assert!(
+            matches!(removal, Removal::NotPersisted(..)),
+            "expected NotPersisted, got {}",
+            variant(&removal)
+        );
+        // The error names the file, so the operator can remove it by hand.
+        assert!(matches!(&removal, Removal::NotPersisted(_, e) if e.contains("pinned.pem")));
+        assert!(!store.is_trusted("Pinned CA").unwrap());
+    }
+
+    /// The variant name alone, for assertion messages that must not print
+    /// certificate details.
+    fn variant(removal: &Removal) -> &'static str {
+        match removal {
+            Removal::Removed(_) => "Removed",
+            Removal::NotPersisted(..) => "NotPersisted",
+            Removal::NotFound => "NotFound",
+            Removal::Ambiguous(_) => "Ambiguous",
+        }
+    }
+
+    /// Names of the `.pem` and `.crt` files in `dir`, sorted.
+    fn pem_files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.ends_with(".pem") || n.ends_with(".crt"))
+            .collect();
+        names.sort();
+        names
     }
 
     #[test]
