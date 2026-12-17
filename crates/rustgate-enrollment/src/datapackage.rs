@@ -1564,6 +1564,15 @@ mod tests {
                 .with_writer(captured.clone())
                 .finish(),
         );
+        // While the subscriber above is the only dispatcher in the process,
+        // tracing-core registers a callsite with the interest of the thread
+        // that hits it first, and caches that for every thread
+        // (`Dispatchers::has_just_one`). Tests running in parallel have no
+        // subscriber, so one that reaches `Refusal::report` first caches its
+        // events as "never" and this test captures nothing (#1934). With a
+        // second live dispatcher, registration asks every live subscriber,
+        // this test's included.
+        let _second_dispatcher = tracing::Dispatch::new(tracing_subscriber::registry());
         let (old_ca, old_key) = rotation_ca(&rcgen::PKCS_ECDSA_P384_SHA384);
         let (new_ca, _) = rotation_ca(&rcgen::PKCS_ML_DSA_87);
         let dir = tempfile::tempdir().expect("tempdir");
