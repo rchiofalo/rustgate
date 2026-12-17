@@ -52,6 +52,22 @@
 //!   registry. JWTs with this `kid` reject as
 //!   [`crate::jwt::JwtError::UnknownKid`].
 //!
+//! ## Keys, not just kid names
+//!
+//! The window vets the key, not only the `kid` it is published under.
+//! When the JWKS keeps a known `kid` but advertises a different key
+//! under it, the new key passes the same check as a new kid (advertised
+//! again after at least `pending_window`) before it is trusted. Until
+//! then the key trusted before stays installed; a changed key under a
+//! kid that is still Pending restarts its window. Keys are compared by
+//! a SHA-256 fingerprint, so no second copy of key material is held.
+//!
+//! Only trusted keys are ever installed. A kid the state machine does
+//! not track was never vetted and is left out, and the retained cache
+//! the refresh task installs from on a failed refresh holds exactly the
+//! last installed set, so a key that was pruned while Pending cannot be
+//! installed from it during an outage.
+//!
 //! The state machine is a deterministic function of (in-JWKS
 //! observations seen, time). Tests use `tokio::time::pause` /
 //! `advance` to drive transitions in virtual time.
@@ -80,6 +96,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex as PlMutex;
 use rustgate_core::audit;
+use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 use tracing::debug;
 
@@ -118,11 +135,48 @@ pub enum RotationState {
     Retired,
 }
 
+/// SHA-256 fingerprint of a verifier's key material, tagged with its
+/// algorithm.
+///
+/// Lets the state machine tell a key that changed under an unchanged
+/// `kid` from the key it already vetted, without holding a second copy
+/// of the key bytes (secret ones, for HS256). Never logged.
+type KeyFingerprint = [u8; 32];
+
+/// Fingerprint `verifier` for [`KidEntry::key`].
+fn key_fingerprint(verifier: &ExternalVerifier) -> KeyFingerprint {
+    let (tag, material): (u8, &[u8]) = match verifier {
+        ExternalVerifier::Hs256(secret) => (0, secret.as_slice()),
+        ExternalVerifier::Es256(sec1) => (1, sec1.as_slice()),
+        ExternalVerifier::EdDsa(raw) => (2, raw.as_slice()),
+    };
+    let mut hasher = Sha256::new();
+    hasher.update([tag]);
+    hasher.update(material);
+    hasher.finalize().into()
+}
+
+/// The newly seen key, when it differs from the key the entry vetted.
+///
+/// A side with no fingerprint (an observation made through
+/// [`RotationStateMachine::observe_refresh`], which carries no key
+/// material) never counts as a change, so the kid-only API keeps its
+/// behaviour.
+fn changed_key(
+    vetted: Option<KeyFingerprint>,
+    seen: Option<KeyFingerprint>,
+) -> Option<KeyFingerprint> {
+    match (vetted, seen) {
+        (Some(vetted), Some(seen)) if vetted != seen => Some(seen),
+        _ => None,
+    }
+}
+
 /// Per-`kid` bookkeeping for the rotation-window state machine.
 ///
-/// `state` is the lifecycle position; the two `Instant` fields are
-/// scratch space the transition logic uses and do not cross out of
-/// the module boundary.
+/// `state` is the lifecycle position; the other fields are scratch
+/// space the transition logic uses and do not cross out of the module
+/// boundary.
 #[derive(Debug, Clone, Copy)]
 struct KidEntry {
     state: RotationState,
@@ -134,6 +188,28 @@ struct KidEntry {
     /// Retiring → Retired check and by the audit-emission hook to
     /// compute `retiring_for_seconds`.
     retiring_started_at: Option<Instant>,
+    /// The key this entry vetted: the key being held while Pending, or
+    /// the key trusted while Active or Retiring. `None` when the kid was
+    /// only ever observed by name.
+    key: Option<KeyFingerprint>,
+    /// A different key advertised under this kid while it was Active or
+    /// Retiring, and when it was first seen. It replaces `key` only
+    /// after the same persistence + `pending_window` check a new kid
+    /// passes; until then the key trusted before stays installed.
+    replacement: Option<(KeyFingerprint, Instant)>,
+}
+
+impl KidEntry {
+    /// An entry entering `state` at `now`, vetting or trusting `key`.
+    fn fresh(state: RotationState, now: Instant, key: Option<KeyFingerprint>) -> Self {
+        Self {
+            state,
+            first_seen: now,
+            retiring_started_at: None,
+            key,
+            replacement: None,
+        }
+    }
 }
 
 /// JWKS rotation-window state machine.
@@ -198,27 +274,67 @@ impl RotationStateMachine {
     /// the [`JwtAuthority`] should publish, and may consume the
     /// transitions for additional auditing.
     ///
+    /// This form sees kid names only, so it cannot notice a key that
+    /// changed under a known kid; the JWKS refresh task uses
+    /// [`Self::observe_refresh_verifiers`].
+    ///
     /// State transitions are computed against the supplied `now`
     /// instant so callers using `tokio::time::pause` get
     /// deterministic behaviour.
     pub fn observe_refresh(&self, observed: &HashSet<String>, now: Instant) -> RefreshTransitions {
+        let keyed: HashMap<String, Option<KeyFingerprint>> =
+            observed.iter().map(|kid| (kid.clone(), None)).collect();
+        self.observe(&keyed, now)
+    }
+
+    /// Drive the state machine forward with this refresh's verifiers,
+    /// keyed by `kid`, comparing each key against the key the state
+    /// machine vetted for that kid.
+    ///
+    /// A different key under a known kid is not trusted on sight: it
+    /// must be advertised again after at least `pending_window`, the
+    /// same check a new kid passes. Until then the key trusted before
+    /// stays installed (see [`Self::filter_for_install`]), and
+    /// [`RefreshTransitions::key_changed`] / [`RefreshTransitions::key_replaced`]
+    /// report the change.
+    pub fn observe_refresh_verifiers(
+        &self,
+        observed: &HashMap<String, ExternalVerifier>,
+        now: Instant,
+    ) -> RefreshTransitions {
+        let keyed: HashMap<String, Option<KeyFingerprint>> = observed
+            .iter()
+            .map(|(kid, verifier)| (kid.clone(), Some(key_fingerprint(verifier))))
+            .collect();
+        self.observe(&keyed, now)
+    }
+
+    /// Shared transition logic for [`Self::observe_refresh`] and
+    /// [`Self::observe_refresh_verifiers`].
+    fn observe(
+        &self,
+        observed: &HashMap<String, Option<KeyFingerprint>>,
+        now: Instant,
+    ) -> RefreshTransitions {
         let mut state = self.entries.lock();
-        let mut promoted = Vec::new();
-        let mut demoted = Vec::new();
-        let mut retired = Vec::new();
-        let mut pending_pruned = Vec::new();
+        let mut t = RefreshTransitions::default();
 
         // First pass: existing entries.
         let known_kids: Vec<String> = state.keys().cloned().collect();
         for kid in known_kids {
-            let observed_now = observed.contains(&kid);
-            let entry = match state.get(&kid).copied() {
-                Some(e) => e,
-                None => continue,
+            let Some(entry) = state.get(&kid).copied() else {
+                continue;
             };
-            match entry.state {
-                RotationState::Pending => {
-                    if observed_now {
+            let next = match (entry.state, observed.get(&kid).copied()) {
+                (RotationState::Pending, Some(key)) => {
+                    if let Some(new_key) = changed_key(entry.key, key) {
+                        // A different key under a kid that is still being
+                        // vetted. Only the new key has been seen, and only
+                        // once: its window starts now.
+                        t.key_changed.push(kid.clone());
+                        Some(KidEntry::fresh(RotationState::Pending, now, Some(new_key)))
+                    } else if now.saturating_duration_since(entry.first_seen) >= self.pending_window
+                    {
                         // Pending → Active when at least `pending_window` of
                         // wall time has elapsed since first observed AND
                         // the kid is still observed in this tick. The
@@ -226,120 +342,137 @@ impl RotationStateMachine {
                         // that gets rolled back within a refresh cycle —
                         // both refreshes can happen inside the window if
                         // the operator triggers a manual reload.
-                        if now.saturating_duration_since(entry.first_seen) >= self.pending_window {
-                            let _ = state.insert(
-                                kid.clone(),
-                                KidEntry {
-                                    state: RotationState::Active,
-                                    first_seen: now,
-                                    retiring_started_at: None,
-                                },
-                            );
-                            promoted.push(kid);
-                        }
-                        // Otherwise stay Pending — second consecutive
-                        // observation is necessary but not sufficient.
+                        t.promoted.push(kid.clone());
+                        Some(KidEntry::fresh(
+                            RotationState::Active,
+                            now,
+                            entry.key.or(key),
+                        ))
                     } else {
-                        // Pending kid disappeared before promotion. Drop
-                        // it entirely — the operator's typo'd JWKS push
-                        // was rolled back, and we should not trust this
-                        // kid even if it returns later (a future
-                        // re-appearance will be a wholly fresh Pending).
-                        let _ = state.remove(&kid);
-                        pending_pruned.push(kid);
+                        // Stay Pending — second consecutive observation is
+                        // necessary but not sufficient.
+                        Some(KidEntry {
+                            key: entry.key.or(key),
+                            ..entry
+                        })
                     }
                 }
-                RotationState::Active => {
-                    if observed_now {
-                        // Stay Active. No-op — but refresh `first_seen`
-                        // so a subsequent demote → re-promote sequence
-                        // measures from the most recent confirmation
-                        // rather than the original Pending discovery.
-                        let _ = state.insert(
-                            kid.clone(),
-                            KidEntry {
-                                first_seen: now,
-                                ..entry
-                            },
-                        );
-                    } else {
-                        // Active → Retiring. Record `retiring_started_at`
-                        // so the audit-emission hook can compute the
-                        // elapsed grace duration and the Retiring → Retired
-                        // check has a deterministic anchor.
-                        let _ = state.insert(
-                            kid.clone(),
-                            KidEntry {
-                                state: RotationState::Retiring,
-                                first_seen: now,
-                                retiring_started_at: Some(now),
-                            },
-                        );
-                        demoted.push(kid);
-                    }
+                (RotationState::Pending, None) => {
+                    // Pending kid disappeared before promotion. Drop it
+                    // entirely — the operator's typo'd JWKS push was
+                    // rolled back, and we should not trust this kid even
+                    // if it returns later (a future re-appearance will be
+                    // a wholly fresh Pending).
+                    t.pending_pruned.push(kid.clone());
+                    None
                 }
-                RotationState::Retiring => {
-                    if observed_now {
-                        // Retiring → Active: kid reappeared. Defends
-                        // against momentary upstream JWKS hiccups
-                        // (network blip during a refresh, a 5xx that
-                        // arrives between two healthy responses). Skip
-                        // the Pending stage — the kid was already
-                        // trusted before, and the operator never
-                        // intended to remove it.
-                        let _ = state.insert(
-                            kid.clone(),
-                            KidEntry {
-                                state: RotationState::Active,
-                                first_seen: now,
-                                retiring_started_at: None,
-                            },
-                        );
-                        promoted.push(kid);
-                    } else {
-                        // Retiring → Retired when the grace window has
-                        // elapsed since demotion. The verifier is
-                        // dropped from the install set on the next
-                        // `filter_for_install` call.
-                        let started = entry.retiring_started_at.unwrap_or(entry.first_seen);
-                        if now.saturating_duration_since(started) >= self.retiring_window {
-                            let _ = state.insert(
-                                kid.clone(),
-                                KidEntry {
-                                    state: RotationState::Retired,
-                                    ..entry
-                                },
-                            );
-                            retired.push(kid);
-                        }
-                        // Otherwise stay Retiring; verifier still installed.
+                (RotationState::Active, Some(key)) => match changed_key(entry.key, key) {
+                    // Stay Active, but refresh `first_seen` so a
+                    // subsequent demote → re-promote sequence measures
+                    // from the most recent confirmation rather than the
+                    // original Pending discovery. A replacement key that
+                    // stopped being advertised is abandoned.
+                    None => Some(KidEntry {
+                        first_seen: now,
+                        key: entry.key.or(key),
+                        replacement: None,
+                        ..entry
+                    }),
+                    Some(new_key) if self.replacement_vetted(&entry, new_key, now) => {
+                        t.key_replaced.push(kid.clone());
+                        Some(KidEntry::fresh(RotationState::Active, now, Some(new_key)))
                     }
+                    // The trusted key stays installed while the new one
+                    // is vetted.
+                    Some(new_key) => Some(KidEntry {
+                        first_seen: now,
+                        replacement: Some(
+                            self.track_replacement(&entry, new_key, now, &kid, &mut t),
+                        ),
+                        ..entry
+                    }),
+                },
+                (RotationState::Active, None) => {
+                    // Active → Retiring. Record `retiring_started_at` so
+                    // the audit-emission hook can compute the elapsed
+                    // grace duration and the Retiring → Retired check has
+                    // a deterministic anchor. The trusted key is kept: it
+                    // is the one served during the grace window.
+                    t.demoted.push(kid.clone());
+                    Some(KidEntry {
+                        state: RotationState::Retiring,
+                        first_seen: now,
+                        retiring_started_at: Some(now),
+                        key: entry.key,
+                        replacement: None,
+                    })
                 }
-                RotationState::Retired => {
-                    if observed_now {
-                        // Retired kid reappeared upstream. Treat as a
-                        // wholly fresh kid — back through Pending.
-                        // Operators who removed and then re-added a kid
-                        // intentionally hit the same fail-safe window
-                        // as a brand-new kid, which is the right
-                        // posture: a Retired entry is a deliberate
-                        // termination signal, not a "use again
-                        // immediately" cache.
-                        let _ = state.insert(
-                            kid.clone(),
-                            KidEntry {
-                                state: RotationState::Pending,
-                                first_seen: now,
-                                retiring_started_at: None,
-                            },
-                        );
+                (RotationState::Retiring, Some(key)) => match changed_key(entry.key, key) {
+                    // Retiring → Active: the trusted key reappeared.
+                    // Defends against momentary upstream JWKS hiccups
+                    // (network blip during a refresh, a 5xx that arrives
+                    // between two healthy responses). Skip the Pending
+                    // stage — the key was already trusted before, and the
+                    // operator never intended to remove it.
+                    None => {
+                        t.promoted.push(kid.clone());
+                        Some(KidEntry::fresh(
+                            RotationState::Active,
+                            now,
+                            entry.key.or(key),
+                        ))
                     }
-                    // Otherwise drop the Retired entry from tracking
-                    // entirely so the bookkeeping doesn't grow without
-                    // bound across a long uptime window.
-                    else {
-                        let _ = state.remove(&kid);
+                    Some(new_key) if self.replacement_vetted(&entry, new_key, now) => {
+                        t.promoted.push(kid.clone());
+                        t.key_replaced.push(kid.clone());
+                        Some(KidEntry::fresh(RotationState::Active, now, Some(new_key)))
                     }
+                    // The kid came back with a key that was never
+                    // trusted. The old key keeps its grace window and
+                    // the new one is vetted alongside it.
+                    Some(new_key) => {
+                        let entry = KidEntry {
+                            replacement: Some(
+                                self.track_replacement(&entry, new_key, now, &kid, &mut t),
+                            ),
+                            ..entry
+                        };
+                        Some(self.retire_if_grace_elapsed(entry, now, &kid, &mut t))
+                    }
+                },
+                (RotationState::Retiring, None) => {
+                    // Retiring → Retired when the grace window has
+                    // elapsed since demotion; the verifier is dropped
+                    // from the install set on the next
+                    // `filter_for_install` call. Otherwise stay Retiring
+                    // with the verifier still installed.
+                    let entry = KidEntry {
+                        replacement: None,
+                        ..entry
+                    };
+                    Some(self.retire_if_grace_elapsed(entry, now, &kid, &mut t))
+                }
+                (RotationState::Retired, Some(key)) => {
+                    // Retired kid reappeared upstream. Treat as a wholly
+                    // fresh kid — back through Pending. Operators who
+                    // removed and then re-added a kid intentionally hit
+                    // the same fail-safe window as a brand-new kid, which
+                    // is the right posture: a Retired entry is a
+                    // deliberate termination signal, not a "use again
+                    // immediately" cache.
+                    Some(KidEntry::fresh(RotationState::Pending, now, key))
+                }
+                // Drop the Retired entry from tracking entirely so the
+                // bookkeeping doesn't grow without bound across a long
+                // uptime window.
+                (RotationState::Retired, None) => None,
+            };
+            match next {
+                Some(entry) => {
+                    let _ = state.insert(kid, entry);
+                }
+                None => {
+                    let _ = state.remove(&kid);
                 }
             }
         }
@@ -351,91 +484,125 @@ impl RotationStateMachine {
         // instant trust, e.g. in test scaffolding or in the rare
         // single-shot bootstrap where there is nothing to roll back
         // from.
-        for kid in observed {
+        for (kid, key) in observed {
             if !state.contains_key(kid) {
                 let initial_state = if self.pending_window.is_zero() {
-                    promoted.push(kid.clone());
+                    t.promoted.push(kid.clone());
                     RotationState::Active
                 } else {
                     RotationState::Pending
                 };
-                let _ = state.insert(
-                    kid.clone(),
-                    KidEntry {
-                        state: initial_state,
-                        first_seen: now,
-                        retiring_started_at: None,
-                    },
-                );
+                let _ = state.insert(kid.clone(), KidEntry::fresh(initial_state, now, *key));
             }
         }
 
         debug!(
             url = %self.url,
-            promoted = promoted.len(),
-            demoted = demoted.len(),
-            retired = retired.len(),
-            pending_pruned = pending_pruned.len(),
+            promoted = t.promoted.len(),
+            demoted = t.demoted.len(),
+            retired = t.retired.len(),
+            pending_pruned = t.pending_pruned.len(),
+            key_changed = t.key_changed.len(),
+            key_replaced = t.key_replaced.len(),
             "jwks rotation observe_refresh"
         );
 
-        RefreshTransitions {
-            promoted,
-            demoted,
-            retired,
-            pending_pruned,
+        t
+    }
+
+    /// Whether `new_key` has passed the pending check as a replacement
+    /// for the key `entry` trusts: seen before, and first seen at least
+    /// `pending_window` ago. A zero window opts out, as it does for new
+    /// kids.
+    fn replacement_vetted(&self, entry: &KidEntry, new_key: KeyFingerprint, now: Instant) -> bool {
+        self.pending_window.is_zero()
+            || entry.replacement.is_some_and(|(key, since)| {
+                key == new_key && now.saturating_duration_since(since) >= self.pending_window
+            })
+    }
+
+    /// The replacement to record for `new_key`: the existing one when it
+    /// is the same key, so its window keeps running, otherwise a new one
+    /// starting now (reported in [`RefreshTransitions::key_changed`]).
+    fn track_replacement(
+        &self,
+        entry: &KidEntry,
+        new_key: KeyFingerprint,
+        now: Instant,
+        kid: &str,
+        t: &mut RefreshTransitions,
+    ) -> (KeyFingerprint, Instant) {
+        match entry.replacement {
+            Some((key, since)) if key == new_key => (key, since),
+            _ => {
+                t.key_changed.push(kid.to_owned());
+                (new_key, now)
+            }
+        }
+    }
+
+    /// `entry` moved to Retired when its grace window has elapsed by
+    /// `now` (reported in [`RefreshTransitions::retired`]), otherwise
+    /// unchanged.
+    fn retire_if_grace_elapsed(
+        &self,
+        entry: KidEntry,
+        now: Instant,
+        kid: &str,
+        t: &mut RefreshTransitions,
+    ) -> KidEntry {
+        let started = entry.retiring_started_at.unwrap_or(entry.first_seen);
+        if now.saturating_duration_since(started) >= self.retiring_window {
+            t.retired.push(kid.to_owned());
+            KidEntry {
+                state: RotationState::Retired,
+                ..entry
+            }
+        } else {
+            entry
         }
     }
 
     /// Compute the verifier subset that should be installed into
     /// [`JwtAuthority::install_external_verifiers`] given the supplied
-    /// `next` map (the parsed JWKS response, keyed by kid). Pending
-    /// entries are excluded (not yet trusted), Retired entries are
-    /// excluded (grace window elapsed), and Retiring entries are
-    /// included from a previously-cached map supplied by the caller —
-    /// because a Retiring kid by definition is no longer in the
-    /// upstream JWKS, the caller must remember the last verifier
-    /// material it had for that kid.
+    /// `next` map (the parsed JWKS response, keyed by kid).
+    ///
+    /// Only a key the state machine trusts is installed:
+    ///
+    /// - An Active kid is installed from `next` when `next` carries the
+    ///   key it vetted.
+    /// - Retiring kids, and Active kids whose `next` entry carries a key
+    ///   still being vetted, are installed from `retained` (the caller's
+    ///   copy of the set it last installed) with the key they were
+    ///   trusted with — a Retiring kid is by definition no longer in the
+    ///   upstream JWKS.
+    /// - Pending, Retired and untracked kids are never installed. An
+    ///   untracked kid was never vetted; it shows up on the
+    ///   refresh-failure path, whose `next` is the retained cache, and
+    ///   from a caller that skipped [`Self::observe_refresh`].
     pub fn filter_for_install(
         &self,
         next: HashMap<String, ExternalVerifier>,
         retained: &HashMap<String, ExternalVerifier>,
     ) -> HashMap<String, ExternalVerifier> {
         let state = self.entries.lock();
+        let trusted = |entry: &KidEntry, verifier: &ExternalVerifier| {
+            changed_key(entry.key, Some(key_fingerprint(verifier))).is_none()
+        };
         let mut install = HashMap::new();
         for (kid, verifier) in next {
-            match state.get(&kid).map(|e| e.state) {
-                Some(RotationState::Active) => {
-                    let _ = install.insert(kid, verifier);
-                }
-                // A kid that is observed in the JWKS but still Pending
-                // in our tracker has not finished its promotion window
-                // — do not install yet.
-                Some(RotationState::Pending)
-                | Some(RotationState::Retired)
-                | Some(RotationState::Retiring) => {
-                    // Retiring branch is unreachable in practice (a
-                    // Retiring kid is by definition NOT in the new
-                    // JWKS response), but treat it as "do not install
-                    // from `next`" for safety — the retained branch
-                    // below preserves the prior verifier.
-                }
-                None => {
-                    // No tracker entry: the caller invoked filter
-                    // before observe_refresh. Defensive default:
-                    // install. The state machine API documents
-                    // observe_refresh-then-filter ordering, so this
-                    // arm is reachable only via misuse.
-                    let _ = install.insert(kid, verifier);
-                }
+            if let Some(entry) = state.get(&kid)
+                && entry.state == RotationState::Active
+                && trusted(entry, &verifier)
+            {
+                let _ = install.insert(kid, verifier);
             }
         }
-        // Add Retiring kids from the retained map so their verifiers
-        // continue to honour in-flight tokens during the grace window.
         for (kid, entry) in state.iter() {
-            if matches!(entry.state, RotationState::Retiring)
-                && let Some(verifier) = retained.get(kid)
+            if matches!(entry.state, RotationState::Active | RotationState::Retiring)
                 && !install.contains_key(kid)
+                && let Some(verifier) = retained.get(kid)
+                && trusted(entry, verifier)
             {
                 let _ = install.insert(kid.clone(), verifier.clone());
             }
@@ -459,17 +626,10 @@ impl RotationStateMachine {
                 continue;
             };
             if entry.state == RotationState::Retiring {
-                let started = entry.retiring_started_at.unwrap_or(entry.first_seen);
-                if now.saturating_duration_since(started) >= self.retiring_window {
-                    let _ = state.insert(
-                        kid.clone(),
-                        KidEntry {
-                            state: RotationState::Retired,
-                            ..entry
-                        },
-                    );
-                    retired.push(kid);
-                }
+                let mut t = RefreshTransitions::default();
+                let entry = self.retire_if_grace_elapsed(entry, now, &kid, &mut t);
+                let _ = state.insert(kid, entry);
+                retired.append(&mut t.retired);
             }
         }
         retired
@@ -544,6 +704,13 @@ pub struct RefreshTransitions {
     /// Pending kids dropped before promotion (typo'd JWKS push that
     /// was rolled back). No verifier was ever installed.
     pub pending_pruned: Vec<String>,
+    /// Known kids that started advertising a different key this tick.
+    /// The new key is not trusted yet; the key trusted before (if any)
+    /// stays installed while the new one is vetted.
+    pub key_changed: Vec<String>,
+    /// Kids whose new key passed the pending check this tick and is now
+    /// the trusted key for that kid.
+    pub key_replaced: Vec<String>,
 }
 
 impl RefreshTransitions {
@@ -553,6 +720,8 @@ impl RefreshTransitions {
             && self.demoted.is_empty()
             && self.retired.is_empty()
             && self.pending_pruned.is_empty()
+            && self.key_changed.is_empty()
+            && self.key_replaced.is_empty()
     }
 }
 
@@ -567,8 +736,11 @@ pub fn install_on_authority(machine: Arc<RotationStateMachine>, authority: &JwtA
 }
 
 /// Top-level scratch space the JWKS refresh task uses to remember the
-/// last verifier set so Retiring kids can keep verifying after they
-/// drop from the upstream JWKS. The mutex is poison-tolerant via
+/// verifier set it last installed, so Retiring kids can keep verifying
+/// after they drop from the upstream JWKS and an Active kid keeps its
+/// trusted key while a changed one is vetted. The refresh task replaces
+/// the whole cache with each install set ([`Self::replace_all`]), so it
+/// never holds a key that was not trusted. The mutex is poison-tolerant via
 /// [`std::sync::Mutex::lock`] + `into_inner` per the workspace
 /// convention.
 #[derive(Debug, Default)]
@@ -593,6 +765,19 @@ impl RetainedVerifiers {
         for (kid, verifier) in fresh {
             let _ = guard.insert(kid.clone(), verifier.clone());
         }
+    }
+
+    /// Replace the whole cache with `installed`, the verifier set just
+    /// installed. Keys that were never trusted (Pending kids, keys still
+    /// being vetted) and keys dropped from the install set leave the
+    /// cache, so a later install computed from it — such as the one on
+    /// the refresh-failure path — cannot bring them back.
+    pub fn replace_all(&self, installed: &HashMap<String, ExternalVerifier>) {
+        let mut guard = match self.inner.lock() {
+            Ok(g) => g,
+            Err(poison) => poison.into_inner(),
+        };
+        guard.clone_from(installed);
     }
 
     /// Drop a kid from the cache. Called when the state machine
@@ -1010,5 +1195,225 @@ mod tests {
         assert!(cache.snapshot().contains_key("k-a"));
         cache.forget("k-a");
         assert!(!cache.snapshot().contains_key("k-a"));
+    }
+
+    /// An EdDSA verifier whose 32 key bytes are all `byte`, so tests can
+    /// tell key versions apart.
+    fn key(byte: u8) -> ExternalVerifier {
+        ExternalVerifier::EdDsa(vec![byte; 32])
+    }
+
+    fn verifiers(entries: &[(&str, u8)]) -> HashMap<String, ExternalVerifier> {
+        entries
+            .iter()
+            .map(|(kid, byte)| (kid.to_string(), key(*byte)))
+            .collect()
+    }
+
+    /// The key byte installed for `kid`, if any.
+    fn installed_byte(install: &HashMap<String, ExternalVerifier>, kid: &str) -> Option<u8> {
+        match install.get(kid) {
+            Some(ExternalVerifier::EdDsa(raw)) => raw.first().copied(),
+            Some(other) => panic!("unexpected verifier {other:?}"),
+            None => None,
+        }
+    }
+
+    fn machine() -> RotationStateMachine {
+        RotationStateMachine::new(
+            Duration::from_secs(60),
+            Duration::from_secs(300),
+            "https://idp.test/jwks.json",
+        )
+    }
+
+    /// One refresh as the JWKS client runs it: observe, filter, then
+    /// keep exactly the installed set in the retained cache.
+    fn refresh(
+        m: &RotationStateMachine,
+        retained: &RetainedVerifiers,
+        next: HashMap<String, ExternalVerifier>,
+    ) -> (RefreshTransitions, HashMap<String, ExternalVerifier>) {
+        let t = m.observe_refresh_verifiers(&next, Instant::now());
+        let install = m.filter_for_install(next, &retained.snapshot());
+        retained.replace_all(&install);
+        (t, install)
+    }
+
+    #[test]
+    fn filter_never_installs_an_untracked_kid() {
+        let m = machine();
+        let install = m.filter_for_install(verifiers(&[("k-unknown", 1)]), &HashMap::new());
+        assert!(install.is_empty(), "an untracked kid was never vetted");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pending_kid_pruned_then_outage_installs_nothing_untrusted() {
+        // The failure-path install is computed from the retained cache.
+        // A kid that was pruned while Pending must not come back from it.
+        let m = machine();
+        let retained = RetainedVerifiers::new();
+        let _ = refresh(&m, &retained, verifiers(&[("k-b", 1)]));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let (_, install) = refresh(&m, &retained, verifiers(&[("k-a", 1), ("k-b", 1)]));
+        assert_eq!(installed_byte(&install, "k-b"), Some(1));
+        assert_eq!(installed_byte(&install, "k-a"), None);
+        // Both disappear: k-a is pruned, k-b starts retiring.
+        let (t, _) = refresh(&m, &retained, HashMap::new());
+        assert_eq!(t.pending_pruned, vec!["k-a".to_string()]);
+        assert!(!retained.snapshot().contains_key("k-a"));
+
+        // Outage: k-b's grace elapses without a successful refresh.
+        tokio::time::advance(Duration::from_secs(301)).await;
+        let retired = m.advance_grace(Instant::now());
+        assert_eq!(retired, vec!["k-b".to_string()]);
+        for kid in &retired {
+            retained.forget(kid);
+        }
+        let snapshot = retained.snapshot();
+        let install = m.filter_for_install(snapshot.clone(), &snapshot);
+        assert!(install.is_empty(), "nothing trusted is left: {install:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn changed_key_on_pending_kid_restarts_the_window() {
+        let m = machine();
+        let retained = RetainedVerifiers::new();
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        // A different key under the kid: only seen once, so not promoted.
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        assert_eq!(t.key_changed, vec!["k-a".to_string()]);
+        assert!(t.promoted.is_empty());
+        assert!(install.is_empty());
+        assert_eq!(m.state_of("k-a"), Some(RotationState::Pending));
+        // The new key persists past the window: now it is trusted.
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        assert_eq!(t.promoted, vec!["k-a".to_string()]);
+        assert_eq!(installed_byte(&install, "k-a"), Some(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn active_kid_keeps_its_key_until_a_new_key_is_vetted() {
+        let m = machine();
+        let retained = RetainedVerifiers::new();
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let (_, install) = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+        assert_eq!(installed_byte(&install, "k-a"), Some(1));
+
+        // The JWKS swaps the key under the same kid. The trusted key
+        // stays installed; the new one is not trusted on sight.
+        tokio::time::advance(Duration::from_secs(10)).await;
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        assert_eq!(t.key_changed, vec!["k-a".to_string()]);
+        assert!(t.key_replaced.is_empty());
+        assert_eq!(installed_byte(&install, "k-a"), Some(1));
+        assert_eq!(m.state_of("k-a"), Some(RotationState::Active));
+
+        // Seen again inside the window: still the old key.
+        tokio::time::advance(Duration::from_secs(30)).await;
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        assert!(t.is_empty(), "no new transition inside the window: {t:?}");
+        assert_eq!(installed_byte(&install, "k-a"), Some(1));
+
+        // Past the window: the new key replaces the old one.
+        tokio::time::advance(Duration::from_secs(31)).await;
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        assert_eq!(t.key_replaced, vec!["k-a".to_string()]);
+        assert_eq!(installed_byte(&install, "k-a"), Some(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rolled_back_key_change_is_never_trusted() {
+        let m = machine();
+        let retained = RetainedVerifiers::new();
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+
+        // A brief swap, rolled back before the window elapses.
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+        assert!(t.key_replaced.is_empty());
+        assert_eq!(installed_byte(&install, "k-a"), Some(1));
+
+        // Swapping again later starts a fresh window.
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        assert_eq!(t.key_changed, vec!["k-a".to_string()]);
+        assert!(t.key_replaced.is_empty());
+        assert_eq!(installed_byte(&install, "k-a"), Some(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retiring_kid_back_with_a_different_key_is_vetted_not_restored() {
+        let m = machine();
+        let retained = RetainedVerifiers::new();
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+        let _ = refresh(&m, &retained, HashMap::new());
+        assert_eq!(m.state_of("k-a"), Some(RotationState::Retiring));
+
+        // Back, but with a key that was never trusted: the old key keeps
+        // its grace window and the new one is not installed.
+        tokio::time::advance(Duration::from_secs(10)).await;
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        assert!(t.promoted.is_empty());
+        assert_eq!(t.key_changed, vec!["k-a".to_string()]);
+        assert_eq!(m.state_of("k-a"), Some(RotationState::Retiring));
+        assert_eq!(installed_byte(&install, "k-a"), Some(1));
+
+        // The new key persists past the pending window: trusted.
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        assert_eq!(t.key_replaced, vec!["k-a".to_string()]);
+        assert_eq!(m.state_of("k-a"), Some(RotationState::Active));
+        assert_eq!(installed_byte(&install, "k-a"), Some(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retiring_kid_with_unvetted_key_still_retires_on_time() {
+        let m = machine();
+        let retained = RetainedVerifiers::new();
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 1)]));
+        let _ = refresh(&m, &retained, HashMap::new());
+
+        // The grace window ends while a different key is still being
+        // vetted (it was first seen just before the deadline).
+        tokio::time::advance(Duration::from_secs(299)).await;
+        let _ = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        tokio::time::advance(Duration::from_secs(2)).await;
+        let (t, install) = refresh(&m, &retained, verifiers(&[("k-a", 2)]));
+        assert_eq!(t.retired, vec!["k-a".to_string()]);
+        assert!(install.is_empty(), "neither key may be installed");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn kid_only_observations_ignore_key_material() {
+        // `observe_refresh` sees names only, so it never reports a key
+        // change and keeps its earlier behaviour.
+        let m = machine();
+        let _ = m.observe_refresh(&observed(&["k-a"]), Instant::now());
+        tokio::time::advance(Duration::from_secs(61)).await;
+        let t = m.observe_refresh(&observed(&["k-a"]), Instant::now());
+        assert_eq!(t.promoted, vec!["k-a".to_string()]);
+        let install = m.filter_for_install(verifiers(&[("k-a", 7)]), &HashMap::new());
+        assert_eq!(installed_byte(&install, "k-a"), Some(7));
+    }
+
+    #[test]
+    fn replace_all_drops_everything_not_installed() {
+        let cache = RetainedVerifiers::new();
+        cache.upsert(&verifiers(&[("k-a", 1), ("k-b", 1)]));
+        cache.replace_all(&verifiers(&[("k-b", 2)]));
+        let snapshot = cache.snapshot();
+        assert!(!snapshot.contains_key("k-a"));
+        assert_eq!(installed_byte(&snapshot, "k-b"), Some(2));
     }
 }

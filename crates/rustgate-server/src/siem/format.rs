@@ -122,6 +122,7 @@ const SEVERITY: &[(&str, u8)] = &[
     ("hw_identity.loaded", 3),
     ("jwks.key_added", 3),
     ("jwks.key_removed", 3),
+    ("jwks.key_replaced", 3),
     ("mesh.no_route_to_destination", 3),
     ("mesh.ttl_expired", 3),
     ("message.dropped", 3),

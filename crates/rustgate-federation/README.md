@@ -334,7 +334,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-578 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+587 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -606,13 +606,21 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>jwks_rotation</code> (<code>src/jwks_rotation.rs</code>, <code>cfg(feature = "jwks")</code>): 15 functions</summary>
+<summary><code>jwks_rotation</code> (<code>src/jwks_rotation.rs</code>, <code>cfg(feature = "jwks")</code>): 24 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`key_fingerprint`](src/jwks_rotation.rs) | fn |  | private | Fingerprint `verifier` for `KidEntry::key`. |
+| [`changed_key`](src/jwks_rotation.rs) | fn |  | private | The newly seen key, when it differs from the key the entry vetted. |
+| [`fresh`](src/jwks_rotation.rs) | method | `KidEntry` | private | An entry entering `state` at `now`, vetting or trusting `key`. |
 | [`fmt`](src/jwks_rotation.rs) | trait impl method | `Debug for RotationStateMachine` | trait |  |
 | [`new`](src/jwks_rotation.rs) | method | `RotationStateMachine` | pub | Build a fresh, empty state machine. |
 | [`observe_refresh`](src/jwks_rotation.rs) | method | `RotationStateMachine` | pub | Drive the state machine forward with the set of `kid`s observed in this refresh's JWKS response. |
+| [`observe_refresh_verifiers`](src/jwks_rotation.rs) | method | `RotationStateMachine` | pub | Drive the state machine forward with this refresh's verifiers, keyed by `kid`, comparing each key against the key the state machine vetted for that kid. |
+| [`observe`](src/jwks_rotation.rs) | method | `RotationStateMachine` | private | Shared transition logic for `Self::observe_refresh` and `Self::observe_refresh_verifiers`. |
+| [`replacement_vetted`](src/jwks_rotation.rs) | method | `RotationStateMachine` | private | Whether `new_key` has passed the pending check as a replacement for the key `entry` trusts: seen before, and first seen at least `pending_window` ago. |
+| [`track_replacement`](src/jwks_rotation.rs) | method | `RotationStateMachine` | private | The replacement to record for `new_key`: the existing one when it is the same key, so its window keeps running, otherwise a new one starting now (reported in `RefreshTransitions::key_changed`). |
+| [`retire_if_grace_elapsed`](src/jwks_rotation.rs) | method | `RotationStateMachine` | private | `entry` moved to Retired when its grace window has elapsed by `now` (reported in `RefreshTransitions::retired`), otherwise unchanged. |
 | [`filter_for_install`](src/jwks_rotation.rs) | method | `RotationStateMachine` | pub | Compute the verifier subset that should be installed into `JwtAuthority::install_external_verifiers` given the supplied `next` map (the parsed JWKS response, keyed by kid). |
 | [`advance_grace`](src/jwks_rotation.rs) | method | `RotationStateMachine` | pub | Advance only the time-based Retiring → Retired transitions, without a fresh JWKS observation. |
 | [`state_of`](src/jwks_rotation.rs) | method | `RotationStateMachine` | pub | Look up the lifecycle state of a `kid`. |
@@ -623,6 +631,7 @@ No functions: this module only declares types, constants or child modules.
 | [`install_on_authority`](src/jwks_rotation.rs) | fn |  | pub | Install a `RotationStateMachine` as the kid-used hook on a `JwtAuthority`. |
 | [`new`](src/jwks_rotation.rs) | method | `RetainedVerifiers` | pub | Construct an empty retained-verifier cache. |
 | [`upsert`](src/jwks_rotation.rs) | method | `RetainedVerifiers` | pub | Update the cache with the freshly-fetched verifier set, adding entries for newly-observed kids and dropping entries for kids the state machine has Retired. |
+| [`replace_all`](src/jwks_rotation.rs) | method | `RetainedVerifiers` | pub | Replace the whole cache with `installed`, the verifier set just installed. |
 | [`forget`](src/jwks_rotation.rs) | method | `RetainedVerifiers` | pub | Drop a kid from the cache. |
 | [`snapshot`](src/jwks_rotation.rs) | method | `RetainedVerifiers` | pub | Snapshot of the retained verifier map, used by `RotationStateMachine::filter_for_install`. |
 
