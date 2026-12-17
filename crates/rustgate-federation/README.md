@@ -142,6 +142,7 @@ flowchart LR
   c_m_20_lib_20_error["error"]
   c_m_20_lib_20_ha["ha<br/>cfg(feature = #quot;ha#quot;)"]
   c_m_20_lib_20_ha_3a__3a_claims["claims<br/>cfg(feature = #quot;ha#quot;)"]
+  c_m_20_lib_20_ha_3a__3a_kv__keys["kv_keys<br/>cfg(feature = #quot;ha#quot;)"]
   c_m_20_lib_20_ha_3a__3a_registry["registry<br/>cfg(feature = #quot;ha#quot;)"]
   c_m_20_lib_20_heartbeat["heartbeat"]
   c_m_20_lib_20_jwks["jwks"]
@@ -189,6 +190,7 @@ flowchart LR
   c_m_20_lib_20_ --> c_m_20_lib_20_error
   c_m_20_lib_20_ --> c_m_20_lib_20_ha
   c_m_20_lib_20_ha --> c_m_20_lib_20_ha_3a__3a_claims
+  c_m_20_lib_20_ha --> c_m_20_lib_20_ha_3a__3a_kv__keys
   c_m_20_lib_20_ha --> c_m_20_lib_20_ha_3a__3a_registry
   c_m_20_lib_20_ --> c_m_20_lib_20_heartbeat
   c_m_20_lib_20_ --> c_m_20_lib_20_jwks
@@ -240,7 +242,9 @@ flowchart LR
   c_m_20_lib_20_discovery_3a__3a_etcd -.-> c_m_20_lib_20_config
   c_m_20_lib_20_discovery_3a__3a_etcd -.-> c_m_20_lib_20_error
   c_m_20_lib_20_ha_3a__3a_claims -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ha_3a__3a_kv__keys -.-> c_m_20_lib_20_error
   c_m_20_lib_20_ha_3a__3a_registry -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ha_3a__3a_registry -.-> c_m_20_lib_20_ha_3a__3a_kv__keys
   c_m_20_lib_20_jwks -.-> c_m_20_lib_20_jwt
   c_m_20_lib_20_jwks__client -.-> c_m_20_lib_20_jwks__rotation
   c_m_20_lib_20_jwks__client -.-> c_m_20_lib_20_jwt
@@ -276,6 +280,7 @@ flowchart LR
   c_m_20_lib_20_store_3a__3a_file -.-> c_m_20_lib_20_error
   c_m_20_lib_20_store_3a__3a_kv -.-> c_m_20_lib_20_config
   c_m_20_lib_20_store_3a__3a_kv -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_store_3a__3a_kv -.-> c_m_20_lib_20_ha_3a__3a_kv__keys
   c_m_20_lib_20_store_3a__3a_kv -.-> c_m_20_lib_20_metrics
   c_m_20_lib_20_topology -.-> c_m_20_lib_20_config
   c_m_20_lib_20_topology -.-> c_m_20_lib_20_peer
@@ -325,8 +330,8 @@ flowchart LR
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_trust__store
   c_m_20_lib_20_api_3a__3a_helpers -.-> c_m_20_lib_20_api_3a__3a_types
   c_m_20_lib_20_api_3a__3a_types -.-> c_m_20_lib_20_config
-  class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_connector,c_m_20_lib_20_dedup,c_m_20_lib_20_error,c_m_20_lib_20_heartbeat,c_m_20_lib_20_jwks,c_m_20_lib_20_jwt,c_m_20_lib_20_manager,c_m_20_lib_20_peer,c_m_20_lib_20_provenance,c_m_20_lib_20_replay__buffer,c_m_20_lib_20_replay__persist,c_m_20_lib_20_store,c_m_20_lib_20_store_3a__3a_file,c_m_20_lib_20_topology,c_m_20_lib_20_trust__store,c_m_20_lib_20_v1,c_m_20_lib_20_v1_3a__3a_client,c_m_20_lib_20_v1_3a__3a_server,c_m_20_lib_20_v2,c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics transports
-  class c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics gated
+  class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_connector,c_m_20_lib_20_dedup,c_m_20_lib_20_error,c_m_20_lib_20_heartbeat,c_m_20_lib_20_jwks,c_m_20_lib_20_jwt,c_m_20_lib_20_manager,c_m_20_lib_20_peer,c_m_20_lib_20_provenance,c_m_20_lib_20_replay__buffer,c_m_20_lib_20_replay__persist,c_m_20_lib_20_store,c_m_20_lib_20_store_3a__3a_file,c_m_20_lib_20_topology,c_m_20_lib_20_trust__store,c_m_20_lib_20_v1,c_m_20_lib_20_v1_3a__3a_client,c_m_20_lib_20_v1_3a__3a_server,c_m_20_lib_20_v2,c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_kv__keys,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics transports
+  class c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_kv__keys,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics gated
   linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
@@ -334,7 +339,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-587 functions in 48 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+588 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -512,6 +517,15 @@ No functions: this module only declares types, constants or child modules.
 | [`adoption_jitter`](src/ha/claims.rs) | method | `ClaimManager` | pub | Compute a jitter delay for adoption (prevents thundering herd). |
 | [`refresh_claims`](src/ha/claims.rs) | async fn |  | private | Refresh all active claims by re-putting them to reset TTL. |
 | [`watch_expired_claims`](src/ha/claims.rs) | async fn |  | private | Watch for expired/deleted claims and fire adoption callbacks. |
+
+</details>
+
+<details>
+<summary><code>ha::kv_keys</code> (<code>src/ha/kv_keys.rs</code>, <code>cfg(feature = "ha")</code>): 1 function</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`all_keys`](src/ha/kv_keys.rs) | async fn |  | pub(crate) | Every key that currently has a message in `kv`'s stream. |
 
 </details>
 
@@ -933,7 +947,6 @@ No functions: this module only declares types, constants or child modules.
 | [`fmt`](src/store/kv.rs) | trait impl method | `Debug for KvStore` | trait |  |
 | [`new`](src/store/kv.rs) | async method | `KvStore` | pub | Create a new KV store and initialize the NATS KV bucket. |
 | [`init`](src/store/kv.rs) | async method | `KvStore` | pub | Perform the initial load from KV and start background tasks. |
-| [`load_from_kv`](src/store/kv.rs) | async method | `KvStore` | private | Load all entries from the KV bucket into the local cache. |
 | [`put_kv`](src/store/kv.rs) | method | `KvStore` | private | Write a federate to the KV bucket (SEC-4: retried, failure-surfaced). |
 | [`delete_kv`](src/store/kv.rs) | method | `KvStore` | private | Delete a federate from the KV bucket (SEC-4: retried, failure-surfaced). |
 | [`stop`](src/store/kv.rs) | method | `KvStore` | pub | Stop background tasks. |
@@ -952,7 +965,8 @@ No functions: this module only declares types, constants or child modules.
 | [`update_stats`](src/store/kv.rs) | trait impl method | `FederateStore for KvStore` | trait |  |
 | [`count`](src/store/kv.rs) | trait impl method | `FederateStore for KvStore` | trait |  |
 | [`write_with_retry`](src/store/kv.rs) | async fn |  | private | Retry an async KV write up to `max_attempts` times with exponential backoff between attempts. |
-| [`watch_loop`](src/store/kv.rs) | async fn |  | private | Watch loop: receives KV mutations and updates the local cache. |
+| [`watch_loop`](src/store/kv.rs) | async fn |  | private | Watch loop: applies every KV entry the watch delivers to the local cache. |
+| [`apply_change`](src/store/kv.rs) | fn |  | private | Apply one KV change to the cache unless a newer one for the same key has already been applied. |
 | [`stats_flush_loop`](src/store/kv.rs) | async fn |  | private | Periodically flush batched statistics to the KV store. |
 | [`flush_stats`](src/store/kv.rs) | fn |  | private | Flush pending statistics to KV. |
 

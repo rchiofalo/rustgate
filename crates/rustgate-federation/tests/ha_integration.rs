@@ -11,11 +11,15 @@
 #![allow(clippy::panic, clippy::unwrap_used)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use async_nats::jetstream::kv::Store;
 use rustgate_core::PeerId;
 use rustgate_federation::ha::claims::ClaimManager;
 use rustgate_federation::ha::registry::{ConnectionInfo, ConnectionRegistry, Direction, PodInfo};
+use rustgate_federation::store::FederateStore;
+use rustgate_federation::store::kv::KvStore;
 use rustgate_test_utils::require_nats;
 
 /// F-113: helper that constructs a typed [`PeerId`] for HA tests so the
@@ -33,14 +37,13 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Poll `list_connections` until `done` accepts the listing, bounded by
 /// [`LIST_TIMEOUT`], and return that listing.
 ///
-/// A single `list_connections` call is not a reliable snapshot. It scans
-/// the bucket with async-nats `Store::keys()`, which silently omits any key
-/// re-put while the scan runs (the server stops counting that key in
-/// `pending`, and the scan ends at `pending == 0`; see #1924). The
-/// registry's own refresh loop re-puts every registration, so a listing
-/// that overlaps a refresh can come back short. Load only makes the
-/// overlap more likely. A later scan sees every key, so the tests wait for
-/// the listing to converge rather than asserting on one scan.
+/// These waits date from when `list_connections` scanned with async-nats
+/// `Store::keys()`, which omitted any key re-put during the scan (#1924);
+/// the registry's refresh loop re-puts every registration, so a listing
+/// could come back short. It now lists keys from the stream state and
+/// `list_connections_includes_a_registration_re_put_during_the_listing`
+/// pins that. Waiting for the listing to converge stays as a guard: it
+/// costs nothing when the first scan is already right.
 async fn wait_for_listing(
     cr: &ConnectionRegistry,
     what: &str,
@@ -65,10 +68,9 @@ async fn wait_for_listing(
 }
 
 /// Scans in a row that must show the expected set before a wait accepts
-/// it. A short scan only ever *omits* a key, and only when a re-put
-/// overlaps that scan (the refresh loop re-puts every 10 s). So a single
-/// matching scan could hide a key that should be gone; three in a row,
-/// 50 ms apart, cannot.
+/// it. With the old `Store::keys()` scan, a short listing could hide a key
+/// that should be gone (#1924); three matching scans in a row, 50 ms
+/// apart, could not. Kept as a guard alongside [`wait_for_listing`].
 const CONFIRMING_SCANS: usize = 3;
 
 /// Wait until `list_connections` shows exactly the `pod.peer` keys in
@@ -105,8 +107,8 @@ async fn wait_for_connections(cr: &ConnectionRegistry, expected: &[&str]) -> Vec
 
 /// Wait until `list_pods`' per-pod connection counts match `expected`
 /// (`(pod id, connections)`) on [`CONFIRMING_SCANS`] consecutive scans.
-/// `list_pods` aggregates one `list_connections` scan, so it can
-/// under-count the same way.
+/// `list_pods` aggregates one `list_connections` scan, so it shares that
+/// guard.
 async fn wait_for_pods(cr: &ConnectionRegistry, expected: &[(&str, usize)]) -> Vec<PodInfo> {
     let mut want: Vec<(String, usize)> = expected
         .iter()
@@ -743,4 +745,107 @@ async fn registry_stores_fencing_token() {
     assert_eq!(inbound.fencing_token, None);
 
     cr.stop().await;
+}
+
+// ── Listings while a key is re-put (#1924) ──────────────────────
+
+/// Listings or loads per test below. `Store::keys()` dropped the re-put
+/// key from about 1 scan in 40 here (#1924), so going back to it fails
+/// these tests on almost every run.
+const CHURN_ROUNDS: usize = 300;
+
+/// Re-put `key` with its current value, back to back, until `stop` is set.
+fn churn(kv: Store, key: &'static str, stop: Arc<AtomicBool>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        while !stop.load(Ordering::Relaxed) {
+            if let Ok(Some(value)) = kv.get(key).await {
+                let _ = kv.put(key, value).await;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+}
+
+#[tokio::test]
+async fn list_connections_includes_a_registration_re_put_during_the_listing() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+
+    let cr = ConnectionRegistry::new(js.clone(), "pod-a".into())
+        .await
+        .expect("create registry");
+    for peer in ["peer-1", "peer-2", "peer-3"] {
+        cr.register(&pid(peer), Direction::Outbound, None)
+            .await
+            .expect("register");
+    }
+
+    // The refresh loop re-puts every registration; this does the same to
+    // one of them, continuously, so every listing overlaps a re-put.
+    let kv = js
+        .get_key_value("federation-connections")
+        .await
+        .expect("open connections bucket");
+    let stop = Arc::new(AtomicBool::new(false));
+    let churner = churn(kv, "pod-a.peer-1", Arc::clone(&stop));
+
+    let mut short = Vec::new();
+    for round in 0..CHURN_ROUNDS {
+        let conns = cr.list_connections().await.expect("list connections");
+        if conns.len() != 3 {
+            short.push((round, conns.len()));
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    churner.await.expect("churn task");
+
+    assert!(
+        short.is_empty(),
+        "{} of {CHURN_ROUNDS} listings missed a registration (round, count): {short:?}",
+        short.len()
+    );
+}
+
+#[tokio::test]
+async fn kv_store_init_loads_a_federate_re_put_during_the_load() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+
+    // Creates the bucket.
+    let _bucket_owner = KvStore::new(js.clone()).await.expect("create store");
+    let kv = js
+        .get_key_value("federation-peers")
+        .await
+        .expect("open federates bucket");
+    for id in ["f1", "f2", "f3"] {
+        let value = format!(
+            r#"{{"id":"{id}","address":"{id}.example:8089","groups":[],"enabled":true,"is_outbound":true}}"#
+        );
+        let _ = kv.put(id, value.into()).await.expect("seed federate");
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let churner = churn(kv, "f1", Arc::clone(&stop));
+
+    let mut short = Vec::new();
+    for round in 0..CHURN_ROUNDS {
+        let mut store = KvStore::new(js.clone()).await.expect("create store");
+        store.init().await.expect("init");
+        // Checked as soon as `init` returns: a load that missed `f1` only
+        // catches up on a later write, which is what #1924 is about.
+        let mut ids: Vec<String> = store.list().into_iter().map(|f| f.id).collect();
+        store.stop();
+        ids.sort();
+        if ids != ["f1", "f2", "f3"] {
+            short.push((round, ids));
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    churner.await.expect("churn task");
+
+    assert!(
+        short.is_empty(),
+        "{} of {CHURN_ROUNDS} loads missed a federate (round, loaded): {short:?}",
+        short.len()
+    );
 }
