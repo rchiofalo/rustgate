@@ -237,30 +237,25 @@ impl ConnectionRegistry {
     }
 
     /// List all active connections across all pods.
+    ///
+    /// Keys come from the bucket's stream state, not from `Store::keys()`,
+    /// which can omit a registration the refresh loop re-puts during the
+    /// scan (#1924). A registration deleted or expired between the listing
+    /// and its read is left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage error if the bucket's keys cannot be listed.
     pub async fn list_connections(&self) -> Result<Vec<ConnectionInfo>> {
         let mut connections = Vec::new();
-
-        let mut keys = Vec::new();
-        {
-            use futures::StreamExt;
-            let mut key_stream = self.kv.keys().await.map_err(|e| {
-                FederationError::storage(format!("failed to list connection keys: {e}"))
-            })?;
-            while let Some(result) = key_stream.next().await {
-                if let Ok(key) = result {
-                    keys.push(key);
-                }
-            }
-        }
-
-        for key in keys {
+        for key in super::kv_keys::all_keys(&self.kv).await? {
             if let Ok(Some(entry)) = self.kv.entry(&key).await
+                && entry.operation == async_nats::jetstream::kv::Operation::Put
                 && let Ok(info) = serde_json::from_slice::<ConnectionInfo>(&entry.value)
             {
                 connections.push(info);
             }
         }
-
         Ok(connections)
     }
 
