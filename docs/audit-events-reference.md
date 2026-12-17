@@ -1,7 +1,7 @@
 # Audit Events Reference
 
 This is the canonical catalogue of every audit event rustgate emits.
-**114 event types across 36 domains**. Most are registered in
+**115 event types across 36 domains**. Most are registered in
 `crates/rustgate-core/src/audit.rs` and emitted via the `audit!` macro
 to the `audit` tracing target at `INFO` level. The rest — the ACL,
 configuration-reload and mission-package events — are logged straight
@@ -89,7 +89,7 @@ For trace spans, see [observability.md](observability.md).
 20. [`position_replay` — replay rate limits](#position_replay--replay-rate-limits) (1)
 21. [`security` & `quota` — rate limits & tenant throughput](#security--quota--rate-limits--tenant-throughput) (3)
 22. [`tenant` — label-cardinality protection](#tenant--label-cardinality-protection) (1)
-23. [`jwks` — JWKS rotation](#jwks--jwks-rotation) (4)
+23. [`jwks` — JWKS rotation](#jwks--jwks-rotation) (5)
 24. [`jwt` — token verification](#jwt--token-verification) (1)
 25. [`spiffe` — SPIFFE X.509-SVID refresh](#spiffe--spiffe-x509-svid-refresh) (1)
 26. [`hw_identity` — hardware identity backends](#hw_identity--hardware-identity-backends) (3)
@@ -402,7 +402,7 @@ tenant-ID injection attempts.
 ## `jwks` — JWKS rotation
 
 JSON Web Key Set rotation lifecycle for federation JWT verification.
-Every `kid` addition / removal is recorded for forensic
+Every `kid` addition, removal and key replacement is recorded for forensic
 reconstruction of "what key signed this JWT at this time".
 
 | Event | Fields | Purpose |
@@ -411,6 +411,7 @@ reconstruction of "what key signed this JWT at this time".
 | `jwks.refresh_failed` | `url`, `reason`, `action`, `result` | JWKS HTTP fetch failed. |
 | `jwks.key_added` | `url`, `kid`, `alg`, `action`, `result` | New `kid` registered with the JWT verifier. |
 | `jwks.key_removed` | `url`, `kid`, `action`, `result` | Previously known `kid` no longer advertised — removed from verifier. |
+| `jwks.key_replaced` | `url`, `kid`, `action`, `result` | Known `kid` now trusted with a different key, after the new key passed the pending window. |
 
 ## `jwt` — token verification
 

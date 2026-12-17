@@ -182,7 +182,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-284 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+285 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -205,7 +205,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>audit</code> (<code>src/audit.rs</code>): 111 functions</summary>
+<summary><code>audit</code> (<code>src/audit.rs</code>): 112 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -301,6 +301,7 @@ No functions: this module only declares types, constants or child modules.
 | [`jwks_refresh_failed`](src/audit.rs) | fn |  | pub | Record a failed JWKS refresh from a remote endpoint. |
 | [`jwks_key_added`](src/audit.rs) | fn |  | pub | Record a key being added to the active JWKS verifier registry. |
 | [`jwks_key_removed`](src/audit.rs) | fn |  | pub | Record a key being removed from the active JWKS verifier registry. |
+| [`jwks_key_replaced`](src/audit.rs) | fn |  | pub | Record a JWKS `kid` switching to a different trusted key. |
 | [`jwt_using_retiring_kid`](src/audit.rs) | fn |  | pub | Record a JWT that successfully verified against a `kid` whose rotation-state has been demoted to **Retiring** by the JWKS rotation- window state machine (closes #952). |
 | [`message_delivered`](src/audit.rs) | fn |  | pub | Record a per-recipient delivery confirmation for chain-of-custody audit trails (closes #854). |
 | [`message_dropped`](src/audit.rs) | fn |  | pub | Record a per-recipient delivery drop for chain-of-custody audit trails (closes #854). |

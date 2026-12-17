@@ -65,10 +65,11 @@
 //! See the module docs on `jwks_rotation` for the transition
 //! table.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rustgate_core::sanitize::sanitize_for_log;
 use rustgate_core::tasks::SubsystemHandle;
 use rustgate_core::{audit, b64};
 use serde::{Deserialize, Serialize};
@@ -573,21 +574,31 @@ pub async fn refresh_once_with_rotation(
 
     // Drive the state machine: every observed kid becomes a Pending /
     // Active observation; missing kids transition Active → Retiring or
-    // Retiring → Retired as appropriate.
-    let observed: HashSet<String> = next.keys().cloned().collect();
-    let transitions = rotation.observe_refresh(&observed, Instant::now());
+    // Retiring → Retired as appropriate, and a known kid advertising a
+    // different key has that key vetted before it is trusted.
+    let transitions = rotation.observe_refresh_verifiers(&next, Instant::now());
 
-    // Cache freshly-fetched verifiers so that Retiring kids that
-    // dropped out of `next` keep verifying during the grace window.
-    retained.upsert(&next);
-    for kid in &transitions.retired {
-        retained.forget(kid);
+    // Compute the install set: Active kids whose key is the vetted one,
+    // plus Retiring kids and Active kids awaiting a vetted key, served
+    // from the retained cache with the key they were trusted with.
+    // Pending, Retired and untracked kids are filtered out.
+    let install = rotation.filter_for_install(next, &retained.snapshot());
+
+    // The retained cache holds exactly what is installed, so a key that
+    // was never trusted cannot be installed from it later, as the
+    // refresh-failure path does.
+    retained.replace_all(&install);
+
+    for kid in &transitions.key_changed {
+        warn!(
+            url = %config.url,
+            kid = %sanitize_for_log(kid),
+            "jwks advertises a different key under a known kid; holding it until it passes the pending window"
+        );
     }
-
-    // Compute the install set: Active kids from `next` plus Retiring
-    // kids from the retained cache. Pending and Retired kids are
-    // filtered out by `filter_for_install`.
-    let install = rotation.filter_for_install(next.clone(), &retained.snapshot());
+    for kid in &transitions.key_replaced {
+        audit::jwks_key_replaced(&config.url, kid);
+    }
 
     // Diff: emit add/remove audit events against the installed set so
     // SIEM rules see the same set the verifier path serves. The diff
@@ -845,6 +856,107 @@ mod tests {
     #![allow(clippy::panic, clippy::unwrap_used)]
 
     use super::*;
+
+    /// A JWKS document with one EdDSA key per `(kid, byte)`, the key
+    /// bytes all `byte`. The verifier registry stores Ed25519 keys as
+    /// raw bytes, so no real key pair is needed.
+    fn jwks_body(keys: &[(&str, u8)]) -> serde_json::Value {
+        let keys: Vec<serde_json::Value> = keys
+            .iter()
+            .map(|(kid, byte)| {
+                serde_json::json!({
+                    "kty": "OKP",
+                    "kid": kid,
+                    "alg": "EdDSA",
+                    "crv": "Ed25519",
+                    "x": b64::encode_url_safe([*byte; 32]),
+                    "use": "sig"
+                })
+            })
+            .collect();
+        serde_json::json!({ "keys": keys })
+    }
+
+    /// The refresh-failure install is recomputed from the retained cache.
+    /// A kid that appeared once and was withdrawn while still Pending was
+    /// never trusted, so an outage must not install it from that cache.
+    #[tokio::test]
+    async fn refresh_failure_never_installs_a_kid_pruned_while_pending() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let mock = MockServer::start().await;
+        let config = JwksConfig {
+            url: format!("{}/jwks.json", mock.uri()),
+            refresh_min: MIN_REFRESH_INTERVAL,
+            refresh_max: MAX_REFRESH_INTERVAL,
+            allow_hs256: false,
+            pending_window: Duration::from_millis(100),
+            retiring_window: Duration::from_millis(100),
+        };
+        rustgate_core::tls_provider::ensure_default();
+        let client = reqwest::Client::new();
+        let authority = Arc::new(
+            JwtAuthority::new(
+                b"this-is-32-bytes-test-key-aaaaaa".to_vec(),
+                "rustgate-test",
+            )
+            .unwrap(),
+        );
+        let rotation = Arc::new(RotationStateMachine::new(
+            config.pending_window,
+            config.retiring_window,
+            config.url.clone(),
+        ));
+        let retained = Arc::new(RetainedVerifiers::new());
+        let mut current = HashMap::new();
+        let windows_elapse = Duration::from_millis(150);
+
+        for (keys, wait) in [
+            // k-b is seen, then promoted once its window has passed.
+            (&[("k-b", 1)][..], Some(windows_elapse)),
+            // k-a appears once, alongside the now trusted k-b ...
+            (&[("k-a", 1), ("k-b", 1)][..], None),
+            // ... and both are withdrawn: k-a is pruned, k-b retires.
+            (&[][..], Some(windows_elapse)),
+        ] {
+            mock.reset().await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(jwks_body(keys)))
+                .mount(&mock)
+                .await;
+            let _ = refresh_once_with_rotation(
+                &client,
+                &config,
+                &authority,
+                &rotation,
+                &retained,
+                &mut current,
+            )
+            .await
+            .unwrap();
+            if let Some(wait) = wait {
+                tokio::time::sleep(wait).await;
+            }
+        }
+        assert_eq!(authority.external_verifier_kids(), vec!["k-b".to_string()]);
+
+        // The JWKS endpoint is down when k-b's grace window ends.
+        advance_grace_on_refresh_failure(
+            &authority,
+            &rotation,
+            &retained,
+            &mut current,
+            &config.url,
+            Instant::now(),
+        );
+        assert!(
+            authority.external_verifier_kids().is_empty(),
+            "only trusted keys may be installed: {:?}",
+            authority.external_verifier_kids()
+        );
+        assert!(current.is_empty());
+    }
 
     #[test]
     fn validate_config_rejects_plain_http() {

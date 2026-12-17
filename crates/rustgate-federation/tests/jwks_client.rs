@@ -638,6 +638,96 @@ async fn mtls_to_jwks_server_uses_federation_trust_bundle() {
     rustgate_core::tasks::stop_subsystem("jwks-mtls-test", handle).await;
 }
 
+// ── Key swapped under a known kid waits for the pending window ────
+
+/// The JWKS keeps a trusted `kid` but publishes a different key under
+/// it. Tokens signed with the new key must not verify until that key
+/// has passed the same pending window a new `kid` must pass, and tokens
+/// signed with the trusted key keep verifying meanwhile.
+#[tokio::test]
+async fn key_swapped_under_known_kid_waits_for_the_pending_window() {
+    use rustgate_federation::jwks_client::refresh_once_with_rotation;
+    use rustgate_federation::jwks_rotation::{RetainedVerifiers, RotationStateMachine};
+
+    let (old_pkcs8, old_jwk) = fresh_ed25519_jwk("k-a");
+    let (new_pkcs8, new_jwk) = fresh_ed25519_jwk("k-a");
+    let mock = MockServer::start().await;
+    let config = JwksConfig {
+        url: format!("{}/jwks.json", mock.uri()),
+        refresh_min: Duration::from_secs(60),
+        refresh_max: Duration::from_secs(3600),
+        allow_hs256: false,
+        pending_window: Duration::from_millis(100),
+        retiring_window: Duration::from_secs(300),
+    };
+    rustgate_core::tls_provider::ensure_default();
+    let client = reqwest::Client::new();
+    let authority = fresh_authority();
+    let rotation = Arc::new(RotationStateMachine::new(
+        config.pending_window,
+        config.retiring_window,
+        config.url.clone(),
+    ));
+    let retained = Arc::new(RetainedVerifiers::new());
+    let mut current = HashMap::new();
+    let window_elapses = Duration::from_millis(150);
+
+    let old_jwt = mint_ed25519_jwt(&old_pkcs8, "k-a");
+    let new_jwt = mint_ed25519_jwt(&new_pkcs8, "k-a");
+    for (jwk, wait) in [
+        // The first key is vetted and trusted.
+        (&old_jwk, Some(window_elapses)),
+        (&old_jwk, None),
+        // The key under k-a changes: seen once, not trusted yet.
+        (&new_jwk, None),
+    ] {
+        mock.reset().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "keys": [jwk] })))
+            .mount(&mock)
+            .await;
+        let _ = refresh_once_with_rotation(
+            &client,
+            &config,
+            &authority,
+            &rotation,
+            &retained,
+            &mut current,
+        )
+        .await
+        .expect("refresh");
+        if let Some(wait) = wait {
+            tokio::time::sleep(wait).await;
+        }
+    }
+    let _ = authority
+        .validate(&old_jwt)
+        .expect("the trusted key keeps verifying while the new one is vetted");
+    let _ = authority
+        .validate(&new_jwt)
+        .expect_err("a changed key must not be trusted on sight");
+
+    // The new key is still published after the window: now it is trusted
+    // and the old one is not.
+    tokio::time::sleep(window_elapses).await;
+    let _ = refresh_once_with_rotation(
+        &client,
+        &config,
+        &authority,
+        &rotation,
+        &retained,
+        &mut current,
+    )
+    .await
+    .expect("refresh");
+    let _ = authority
+        .validate(&new_jwt)
+        .expect("the new key verifies once vetted");
+    let _ = authority
+        .validate(&old_jwt)
+        .expect_err("the replaced key must stop verifying");
+}
+
 // ── Test-only fetch helpers ────────────────────────────────────────
 //
 // `JwksClient::start` enforces HTTPS, but wiremock is HTTP-only. The

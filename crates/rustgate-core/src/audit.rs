@@ -2564,6 +2564,28 @@ pub fn jwks_key_removed(url: &str, kid: &str) {
     );
 }
 
+/// Record a JWKS `kid` switching to a different trusted key.
+///
+/// Emitted by the federation JWKS client when the upstream JWKS keeps a
+/// `kid` it already trusted but advertises a different key under it,
+/// and the new key has passed the same pending window a new `kid` must
+/// pass. From this event on, JWTs with this `kid` verify against the
+/// new key only. A key change rolled back before the window elapses
+/// never emits it.
+///
+/// Sanitization: `url` and `kid` are sanitized at the audit boundary.
+pub fn jwks_key_replaced(url: &str, kid: &str) {
+    let url = s(url);
+    let kid = s(kid);
+    audit!(
+        "jwks.key_replaced",
+        url = %url,
+        kid = %kid,
+        action = "replace_key",
+        result = "success"
+    );
+}
+
 /// Record a JWT that successfully verified against a `kid` whose
 /// rotation-state has been demoted to **Retiring** by the JWKS rotation-
 /// window state machine (closes #952).
