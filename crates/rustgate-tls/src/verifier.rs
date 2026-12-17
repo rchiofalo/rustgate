@@ -322,7 +322,10 @@ impl DynamicCertVerifier {
         root_store: Arc<RootCertStore>,
         crls: &[CertificateRevocationListDer<'static>],
     ) -> Result<Arc<dyn ClientCertVerifier>, Error> {
-        let mut builder = WebPkiClientVerifier::builder(root_store);
+        let mut builder = WebPkiClientVerifier::builder_with_provider(
+            root_store,
+            rustgate_core::tls_provider::process_provider(),
+        );
         if !crls.is_empty() {
             builder = builder.with_crls(crls.to_vec());
         }

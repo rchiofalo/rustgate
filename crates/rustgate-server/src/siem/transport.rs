@@ -79,7 +79,9 @@ pub(crate) fn client_config(
     if roots.is_empty() {
         anyhow::bail!("--siem-ca {} contains no certificates", ca.display());
     }
-    let builder = rustls::ClientConfig::builder().with_root_certificates(roots);
+    let builder = rustgate_core::tls_provider::client_config_builder()
+        .map_err(|e| anyhow::anyhow!("SIEM TLS client config: {e}"))?
+        .with_root_certificates(roots);
     let config = match cert_and_key {
         Some((cert, key)) => {
             let cert_pem = std::fs::read(cert).map_err(|e| {

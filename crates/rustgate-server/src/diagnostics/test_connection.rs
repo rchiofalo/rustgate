@@ -525,7 +525,8 @@ fn build_client_config(target: &TlsTarget) -> Result<rustls::ClientConfig, Strin
     let roots =
         rustgate_core::pem::parse_ca_store(&target.ca_pem).map_err(|e| format!("CA PEM: {e}"))?;
 
-    rustls::ClientConfig::builder()
+    rustgate_core::tls_provider::client_config_builder()
+        .map_err(|e| format!("rustls client config: {e}"))?
         .with_root_certificates(roots)
         .with_client_auth_cert(certs, key)
         .map_err(|e| format!("rustls client config: {e}"))

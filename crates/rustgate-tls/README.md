@@ -266,7 +266,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-194 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+195 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -297,7 +297,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>config</code> (<code>src/config.rs</code>): 24 functions</summary>
+<summary><code>config</code> (<code>src/config.rs</code>): 25 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -313,6 +313,7 @@ No functions: this module only declares types, constants or child modules.
 | [`build_dynamic_crl_verifier`](src/config.rs) | method | `TlsConfig` | pub | Build a hot-swappable client-cert verifier backed by `crl_store`. |
 | [`build_dynamic_crl_verifier_with_gate`](src/config.rs) | method | `TlsConfig` | pub | Like `build_dynamic_crl_verifier`, but attaches the opt-in fail-closed staleness gate (`crate::FailClosedGate`). |
 | [`build_reloadable_server_config`](src/config.rs) | method | `TlsConfig` | pub | Build a `rustls::ServerConfig` using a custom client certificate verifier and a dynamic certificate resolver. |
+| [`server_config_builder`](src/config.rs) | method | `TlsConfig` | private | A server config builder on the process-default crypto provider, offering the protocol versions `--tls-min-version` allows. |
 | [`client_ca_store`](src/config.rs) | method | `TlsConfig` | pub | Get a reference to the client CA root store. |
 | [`validate_crl_file`](src/config.rs) | method | `TlsConfig` | pub | Re-read and validate a CRL PEM file from disk. |
 | [`crls`](src/config.rs) | method | `TlsConfig` | pub | Get a clone of the loaded CRLs. |

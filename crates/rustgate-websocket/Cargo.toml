@@ -24,7 +24,7 @@ default = []
 metrics = ["dep:prometheus", "dep:rustgate-metrics"]
 
 [dependencies]
-rustgate-core = { workspace = true }
+rustgate-core = { workspace = true, features = ["tls-provider"] }
 rustgate-cot = { workspace = true }
 rustgate-metrics = { workspace = true, optional = true }
 rustgate-resilience = { workspace = true }

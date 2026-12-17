@@ -107,7 +107,8 @@ fn build_client_tls_no_cert(ca_pem: &str) -> rustls::ClientConfig {
             .add(cert.expect("parse ca cert"))
             .expect("add ca cert");
     }
-    rustls::ClientConfig::builder()
+    rustgate_core::tls_provider::client_config_builder()
+        .expect("TLS protocol versions")
         .with_root_certificates(root_store)
         .with_no_client_auth()
 }
