@@ -65,11 +65,15 @@ fn spawn_tls_server(server_cert: &str, server_key: &str, ca: &str) -> String {
     for cert in rustgate_test_utils::tls::parse_certs(ca) {
         roots.add(cert).expect("add CA cert");
     }
-    let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
-        .build()
-        .expect("client verifier");
+    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(roots),
+        rustgate_core::tls_provider::process_provider(),
+    )
+    .build()
+    .expect("client verifier");
 
-    let server_config = rustls::ServerConfig::builder()
+    let server_config = rustgate_core::tls_provider::server_config_builder()
+        .expect("TLS protocol versions")
         .with_client_cert_verifier(verifier)
         .with_single_cert(server_certs, server_key)
         .expect("server config");

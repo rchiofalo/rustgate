@@ -177,16 +177,15 @@ impl TlsConfig {
         &self,
         verifier: Arc<dyn ClientCertVerifier>,
     ) -> Result<rustls::ServerConfig> {
-        let mut config = rustls::ServerConfig::builder_with_protocol_versions(
-            self.tls_min_version.protocol_versions(),
-        )
-        .with_client_cert_verifier(verifier)
-        .with_single_cert(self.server_certs.clone(), self.server_key.clone_key())
-        .map_err(|e| {
-            RustgateError::from(ConfigError::Other(format!(
-                "invalid server certificate: {e}"
-            )))
-        })?;
+        let mut config = self
+            .server_config_builder()?
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(self.server_certs.clone(), self.server_key.clone_key())
+            .map_err(|e| {
+                RustgateError::from(ConfigError::Other(format!(
+                    "invalid server certificate: {e}"
+                )))
+            })?;
 
         // Disable TLS session resumption. The rustls default caches 256 sessions,
         // allowing resumed connections to skip client certificate re-validation.
@@ -205,7 +204,10 @@ impl TlsConfig {
     /// for example when combining it with a custom certificate resolver via
     /// [`build_reloadable_server_config`](Self::build_reloadable_server_config).
     pub fn build_default_verifier(&self) -> Result<Arc<dyn ClientCertVerifier>> {
-        let mut verifier_builder = WebPkiClientVerifier::builder(self.client_ca_store.clone());
+        let mut verifier_builder = WebPkiClientVerifier::builder_with_provider(
+            self.client_ca_store.clone(),
+            rustgate_core::tls_provider::process_provider(),
+        );
 
         if !self.crls.is_empty() {
             verifier_builder = verifier_builder.with_crls(self.crls.clone());
@@ -284,15 +286,31 @@ impl TlsConfig {
         verifier: Arc<dyn ClientCertVerifier>,
         resolver: Arc<dyn rustls::server::ResolvesServerCert>,
     ) -> Result<rustls::ServerConfig> {
-        let mut config = rustls::ServerConfig::builder_with_protocol_versions(
-            self.tls_min_version.protocol_versions(),
-        )
-        .with_client_cert_verifier(verifier)
-        .with_cert_resolver(resolver);
+        let mut config = self
+            .server_config_builder()?
+            .with_client_cert_verifier(verifier)
+            .with_cert_resolver(resolver);
 
         config.session_storage = Arc::new(NoServerSessionStorage {});
 
         Ok(config)
+    }
+
+    /// A server config builder on the process-default crypto provider,
+    /// offering the protocol versions `--tls-min-version` allows.
+    ///
+    /// Fails, where the deprecated `builder_with_protocol_versions` panicked,
+    /// if the provider has no cipher suite for any of those versions.
+    fn server_config_builder(
+        &self,
+    ) -> Result<rustls::ConfigBuilder<rustls::ServerConfig, rustls::WantsVerifier>> {
+        rustls::ServerConfig::builder_with_provider(rustgate_core::tls_provider::process_provider())
+            .with_protocol_versions(self.tls_min_version.protocol_versions())
+            .map_err(|e| {
+                RustgateError::from(ConfigError::Other(format!(
+                    "unsupported TLS protocol versions: {e}"
+                )))
+            })
     }
 
     /// Get a reference to the client CA root store.

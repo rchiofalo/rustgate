@@ -24,7 +24,7 @@ ocsp = ["dep:ocsp-stapler", "dep:lru", "dep:rasn-ocsp"]
 spiffe = ["dep:spiffe"]
 
 [dependencies]
-rustgate-core = { workspace = true, features = ["pem"] }
+rustgate-core = { workspace = true, features = ["pem", "tls-provider"] }
 arc-swap = { workspace = true }
 parking_lot = { workspace = true }
 rustls = { workspace = true }

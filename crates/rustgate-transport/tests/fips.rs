@@ -308,6 +308,49 @@ async fn fips_server_config_reports_fips() {
     server_handle.abort();
 }
 
+/// Every config the workspace builds names its provider explicitly
+/// (rustls 0.23.49). Pin that each one is the installed FIPS provider, not
+/// one a call site picked: the listener's server config and verifier, and
+/// the shared client and server builders.
+#[test]
+fn explicit_provider_configs_use_the_fips_provider() {
+    ensure_fips();
+    let ca = TestCa::new("FIPS Provider CA");
+    let server_cert = ca.issue_server_cert("localhost", &["localhost"]);
+    let tls_config = TlsConfig::from_pem(&server_cert.cert_pem, &server_cert.key_pem, &ca.cert_pem)
+        .expect("tls config");
+
+    let installed = rustls::crypto::CryptoProvider::get_default().expect("installed provider");
+    assert!(Arc::ptr_eq(
+        installed,
+        &rustgate_core::tls_provider::process_provider()
+    ));
+
+    let verifier = tls_config.build_default_verifier().expect("verifier");
+    let server = tls_config
+        .build_server_config_with_verifier(verifier)
+        .expect("server config");
+    assert!(Arc::ptr_eq(server.crypto_provider(), installed));
+    assert!(server.crypto_provider().fips());
+
+    let client = rustgate_core::tls_provider::client_config_builder()
+        .expect("client builder")
+        .with_root_certificates(rustls::RootCertStore::empty())
+        .with_no_client_auth();
+    assert!(Arc::ptr_eq(client.crypto_provider(), installed));
+    assert!(client.fips());
+
+    let server = rustgate_core::tls_provider::server_config_builder()
+        .expect("server builder")
+        .with_no_client_auth()
+        .with_single_cert(
+            rustgate_test_utils::tls::parse_certs(&server_cert.cert_pem),
+            rustgate_test_utils::tls::parse_key(&server_cert.key_pem),
+        )
+        .expect("server config");
+    assert!(server.fips());
+}
+
 /// Verify the FIPS crypto provider does not offer ChaCha20-Poly1305 cipher
 /// suites. ChaCha20 is not NIST-approved and must be excluded from the FIPS
 /// provider's cipher suite list.

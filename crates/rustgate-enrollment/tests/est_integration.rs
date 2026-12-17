@@ -107,7 +107,8 @@ impl EstTestEnv {
             root_store.add(cert).expect("add CA cert to root store");
         }
 
-        let tls_config = rustls::ClientConfig::builder()
+        let tls_config = rustgate_core::tls_provider::client_config_builder()
+            .expect("TLS protocol versions")
             .with_root_certificates(root_store)
             .with_no_client_auth();
 

@@ -385,7 +385,8 @@ fn build_config_with_hostname_verify(
     certs: Vec<CertificateDer<'static>>,
     key: PrivateKeyDer<'static>,
 ) -> Result<rustls::ClientConfig> {
-    rustls::ClientConfig::builder()
+    rustgate_core::tls_provider::client_config_builder()
+        .map_err(|e| FederationError::tls("unsupported TLS protocol versions", e))?
         .with_root_certificates(root_store)
         .with_client_auth_cert(certs, key)
         .map_err(|e| FederationError::tls("invalid client certificate", e))
@@ -404,7 +405,8 @@ fn build_config_no_hostname_verify(
 ) -> Result<rustls::ClientConfig> {
     let verifier = NoHostnameVerifier::new(root_store);
 
-    let config = rustls::ClientConfig::builder()
+    let config = rustgate_core::tls_provider::client_config_builder()
+        .map_err(|e| FederationError::tls("unsupported TLS protocol versions", e))?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(verifier))
         .with_client_auth_cert(certs, key)
@@ -447,10 +449,12 @@ impl rustls::client::danger::ServerCertVerifier for NoHostnameVerifier {
         // We catch only the hostname mismatch error and allow it through,
         // while all other errors (bad chain, expired, untrusted CA, etc.)
         // are propagated normally.
-        let webpki_verifier =
-            rustls::client::WebPkiServerVerifier::builder(Arc::clone(&self.roots))
-                .build()
-                .map_err(|e| rustls::Error::General(format!("verifier build error: {e}")))?;
+        let webpki_verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+            Arc::clone(&self.roots),
+            rustgate_core::tls_provider::process_provider(),
+        )
+        .build()
+        .map_err(|e| rustls::Error::General(format!("verifier build error: {e}")))?;
 
         match webpki_verifier.verify_server_cert(
             end_entity,
