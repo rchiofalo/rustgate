@@ -28,6 +28,13 @@ updates:
       # to propose.
       - dependency-name: "rustix"
         versions: ["1.1.5"]
+      # syn 3 is blocked while bindgen (a build dependency of aws-lc-fips-sys)
+      # needs syn 2: making syn 3 a direct dependency re-resolves bindgen
+      # onto it, and the fips build then fails (see
+      # scripts/check-lock-pins.sh). Lift this once bindgen ships a release
+      # whose prettyplease is built on syn 3, and port xtask to syn 3's API.
+      - dependency-name: "syn"
+        update-types: ["version-update:semver-major"]
     groups:
       # opentelemetry, opentelemetry_sdk, opentelemetry-otlp and
       # tracing-opentelemetry must move together: bumping one alone mixes
