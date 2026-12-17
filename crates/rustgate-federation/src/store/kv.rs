@@ -9,7 +9,7 @@
 //! (write-through). Message statistics are batched and flushed periodically
 //! to reduce KV write pressure.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
 
@@ -23,6 +23,11 @@ use crate::store::{FederateInfo, FederateStore, FederateUpdate};
 
 const KV_BUCKET: &str = "federation-peers";
 const STATS_FLUSH_INTERVAL_SECS: u64 = 5;
+
+/// How long [`KvStore::init`] waits for the watch to deliver every key that
+/// was in the bucket when it started. Past this, `init` returns with a
+/// warning and the cache fills in as the remaining entries arrive.
+const INITIAL_LOAD_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// SEC-4: bounded retry for write-through KV mutations. The in-memory cache
 /// is updated optimistically (read-your-writes), so a silently-dropped KV
@@ -96,22 +101,71 @@ impl KvStore {
     /// This is an async operation separate from `new()` because the
     /// [`FederateStore`] trait's `load()` is synchronous. Call this
     /// method before using the store.
+    ///
+    /// One watch consumer delivers the current value of every key and then
+    /// every later change, so no write can fall between the load and the
+    /// watch. `Store::keys()` is not used: it can omit a key that is re-put
+    /// while it scans, and such a federate would stay missing until its next
+    /// write (#1924). `init` returns once the watch has delivered every key
+    /// that the bucket's stream state listed when the watch started, or
+    /// after 10 seconds with a warning.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage error if the watch cannot be started, the bucket's
+    /// keys cannot be listed, or the watch ends before the load completes.
     pub async fn init(&mut self) -> Result<()> {
-        // Initial load from KV
-        self.load_from_kv().await?;
+        let watcher = self
+            .kv
+            .watch_with_history(">")
+            .await
+            .map_err(|e| FederationError::storage(format!("failed to start KV watch: {e}")))?;
+        // Listed after the watch starts, so the watch delivers each of these
+        // keys: its value at that point, or a later one.
+        let unloaded = crate::ha::kv_keys::all_keys(&self.kv).await?;
+        let expected = unloaded.len();
+
+        self.federates
+            .write()
+            .map_err(|e| FederationError::lock("lock poisoned", e))?
+            .clear();
 
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         self.shutdown_tx = Some(shutdown_tx);
 
-        // Start watch loop
-        let kv = self.kv.clone();
+        let (loaded_tx, loaded_rx) = tokio::sync::oneshot::channel();
         let federates = self.federates.clone();
         let mut watch_shutdown = shutdown_rx.clone();
         self.watch_handle = Some(tokio::spawn(async move {
-            if let Err(e) = watch_loop(&kv, &federates, &mut watch_shutdown).await {
-                warn!(error = %e, "KV watch loop failed");
-            }
+            watch_loop(
+                watcher,
+                &federates,
+                unloaded,
+                loaded_tx,
+                &mut watch_shutdown,
+            )
+            .await;
         }));
+
+        match tokio::time::timeout(INITIAL_LOAD_TIMEOUT, loaded_rx).await {
+            Ok(Ok(())) => {
+                let count = self.federates.read().map(|f| f.len()).unwrap_or(0);
+                info!(count, "loaded federates from KV store");
+            }
+            Ok(Err(_)) => {
+                return Err(FederationError::storage(
+                    "KV watch ended before the initial load completed".to_owned(),
+                ));
+            }
+            Err(_) => {
+                warn!(
+                    expected,
+                    timeout_secs = INITIAL_LOAD_TIMEOUT.as_secs(),
+                    "KV watch has not delivered every federate yet; \
+                     the cache fills in as the rest arrive"
+                );
+            }
+        }
 
         // Start stats flush loop
         let kv = self.kv.clone();
@@ -123,47 +177,6 @@ impl KvStore {
         }));
 
         info!("KV federate store initialized");
-        Ok(())
-    }
-
-    /// Load all entries from the KV bucket into the local cache.
-    async fn load_from_kv(&self) -> Result<()> {
-        let mut keys = Vec::new();
-        {
-            use futures::StreamExt;
-            let mut key_stream =
-                self.kv.keys().await.map_err(|e| {
-                    FederationError::storage(format!("failed to list KV keys: {e}"))
-                })?;
-            while let Some(result) = key_stream.next().await {
-                if let Ok(key) = result {
-                    keys.push(key);
-                }
-            }
-        }
-
-        let mut loaded = HashMap::new();
-        for key in keys {
-            if let Ok(Some(entry)) = self.kv.entry(&key).await {
-                match serde_json::from_slice::<FederateInfo>(&entry.value) {
-                    Ok(info) => {
-                        let _ = loaded.insert(info.id.clone(), info);
-                    }
-                    Err(e) => {
-                        warn!(key = %key, error = %e, "failed to deserialize federate from KV");
-                    }
-                }
-            }
-        }
-
-        let count = loaded.len();
-        let mut federates = self
-            .federates
-            .write()
-            .map_err(|e| FederationError::lock("lock poisoned", e))?;
-        *federates = loaded;
-
-        info!(count, "loaded federates from KV store");
         Ok(())
     }
 
@@ -463,25 +476,34 @@ where
     false
 }
 
-/// Watch loop: receives KV mutations and updates the local cache.
+/// Watch loop: applies every KV entry the watch delivers to the local cache.
+///
+/// `unloaded` holds the keys the bucket had when the watch started.
+/// `loaded` is sent once each of them has been delivered, which is when
+/// [`KvStore::init`] may treat the cache as loaded.
 async fn watch_loop(
-    kv: &async_nats::jetstream::kv::Store,
+    mut watcher: async_nats::jetstream::kv::Watch,
     federates: &RwLock<HashMap<String, FederateInfo>>,
+    mut unloaded: BTreeSet<String>,
+    loaded: tokio::sync::oneshot::Sender<()>,
     shutdown_rx: &mut tokio::sync::watch::Receiver<bool>,
-) -> Result<()> {
+) {
     use futures::StreamExt;
 
-    let mut watcher = kv
-        .watch_all()
-        .await
-        .map_err(|e| FederationError::storage(format!("failed to start KV watch: {e}")))?;
+    let mut loaded = Some(loaded);
+    let mut revisions: HashMap<String, u64> = HashMap::new();
+    if unloaded.is_empty()
+        && let Some(tx) = loaded.take()
+    {
+        let _ = tx.send(());
+    }
 
     loop {
         tokio::select! {
             entry = watcher.next() => {
                 let Some(entry) = entry else {
                     debug!("KV watch stream ended");
-                    return Ok(());
+                    return;
                 };
 
                 let entry = match entry {
@@ -492,34 +514,72 @@ async fn watch_loop(
                     }
                 };
 
-                let mut cache = match federates.write() {
-                    Ok(f) => f,
-                    Err(_) => continue,
-                };
+                if let Ok(mut cache) = federates.write() {
+                    let _ = apply_change(
+                        &mut cache,
+                        &mut revisions,
+                        &entry.key,
+                        entry.revision,
+                        entry.operation,
+                        &entry.value,
+                    );
+                }
 
-                if entry.operation == async_nats::jetstream::kv::Operation::Delete
-                    || entry.operation == async_nats::jetstream::kv::Operation::Purge
+                let _ = unloaded.remove(&entry.key);
+                if unloaded.is_empty()
+                    && let Some(tx) = loaded.take()
                 {
-                    let _ = cache.remove(&entry.key);
-                    debug!(key = %entry.key, "removed federate from cache (KV delete)");
-                } else {
-                    match serde_json::from_slice::<FederateInfo>(&entry.value) {
-                        Ok(info) => {
-                            debug!(id = %info.id, "updated federate in cache from KV");
-                            let _ = cache.insert(info.id.clone(), info);
-                        }
-                        Err(e) => {
-                            warn!(key = %entry.key, error = %e, "failed to deserialize KV entry");
-                        }
-                    }
+                    let _ = tx.send(());
                 }
             }
             _ = shutdown_rx.changed() => {
                 debug!("KV watch loop shutting down");
-                return Ok(());
+                return;
             }
         }
     }
+}
+
+/// Apply one KV change to the cache unless a newer one for the same key
+/// has already been applied.
+///
+/// `revisions` holds the last revision applied per key, deletes included,
+/// so neither a stale value nor a stale delete can undo a newer change,
+/// whatever order the watch delivers them in. Returns whether the change
+/// was applied.
+fn apply_change(
+    cache: &mut HashMap<String, FederateInfo>,
+    revisions: &mut HashMap<String, u64>,
+    key: &str,
+    revision: u64,
+    operation: async_nats::jetstream::kv::Operation,
+    value: &[u8],
+) -> bool {
+    if revisions.get(key).is_some_and(|&seen| seen >= revision) {
+        debug!(key = %key, revision, "skipped KV entry older than one already applied");
+        return false;
+    }
+    let _ = revisions.insert(key.to_owned(), revision);
+
+    match operation {
+        async_nats::jetstream::kv::Operation::Delete
+        | async_nats::jetstream::kv::Operation::Purge => {
+            let _ = cache.remove(key);
+            debug!(key = %key, "removed federate from cache (KV delete)");
+        }
+        async_nats::jetstream::kv::Operation::Put => {
+            match serde_json::from_slice::<FederateInfo>(value) {
+                Ok(info) => {
+                    debug!(id = %info.id, "updated federate in cache from KV");
+                    let _ = cache.insert(info.id.clone(), info);
+                }
+                Err(e) => {
+                    warn!(key = %key, error = %e, "failed to deserialize KV entry");
+                }
+            }
+        }
+    }
+    true
 }
 
 /// Periodically flush batched statistics to the KV store.
@@ -758,5 +818,142 @@ mod tests {
         .await;
         assert!(!ok);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    // ── apply_change: revision guard ────────────────────────────────
+
+    use async_nats::jetstream::kv::Operation;
+
+    /// A KV value for a federate whose `address` marks which write it is.
+    fn federate_json(id: &str, address: &str) -> Vec<u8> {
+        format!(
+            r#"{{"id":"{id}","address":"{address}","groups":[],"enabled":true,"is_outbound":true}}"#
+        )
+        .into_bytes()
+    }
+
+    fn address_of(cache: &HashMap<String, FederateInfo>, id: &str) -> Option<String> {
+        cache.get(id).map(|f| f.address.clone())
+    }
+
+    #[test]
+    fn apply_change_keeps_the_newer_value_when_an_older_one_arrives_later() {
+        let mut cache = HashMap::new();
+        let mut revisions = HashMap::new();
+        let newer = federate_json("f1", "newer:1");
+        let older = federate_json("f1", "older:1");
+
+        assert!(apply_change(
+            &mut cache,
+            &mut revisions,
+            "f1",
+            5,
+            Operation::Put,
+            &newer
+        ));
+        assert!(!apply_change(
+            &mut cache,
+            &mut revisions,
+            "f1",
+            3,
+            Operation::Put,
+            &older
+        ));
+        assert_eq!(address_of(&cache, "f1").as_deref(), Some("newer:1"));
+    }
+
+    #[test]
+    fn apply_change_ignores_a_redelivered_revision() {
+        let mut cache = HashMap::new();
+        let mut revisions = HashMap::new();
+        let first = federate_json("f1", "first:1");
+        let other = federate_json("f1", "other:1");
+
+        assert!(apply_change(
+            &mut cache,
+            &mut revisions,
+            "f1",
+            2,
+            Operation::Put,
+            &first
+        ));
+        assert!(!apply_change(
+            &mut cache,
+            &mut revisions,
+            "f1",
+            2,
+            Operation::Put,
+            &other
+        ));
+        assert_eq!(address_of(&cache, "f1").as_deref(), Some("first:1"));
+    }
+
+    #[test]
+    fn apply_change_never_resurrects_a_deleted_federate_from_an_older_put() {
+        let mut cache = HashMap::new();
+        let mut revisions = HashMap::new();
+        let value = federate_json("f1", "a:1");
+
+        assert!(apply_change(
+            &mut cache,
+            &mut revisions,
+            "f1",
+            1,
+            Operation::Put,
+            &value
+        ));
+        assert!(apply_change(
+            &mut cache,
+            &mut revisions,
+            "f1",
+            4,
+            Operation::Delete,
+            &[]
+        ));
+        assert!(!apply_change(
+            &mut cache,
+            &mut revisions,
+            "f1",
+            2,
+            Operation::Put,
+            &value
+        ));
+        assert!(!cache.contains_key("f1"));
+
+        // A put newer than the delete brings it back.
+        assert!(apply_change(
+            &mut cache,
+            &mut revisions,
+            "f1",
+            7,
+            Operation::Put,
+            &value
+        ));
+        assert_eq!(address_of(&cache, "f1").as_deref(), Some("a:1"));
+    }
+
+    #[test]
+    fn apply_change_tracks_each_key_separately() {
+        let mut cache = HashMap::new();
+        let mut revisions = HashMap::new();
+
+        assert!(apply_change(
+            &mut cache,
+            &mut revisions,
+            "f1",
+            9,
+            Operation::Put,
+            &federate_json("f1", "a:1")
+        ));
+        assert!(apply_change(
+            &mut cache,
+            &mut revisions,
+            "f2",
+            3,
+            Operation::Put,
+            &federate_json("f2", "b:1")
+        ));
+        assert_eq!(address_of(&cache, "f1").as_deref(), Some("a:1"));
+        assert_eq!(address_of(&cache, "f2").as_deref(), Some("b:1"));
     }
 }

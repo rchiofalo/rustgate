@@ -10,6 +10,7 @@
 //! Requires the `ha` feature flag.
 
 pub mod claims;
+pub(crate) mod kv_keys;
 pub mod registry;
 
 /// Default TTL for KV claims (seconds).
