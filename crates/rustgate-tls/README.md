@@ -266,7 +266,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-195 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+198 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -377,7 +377,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>listener</code> (<code>src/listener.rs</code>): 9 functions</summary>
+<summary><code>listener</code> (<code>src/listener.rs</code>): 12 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -385,10 +385,13 @@ No functions: this module only declares types, constants or child modules.
 | [`bind`](src/listener.rs) | async method | `TlsListener` | pub | Bind a TLS listener with the default handshake concurrency limit. |
 | [`bind_with_handshake_limit`](src/listener.rs) | async method | `TlsListener` | pub | Bind a TLS listener with a configurable handshake concurrency limit. |
 | [`bind_with_server_config`](src/listener.rs) | async method | `TlsListener` | pub | Bind a TLS listener with a pre-built `ServerConfig`. |
+| [`set_handshake_timeout`](src/listener.rs) | method | `TlsListener` | pub | Set how long a TLS handshake may take before the connection is dropped and reported as a handshake failure. |
 | [`set_on_handshake_error`](src/listener.rs) | method | `TlsListener` | pub | Register a callback invoked whenever a TLS handshake fails. |
 | [`set_on_handshake_duration`](src/listener.rs) | method | `TlsListener` | pub | Register a callback invoked after every handshake attempt with the measured duration and an outcome label (`"success"` / `"failure"`). |
 | [`local_addr`](src/listener.rs) | method | `TlsListener` | pub | Returns the local address the listener is bound to, including an OS-assigned port. |
 | [`accept`](src/listener.rs) | async method | `TlsListener` | pub | Accept a new mTLS connection. |
+| [`next_connection`](src/listener.rs) | async method | `TlsListener` | private | Wait for a free handshake slot, then for the next TCP connection. |
+| [`handshake`](src/listener.rs) | method | `TlsListener` | private | Run one connection's TLS handshake and identity extraction, holding `permit` until the handshake ends. |
 | [`extract_client_identity`](src/listener.rs) | method | `TlsListener` | private |  |
 
 </details>

@@ -2593,6 +2593,9 @@ async fn run(
 
     // ── Shutdown ────────────────────────────────────────────────────
     // Stop listeners first so no new connections are accepted during drain.
+    // Dropping the TLS listener also aborts handshakes still in progress,
+    // so those clients are disconnected now rather than at process exit.
+    drop(listener);
 
     // Stop the OCSP stapler background fetcher (if it was started). Done
     // early so the task wakes up and exits while other subsystems drain.
