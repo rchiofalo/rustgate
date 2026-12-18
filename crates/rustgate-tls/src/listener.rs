@@ -40,13 +40,13 @@ rustgate_core::on_callback!(
     ///
     /// Receives the elapsed handshake duration and an `outcome` label —
     /// `"success"` when the handshake produced a usable TLS stream, `"failure"`
-    /// when the acceptor returned an error. Fired after identity extraction
+    /// when the acceptor returned an error or the handshake timed out. Fired after identity extraction
     /// is *not* attempted; the boundary is the TLS layer, so a cert that fails
     /// downstream `extract_identity()` still counts as a `"success"` here.
     ///
     /// Intended for histogram observation (e.g. Prometheus
-    /// `rustgate_tls_handshake_duration_seconds`). The callback must not block
-    /// the accept loop — keep the observation cheap.
+    /// `rustgate_tls_handshake_duration_seconds`). It runs on the connection's
+    /// handshake task; keep the observation cheap.
     pub OnHandshakeDuration,
     Duration,
     &str
@@ -164,6 +164,7 @@ impl TlsListener {
 
     /// Set how long a TLS handshake may take before the connection is dropped
     /// and reported as a handshake failure. Defaults to [`HANDSHAKE_TIMEOUT`].
+    /// `Duration::ZERO` fails every handshake.
     pub fn set_handshake_timeout(&mut self, timeout: Duration) {
         self.handshake_timeout = timeout;
     }
@@ -181,10 +182,10 @@ impl TlsListener {
     /// measured duration and an outcome label (`"success"` / `"failure"`).
     ///
     /// Intended for histogram observation. Timing begins when the
-    /// accept-loop starts the `TlsAcceptor::accept` future and ends when
-    /// that future resolves, so the measurement captures the full TLS
-    /// handshake round-trip but not the upstream TCP accept or the
-    /// downstream identity-extraction work.
+    /// handshake task starts the `TlsAcceptor::accept` future and ends when
+    /// that future resolves or the handshake timeout expires, so the
+    /// measurement captures the full TLS handshake round-trip but not the
+    /// upstream TCP accept or the downstream identity-extraction work.
     pub fn set_on_handshake_duration(&mut self, cb: OnHandshakeDuration) {
         self.on_handshake_duration = Some(cb);
     }

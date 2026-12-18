@@ -119,8 +119,9 @@ async fn handshakes_beyond_the_limit_wait_for_a_free_slot() {
         .expect("the real client was never accepted")
         .unwrap();
     assert_eq!(&*session.identity().cn, "REAL-CLIENT");
-    // The idle client's slot was taken ~100 ms before `start`, so it frees
-    // about `handshake_timeout - 100ms` after `start`.
+    // Nothing is accepted until `accept` is first polled, after `start`,
+    // so the idle client's slot frees about `handshake_timeout` after
+    // `start`; the margin allows for timer slack.
     assert!(
         start.elapsed() >= handshake_timeout - Duration::from_millis(250),
         "the real client was accepted after {:?}, before the only slot freed",
@@ -136,20 +137,29 @@ async fn a_dropped_accept_keeps_handshakes_in_progress() {
     let listener = TlsListener::bind("127.0.0.1:0", &fx.config).await.unwrap();
     let addr = listener.local_addr().unwrap();
 
-    let _client = spawn_real_client(&fx, addr);
-    let mut sessions = 0;
-    // The first call is cut short, usually while the handshake is still
-    // running; whichever call sees it, the session is returned exactly once.
-    if let Ok(result) = tokio::time::timeout(Duration::from_millis(1), listener.accept()).await {
-        let _ = result.unwrap();
-        sessions += 1;
-    }
-    if sessions == 0 {
-        let _ = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+    // Connect TCP but hold the ClientHello back, so the first `accept`
+    // call takes the connection and starts its handshake task, then is
+    // dropped with that handshake still waiting.
+    let tcp = TcpStream::connect(addr).await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), listener.accept())
             .await
-            .expect("the handshake was lost when accept() was dropped")
-            .unwrap();
-        sessions += 1;
-    }
-    assert_eq!(sessions, 1);
+            .is_err(),
+        "no handshake can have completed yet"
+    );
+
+    let client_tls =
+        build_client_tls_config(&fx.client.cert_pem, &fx.client.key_pem, &fx.ca.cert_pem);
+    let _client = tokio::spawn(async move {
+        let connector = tokio_rustls::TlsConnector::from(Arc::new(client_tls));
+        let name = rustls_pki_types::ServerName::try_from("localhost").unwrap();
+        let _stream = connector.connect(name, tcp).await.unwrap();
+        std::future::pending::<()>().await;
+    });
+
+    let session = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+        .await
+        .expect("the handshake was lost when accept() was dropped")
+        .unwrap();
+    assert_eq!(&*session.identity().cn, "REAL-CLIENT");
 }
