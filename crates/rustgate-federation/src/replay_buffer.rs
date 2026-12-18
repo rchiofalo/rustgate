@@ -390,6 +390,16 @@ impl ReplayBuffer {
     /// first occurrence (lowest sequence number). This prevents resending
     /// the same content multiple times during replay.
     pub fn all_messages_deduped(&self) -> Vec<BufferedMessage> {
+        self.messages_deduped_where(|_| true)
+    }
+
+    /// Unexpired messages that `keep` accepts, deduplicated by payload
+    /// (first occurrence wins). Filtering runs before deduplication, so a
+    /// rejected copy of a payload cannot hide a later accepted one.
+    pub fn messages_deduped_where(
+        &self,
+        mut keep: impl FnMut(&BufferedMessage) -> bool,
+    ) -> Vec<BufferedMessage> {
         // SEC-2: drop TTL-expired messages before dedup so they are never
         // replayed to a reconnecting peer (this is the drain hot-path used by
         // the V1/V2 replay callbacks).
@@ -398,6 +408,7 @@ impl ReplayBuffer {
         self.buffer
             .iter()
             .filter(|m| !m.is_expired_at(now))
+            .filter(|m| keep(m))
             .filter(|m| seen.insert(m.payload.clone()))
             .cloned()
             .collect()

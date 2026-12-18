@@ -1455,6 +1455,10 @@ impl FederationManager {
     /// F-113: takes a typed [`PeerId`] reference. The lookup against
     /// the in-memory `HashMap<PeerId, _>` is unchanged — `Borrow<str>`
     /// on `PeerId` keeps the existing key shape working.
+    ///
+    /// Returns the buffer's contents as stored, without the tenant and
+    /// outbound-group check the replay drain applies; do not send them to
+    /// the peer without that check.
     pub fn replay_messages(
         &self,
         peer_id: &PeerId,
@@ -1474,6 +1478,9 @@ impl FederationManager {
     ///
     /// Used during reconnection replay to avoid resending identical
     /// messages. Returns an empty vec if the peer has no buffer.
+    ///
+    /// Like [`Self::replay_messages`], returns stored contents without the
+    /// drain's tenant and outbound-group check.
     pub fn replay_messages_deduped(
         &self,
         peer_id: &PeerId,
@@ -1726,23 +1733,23 @@ impl FederationManager {
         config: &crate::config::PeerConfig,
         protocol: &'static str,
     ) -> Vec<crate::replay_buffer::BufferedMessage> {
-        let messages = match buffers.lock() {
+        let (kept, total) = match buffers.lock() {
             Ok(mut guard) => match guard.get_mut(peer_id) {
                 Some(buf) => {
-                    let messages = buf.all_messages_deduped();
+                    // Filter before deduplicating, so a copy the peer does
+                    // not admit cannot hide a later copy it does.
+                    let kept = buf.messages_deduped_where(|m| {
+                        config.admits_message(m.tenant_id.as_deref(), &m.groups)
+                    });
+                    let total = buf.all_messages_deduped().len();
                     buf.clear();
-                    messages
+                    (kept, total)
                 }
                 None => return Vec::new(),
             },
             Err(_) => return Vec::new(),
         };
-        let total = messages.len();
-        let kept: Vec<_> = messages
-            .into_iter()
-            .filter(|m| config.admits_message(m.tenant_id.as_deref(), &m.groups))
-            .collect();
-        let dropped = total - kept.len();
+        let dropped = total.saturating_sub(kept.len());
         if dropped > 0 {
             warn!(
                 peer_id = %hash_cn(peer_id.as_str()),
@@ -2274,8 +2281,20 @@ impl FederationManager {
             }
         }
 
-        for peer in new_peers {
+        for mut peer in new_peers {
             let existing = self.config.peers.iter().find(|p| p.id == peer.id).cloned();
+            // Discovery backends cannot express a tenant scope, so a
+            // discovered peer always arrives shared. It must not clear the
+            // scope already set on the peer with the same id: that would
+            // turn a tenant-pinned peer into one that receives every
+            // tenant's traffic.
+            if peer.discovered
+                && peer.tenants.is_empty()
+                && let Some(prev) = existing.as_ref()
+                && !prev.tenants.is_empty()
+            {
+                peer.tenants.clone_from(&prev.tenants);
+            }
             match existing {
                 Some(prev) if peers_equal(&prev, &peer) => {
                     diff.unchanged.push(peer.id.clone());
@@ -3763,6 +3782,69 @@ mod tests {
             manager.config().peers[0].tenants,
             vec!["tenant-a".to_string()]
         );
+    }
+
+    /// A discovered peer cannot clear the tenant scope of a peer with the
+    /// same id: discovery backends have no way to express one, so the
+    /// discovered copy always arrives shared.
+    #[tokio::test]
+    async fn discovery_does_not_clear_a_peers_tenant_scope() {
+        let mut config = test_config();
+        let mut pinned = test_peer_config("alpha", vec!["g1".into()]);
+        pinned.tenants = vec!["tenant-a".into()];
+        config.peers = vec![pinned];
+        let mut manager = FederationManager::new(config);
+
+        let mut discovered = test_peer_config("alpha", vec!["g1".into()]);
+        discovered.discovered = true;
+        let diff = manager.swap_peers(vec![discovered.clone()]).await;
+        assert_eq!(diff.unchanged.len(), 1, "{diff:?}");
+        assert_eq!(
+            manager.config().peers[0].tenants,
+            vec!["tenant-a".to_string()]
+        );
+
+        // A discovered change to another field replaces the peer, still
+        // pinned.
+        discovered.address = "127.0.0.1:9999".into();
+        let diff = manager.swap_peers(vec![discovered]).await;
+        assert_eq!(diff.added.len(), 1, "{diff:?}");
+        assert_eq!(
+            manager.config().peers[0].tenants,
+            vec!["tenant-a".to_string()]
+        );
+    }
+
+    /// The drain filters before it deduplicates, so an untagged copy of a
+    /// payload (as restored from an older record) cannot hide a later copy
+    /// tagged for the peer's tenant.
+    #[test]
+    fn replay_drain_filters_before_deduplicating() {
+        let mut config = test_config();
+        config.replay_buffer_capacity = 100;
+        let manager = FederationManager::new(config);
+        let mut peer = test_peer_config("peer-1", vec![]);
+        peer.tenants = vec!["alpha".into()];
+        {
+            let mut buffers = manager.replay_buffers.lock().expect("lock");
+            let buf = buffers
+                .entry("peer-1".into())
+                .or_insert_with(|| ReplayBuffer::new(100));
+            for tenant in [None, Some("alpha".to_string())] {
+                let _ = buf.push_with_tenant(
+                    Bytes::from("same"),
+                    vec![],
+                    tenant,
+                    crate::replay_buffer::now_unix_ms(),
+                    None,
+                    1,
+                );
+            }
+        }
+        let drain = FederationManager::create_v1_replay_drain(&manager.replay_buffers, &peer);
+        let replayed = drain(&PeerId::new("peer-1"));
+        assert_eq!(replayed.len(), 1);
+        assert_eq!(replayed[0].tenant_id.as_deref(), Some("alpha"));
     }
 
     #[tokio::test]

@@ -339,7 +339,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-594 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+595 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -845,7 +845,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>replay_buffer</code> (<code>src/replay_buffer.rs</code>): 18 functions</summary>
+<summary><code>replay_buffer</code> (<code>src/replay_buffer.rs</code>): 19 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -867,6 +867,7 @@ No functions: this module only declares types, constants or child modules.
 | [`oldest_seq`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | The oldest sequence number still in the buffer, or `None` if empty. |
 | [`clear`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | Remove all buffered messages and reset the buffer. |
 | [`all_messages_deduped`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | Return all buffered messages, deduplicating by payload content. |
+| [`messages_deduped_where`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | Unexpired messages that `keep` accepts, deduplicated by payload (first occurrence wins). |
 
 </details>
 
