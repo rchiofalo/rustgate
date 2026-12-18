@@ -745,7 +745,8 @@ pub(crate) struct LimitArgs {
     /// Maximum number of TLS handshakes that may be in progress simultaneously.
     /// Limits the CPU cost of concurrent cryptographic operations during
     /// connection floods. Incoming connections that exceed this limit will
-    /// wait until a handshake slot becomes available.
+    /// wait until a handshake slot becomes available. Each handshake has 10
+    /// seconds to complete before its connection is dropped.
     #[arg(long, default_value_t = 100, env = "RUSTGATE_MAX_HANDSHAKES", value_parser = parse_nonzero_usize)]
     pub(crate) max_concurrent_handshakes: usize,
 
