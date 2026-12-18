@@ -313,7 +313,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-425 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+426 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/main.rs</code>): 18 functions</summary>
@@ -609,7 +609,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>metrics</code> (<code>src/metrics.rs</code>, <code>cfg(feature = "metrics")</code>): 124 functions</summary>
+<summary><code>metrics</code> (<code>src/metrics.rs</code>, <code>cfg(feature = "metrics")</code>): 125 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -660,6 +660,7 @@ No functions: this module only declares types, constants or child modules.
 | [`connections_accepted`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_accepted_total` counter of connections on the mTLS TCP listener that completed the TLS handshake and client identity extraction, including ones then refused at the connection limit. |
 | [`connections_active`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_active` gauge of connections currently open on the mTLS TCP listener. |
 | [`connections_rejected`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_connections_rejected_total` counter of connections the mTLS TCP listener refused at the connection limit. |
+| [`tls_handshakes_refused`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_tls_handshakes_refused_total` counter of connections the mTLS listener closed before their handshake because their source was at `--max-handshakes-per-ip` while handshake slots were short. |
 | [`accept_errors`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_accept_errors_total` counter of failed TLS accepts: handshake failures, and connections refused because no client identity could be extracted from the certificate. |
 | [`queued_bytes`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_queued_bytes` gauge of in-flight bytes held by the admission-control gate. |
 | [`admission_deferred_total`](src/metrics.rs) | fn |  | pub | Returns the `rustgate_admission_deferred_total` counter of accept-loop deferrals caused by backpressure. |

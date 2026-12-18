@@ -750,13 +750,16 @@ pub(crate) struct LimitArgs {
     #[arg(long, default_value_t = 100, env = "RUSTGATE_MAX_HANDSHAKES", value_parser = parse_nonzero_usize)]
     pub(crate) max_concurrent_handshakes: usize,
 
-    /// Maximum number of TLS handshakes one source may have in progress at
-    /// once, so one source cannot take every handshake slot. Sources are
-    /// counted per IPv4 address and per IPv6 /64. A connection over the
-    /// limit is closed before its handshake and recorded as a rate-limit
-    /// rejection. Clients behind one NAT share the count; raise this for a
-    /// large NAT that reconnects all at once over a slow link. 0 removes
-    /// the limit.
+    /// Maximum number of TLS handshakes one source may have in progress once
+    /// fewer than this many handshake slots are free, so one source cannot
+    /// take the last slots from everyone else. While slots are free a source
+    /// may hold any number. Sources are counted per IPv4 address, per global
+    /// IPv6 /64, and per link-local, unique-local or loopback IPv6 address.
+    /// A refused connection is closed before its handshake, audited as a
+    /// rate-limit rejection and counted in
+    /// rustgate_tls_handshakes_refused_total. Behind a proxy, service mesh
+    /// or SNAT that hides client addresses, set this to 0. 0 removes the
+    /// limit.
     #[arg(long, default_value_t = 32, env = "RUSTGATE_MAX_HANDSHAKES_PER_IP")]
     pub(crate) max_handshakes_per_ip: usize,
 

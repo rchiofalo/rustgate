@@ -82,6 +82,13 @@ packages:
             # without further wiring.
             - path: monitoring.serviceMonitor.enabled
               value: true
+            # Clients reach rustgate through the Istio tenant gateway and
+            # the pod's sidecar, so every connection arrives from the same
+            # few addresses. The per-address TLS handshake limit cannot
+            # tell clients apart there and would refuse legitimate ones
+            # under load; turn it off and limit connections at the gateway.
+            - path: maxHandshakesPerIp
+              value: 0
 
   # ----------------------------------------------------------------
   # OPTIONAL: NATS for cross-instance scaling.

@@ -23,7 +23,7 @@ directly. Three flags matter most:
 | `--max-queued-bytes` | 512 MiB | Total in-flight queued bytes across **all** sessions. When crossed, the accept loop is deferred (new connections wait) until the counter drops below the low-water mark. This is the hard memory ceiling for the message-queue tier. |
 | `--max-connections` | 1024 | Maximum simultaneous client connections (backs a semaphore). Excess connections wait for a slot. |
 | `--max-concurrent-handshakes` | 100 | Maximum TLS handshakes in flight at once. Bounds CPU during connection floods; excess handshakes queue. |
-| `--max-handshakes-per-ip` | 32 | Maximum TLS handshakes in flight from one source (IPv4 address or IPv6 /64). Stops one source holding every handshake slot; connections over it are closed and retried by the client. Raise it for a large NAT that reconnects all at once over a slow link; 0 removes it. |
+| `--max-handshakes-per-ip` | 32 | Once fewer than this many handshake slots are free, the most handshakes one source (IPv4 address or global IPv6 /64) may have in flight; connections over it are closed, counted in `rustgate_tls_handshakes_refused_total`, and retried by the client. While slots are free it does not apply. Set 0 behind a proxy, mesh or SNAT. |
 
 Two related defaults live in the transport layer rather than the CLI:
 

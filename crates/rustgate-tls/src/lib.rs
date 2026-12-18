@@ -63,7 +63,8 @@ pub use extract::{
     validate_key_usage,
 };
 pub use listener::{
-    DEFAULT_MAX_HANDSHAKES, DEFAULT_MAX_HANDSHAKES_PER_IP, OnHandshakeError, TlsListener,
+    DEFAULT_MAX_HANDSHAKES, DEFAULT_MAX_HANDSHAKES_PER_IP, OnHandshakeError, OnHandshakeRefused,
+    TlsListener,
 };
 pub use plaintext::{PlaintextIdentityConfig, PlaintextListener, PlaintextSession};
 pub use session::{AuthenticatedSession, SessionReader, SessionWriter};

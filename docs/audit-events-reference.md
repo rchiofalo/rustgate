@@ -385,7 +385,7 @@ as recipient channels drain.
 
 | Event | Fields | Purpose |
 |---|---|---|
-| `security.rate_limited` | `peer`, `endpoint`, `limit`, `action`, `result` | Per-IP rate limit triggered. |
+| `security.rate_limited` | `peer`, `endpoint`, `limit`, `action`, `result` | Per-IP rate limit triggered. `endpoint` names the limiter, e.g. `tls_handshake` for a connection the mTLS listener closed under `--max-handshakes-per-ip`. |
 | `quota.tenant_throughput_exceeded` | `tenant`, `uid`, `requested`, `available`, `action`, `result` | Per-tenant aggregate throughput exhausted. |
 | `quota.tenant_queued_bytes_exceeded` | `tenant`, `uid`, `requested`, `reserved_cap`, `action`, `result` | Per-tenant instantaneous queued-byte cap exceeded at router egress. |
 

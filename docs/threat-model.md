@@ -115,14 +115,14 @@ and are enumerated in the STRIDE analysis below:
 
 | Threat | Description | Mitigation | Status |
 |--------|-------------|------------|--------|
-| D1 | TLS handshake flood | Handshake concurrency semaphore (`--max-concurrent-handshakes`, default 100) | Mitigated |
+| D1 | TLS handshake flood | Handshakes run concurrently up to `--max-concurrent-handshakes` (default 100), each dropped after 10 s; while fewer than `--max-handshakes-per-ip` (default 32) slots are free, a source already holding that many is refused. A few sources can still fill every slot, delaying new clients by about 10 s per batch | Partially mitigated |
 | D2 | Connection exhaustion | Connection limit (`--max-connections`, default 1024); semaphore-based admission control | Mitigated |
 | D3 | Oversized message | 16 MB maximum frame size enforced in all codecs | Mitigated |
 | D4 | Per-client message flood | Token bucket rate limiter (`--client-message-rate`, `--client-burst`) | Mitigated (when configured) |
 | D5 | Message replay attack | Anti-replay filter (`--replay-window`, default 300 seconds) | Mitigated |
 | D6 | Federation amplification | Hop count limit (`--federation-max-hops`); loop detection via provenance | Mitigated |
 | D7 | Metrics endpoint abuse | Connection limit (128), per-connection timeout, header read timeout (5s) | Mitigated |
-| D8 | Per-IP rate limit bypass via NAT/proxy | Per-IP rate limiters (WebSocket, MQTT, enrollment) use the raw TCP peer address. Behind NAT or a load balancer, all clients share one IP. See residual risks below | Partially mitigated |
+| D8 | Per-IP rate limit bypass via NAT/proxy | Per-IP rate limiters (WebSocket, MQTT, enrollment, and the TLS listener's per-source handshake limit) use the raw TCP peer address. Behind NAT or a load balancer, all clients share one IP. See residual risks below | Partially mitigated |
 | D9 | Enrollment signing flood | Per-IP sliding-window rate limiter (`SlidingWindowLimiter`) caps `simpleenroll`/`simplereenroll`/`/api/revoke` signing operations; rejections emit `audit::security_rate_limited`. Malformed requests (wrong media type) are refused `415` before consuming a slot | Mitigated |
 | D10 | Admin API abuse (reload/drain storm) | Management routes share the metrics HTTP listener limits (connection cap, per-connection and header read timeouts) and require a valid bearer token before any handler runs, so unauthenticated request floods are rejected at the auth gate | Mitigated |
 
@@ -143,7 +143,7 @@ and are enumerated in the STRIDE analysis below:
 | I1 | Medium | Unauthenticated `/metrics` endpoint discloses **deployment topology**: `rustgate_sessions_active` (live client count), per-CN `identity_cn`-labeled counters (which identities are connected, their traffic volume), and federation peer-labeled gauges (peer fan-out, queue depth, latency). An attacker scraping this learns identity counts and the federation graph without any credential. Ties to **SEC-20** | Firewall the metrics port; bind to localhost or a private interface. When the same listener also serves `/api/*`, keep the management bearer token set so only `/metrics` is open. Consider disabling per-CN `identity_cn` labels in high-sensitivity deployments |
 | S3 | Medium | Plaintext listeners accept unauthenticated traffic | Only enable on trusted networks; document security implications |
 | T3 | Low | NATS connection may be unencrypted | Enable NATS TLS in production (`--nats-tls-*` flags) |
-| D8 | Medium | Per-IP rate limiting uses raw TCP peer address; behind NAT/LB all clients share one IP and can starve each other, while attackers with multiple IPs bypass limits entirely | Use client-IP-preserving load balancers (DSR, IP passthrough); set per-IP limits above expected NAT fan-out; global handshake concurrency limit (`--max-concurrent-handshakes`) still applies regardless of IP |
+| D8 | Medium | Per-IP rate limiting uses raw TCP peer address; behind NAT/LB all clients share one IP and can starve each other, while attackers with multiple IPs bypass limits entirely | Use client-IP-preserving load balancers (DSR, IP passthrough); set per-IP limits above expected NAT fan-out, and `--max-handshakes-per-ip 0` when every client arrives through a proxy, mesh or SNAT; global handshake concurrency limit (`--max-concurrent-handshakes`) still applies regardless of IP |
 | T4/T5 | Low | On-disk config files could be tampered | Use read-only filesystem; External Secrets Operator in K8s |
 
 ## Relevant Documentation

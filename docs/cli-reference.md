@@ -118,7 +118,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--max-connections` | `RUSTGATE_MAX_CONNECTIONS` | `1024` | — | Maximum concurrent TLS sessions. |
 | `--shutdown-drain-timeout` | `RUSTGATE_SHUTDOWN_DRAIN_TIMEOUT` | `10` | — | Maximum number of seconds to wait for in-flight queued messages to be flushed to clients during graceful shutdown. |
 | `--max-concurrent-handshakes` | `RUSTGATE_MAX_HANDSHAKES` | `100` | — | Maximum number of TLS handshakes that may be in progress simultaneously. |
-| `--max-handshakes-per-ip` | `RUSTGATE_MAX_HANDSHAKES_PER_IP` | `32` | — | Maximum number of TLS handshakes one source may have in progress at once, so one source cannot take every handshake slot. |
+| `--max-handshakes-per-ip` | `RUSTGATE_MAX_HANDSHAKES_PER_IP` | `32` | — | Maximum number of TLS handshakes one source may have in progress once fewer than this many handshake slots are free, so one source cannot take the last slots from everyone else. |
 | `--negotiation-timeout-secs` | `RUSTGATE_NEGOTIATION_TIMEOUT_SECS` | `10` | — | Maximum number of seconds the server will wait for a TAK client to complete protocol-version negotiation (the 0xBF-framed TakControl request). |
 | `--max-queued-bytes` | `RUSTGATE_MAX_QUEUED_BYTES` | `536870912` | — | Global admission-control high-water mark in bytes. |
 | `--max-queued-bytes-low-water` | `RUSTGATE_MAX_QUEUED_BYTES_LOW_WATER` | — | — | Optional low-water mark (in bytes) for the admission-control gate. |

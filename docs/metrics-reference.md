@@ -1,7 +1,7 @@
 # Prometheus Metrics Reference
 
 This is the canonical catalogue of every Prometheus metric rustgate exposes.
-159 metrics across 11 crates, grouped here by operational domain rather than
+160 metrics across 11 crates, grouped here by operational domain rather than
 by source crate so an operator can find "the connection counters" without
 knowing which crate registers them.
 
@@ -119,6 +119,7 @@ high-water mark was hit.
 | `rustgate_connections_accepted_total` | IntCounter | — | TLS connections accepted by the listener. |
 | `rustgate_connections_active` | IntGauge | — | Currently active TLS connections. |
 | `rustgate_connections_rejected_total` | IntCounter | — | Connections rejected because the connection-limit semaphore was saturated. |
+| `rustgate_tls_handshakes_refused_total` | IntCounter | — | mTLS connections closed before the handshake because their source was at `--max-handshakes-per-ip` while handshake slots were short. A steady rate from one address behind a NAT or proxy means the limit should be raised or set to 0. |
 | `rustgate_accept_errors_total` | IntCounter | — | `accept(2)` syscall errors (file-descriptor exhaustion, listener teardown). |
 | `rustgate_handshake_failures_total` | IntCounterVec | `reason` | TLS handshake failures grouped by failure mode. |
 | `rustgate_tls_handshake_duration_seconds` | HistogramVec | `outcome` | TLS handshake latency, labelled `ok` / `err`. |

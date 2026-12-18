@@ -504,6 +504,10 @@ pub(crate) async fn bind_tls_listener(
     .await
     .context("binding TLS listener with cert reloader")?;
     listener.set_max_handshakes_per_ip(cli.limits.max_handshakes_per_ip);
+    #[cfg(feature = "metrics")]
+    listener.set_on_handshake_refused(Arc::new(|_peer_addr| {
+        metrics::tls_handshakes_refused().inc();
+    }));
     let cert_reloader = Some(reloader);
 
     #[cfg(feature = "metrics")]

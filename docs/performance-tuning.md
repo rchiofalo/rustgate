@@ -290,6 +290,7 @@ When load testing rustgate, consider the following approach:
 1. **Generate test certificates** in bulk using the enrollment endpoint or the `rustgate-test-utils` crate (`TestCa`).
 2. **Simulate connections** using `openssl s_client` or a custom TLS client that presents client certificates.
 3. **Ramp gradually** to identify the inflection point where latency increases or connections are rejected.
+   A load generator on one host is a single source to the TLS listener: once handshake slots run short it is held to `--max-handshakes-per-ip` (default 32) handshakes in progress, so run the test with `--max-handshakes-per-ip 0` or from several hosts.
 4. **Monitor during the test**: watch `rustgate_sessions_active`, CPU usage, memory usage, and message routing latency.
 5. **Test federation separately** by setting up two or more instances with peer connections and measuring cross-instance message delivery latency.
 
