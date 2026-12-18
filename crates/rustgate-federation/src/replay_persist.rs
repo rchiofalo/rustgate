@@ -19,13 +19,19 @@
 //!             u32 groups_len, [u32 group_len, group_bytes]*,
 //!             payload bytes
 //! value v2  = b"\xFF\xFE" magic,
-//!             u8  version (currently 1),
+//!             u8  version (1 or 2),
 //!             u32 current_hops (post-increment — what we will emit),
 //!             u64 enqueued_at_unix_ms,
 //!             u64 ttl_ms (0 = no TTL),
+//!             version 2 only: u8 has_tenant, [u32 tenant_len, tenant_bytes]?,
 //!             u32 groups_len, [u32 group_len, group_bytes]*,
 //!             payload bytes
 //! ```
+//!
+//! Version 2 of the v2 layout records the message's tenant, so the drain
+//! path can replay it only to peers that serve that tenant. Records with no
+//! tenant field (v1, and v2 version 1) are read as untagged, which replays
+//! only to shared peers: they fail closed on a tenant-pinned peer.
 //!
 //! The v2 layout was introduced to fix #763 (store-forward persisted
 //! the pre-hop-increment envelope, so the drain hot-path re-evaluated
@@ -116,6 +122,9 @@ pub struct RestoredEntry {
     /// the `+1` lazily before the limit check, because v1 stored the
     /// pre-increment envelope (closes #763).
     pub current_hops: u32,
+    /// Tenant the message was tagged with, or `None` when it was untagged
+    /// or was written before tenants were recorded.
+    pub tenant_id: Option<String>,
     /// `true` when the entry was decoded from a v1 (legacy) value
     /// layout, which predates persisted hop accounting. The drain
     /// hot-path treats `current_hops` as pre-increment in this case
@@ -286,7 +295,47 @@ impl ReplayStore {
         groups: &[String],
         payload: &Bytes,
     ) -> Result<(), ReplayStoreError> {
-        let value = encode_value(enqueued_at_unix_ms, ttl_ms, current_hops, groups, payload);
+        self.put_with_tenant(
+            peer_id,
+            seq,
+            enqueued_at_unix_ms,
+            ttl_ms,
+            current_hops,
+            None,
+            groups,
+            payload,
+        )
+    }
+
+    /// [`ReplayStore::put`] for a message tagged with `tenant_id`, which is
+    /// stored so the drain path can replay it only to peers that serve
+    /// that tenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the entry cannot be written to the database.
+    // justification: as for `put`, plus the tenant; a struct would only
+    // rename the positional arguments at the one production call site.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_with_tenant(
+        &self,
+        peer_id: &str,
+        seq: u64,
+        enqueued_at_unix_ms: u64,
+        ttl_ms: Option<u64>,
+        current_hops: u32,
+        tenant_id: Option<&str>,
+        groups: &[String],
+        payload: &Bytes,
+    ) -> Result<(), ReplayStoreError> {
+        let value = encode_value(
+            enqueued_at_unix_ms,
+            ttl_ms,
+            current_hops,
+            tenant_id,
+            groups,
+            payload,
+        );
         let key = encode_key(peer_id, seq);
         let accounted = accounted_size(key.len(), value.len());
 
@@ -470,6 +519,7 @@ impl ReplayStore {
                 payload: decoded.payload,
                 current_hops: decoded.current_hops,
                 is_legacy_pre_increment: decoded.is_legacy_pre_increment,
+                tenant_id: decoded.tenant_id,
             });
         }
         out.sort_by(|a, b| (a.peer_id.as_str(), a.seq).cmp(&(b.peer_id.as_str(), b.seq)));
@@ -523,7 +573,11 @@ const VALUE_MAGIC_V2: [u8; 2] = [0xFF, 0xFE];
 
 /// Current value codec version. Bumped only on a wire-shape change;
 /// readers branch on this byte before parsing anything else.
-const VALUE_VERSION_V2: u8 = 1;
+const VALUE_VERSION_V2: u8 = 2;
+
+/// The earlier version of the v2 layout, which has no tenant field. Still
+/// read; never written.
+const VALUE_VERSION_V2_UNTENANTED: u8 = 1;
 
 /// Decoded value payload. Carries the fields written by either codec
 /// version plus a `is_legacy_pre_increment` flag the drain path uses
@@ -533,6 +587,7 @@ struct DecodedValue {
     ttl_ms: Option<u64>,
     current_hops: u32,
     is_legacy_pre_increment: bool,
+    tenant_id: Option<String>,
     groups: Vec<String>,
     payload: Bytes,
 }
@@ -541,6 +596,7 @@ fn encode_value(
     enqueued_at_unix_ms: u64,
     ttl_ms: Option<u64>,
     current_hops: u32,
+    tenant_id: Option<&str>,
     groups: &[String],
     payload: &Bytes,
 ) -> Vec<u8> {
@@ -555,6 +611,14 @@ fn encode_value(
     // Encode `None` as 0; live messages are never enqueued with a 0 ms
     // TTL because the forward boundary would have already dropped them.
     buf.put_u64(ttl_ms.unwrap_or(0));
+    match tenant_id {
+        Some(tenant) => {
+            buf.put_u8(1);
+            buf.put_u32(tenant.len() as u32);
+            buf.put_slice(tenant.as_bytes());
+        }
+        None => buf.put_u8(0),
+    }
     buf.put_u32(groups.len() as u32);
     for g in groups {
         buf.put_u32(g.len() as u32);
@@ -592,6 +656,7 @@ fn decode_value_v1(mut raw: &[u8]) -> Option<DecodedValue> {
         // have done at the boundary.
         current_hops: 0,
         is_legacy_pre_increment: true,
+        tenant_id: None,
         groups,
         payload,
     })
@@ -603,7 +668,7 @@ fn decode_value_v2(mut raw: &[u8]) -> Option<DecodedValue> {
         return None;
     }
     let version = raw.get_u8();
-    if version != VALUE_VERSION_V2 {
+    if version != VALUE_VERSION_V2 && version != VALUE_VERSION_V2_UNTENANTED {
         // Future versions land here. Refuse rather than parse unknown
         // bytes — the rebuild path treats `None` as "drop the entry"
         // and continues with the rest of the table.
@@ -613,15 +678,45 @@ fn decode_value_v2(mut raw: &[u8]) -> Option<DecodedValue> {
     let enqueued_at_unix_ms = raw.get_u64();
     let ttl_raw = raw.get_u64();
     let ttl_ms = if ttl_raw == 0 { None } else { Some(ttl_raw) };
+    let tenant_id = if version == VALUE_VERSION_V2 {
+        decode_tenant(&mut raw)?
+    } else {
+        None
+    };
     let (groups, payload) = decode_groups_and_payload(&mut raw)?;
     Some(DecodedValue {
         enqueued_at_unix_ms,
         ttl_ms,
         current_hops,
         is_legacy_pre_increment: false,
+        tenant_id,
         groups,
         payload,
     })
+}
+
+/// Read the optional tenant field of a version 2 record. The outer `None`
+/// means the record is malformed.
+fn decode_tenant(raw: &mut &[u8]) -> Option<Option<String>> {
+    if raw.is_empty() {
+        return None;
+    }
+    match raw.get_u8() {
+        0 => Some(None),
+        1 => {
+            if raw.len() < 4 {
+                return None;
+            }
+            let len = raw.get_u32() as usize;
+            if raw.len() < len {
+                return None;
+            }
+            let tenant = std::str::from_utf8(&raw[..len]).ok()?.to_string();
+            raw.advance(len);
+            Some(Some(tenant))
+        }
+        _ => None,
+    }
 }
 
 fn decode_groups_and_payload(raw: &mut &[u8]) -> Option<(Vec<String>, Bytes)> {
@@ -1058,11 +1153,75 @@ mod tests {
         assert!(decode_key(&raw).is_none());
     }
 
+    /// A tenant written with the entry comes back with it after a reload,
+    /// so a restart cannot widen who the entry is replayed to.
+    #[test]
+    fn tenant_survives_a_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let store = ReplayStore::open(dir.path(), 1024 * 1024).unwrap();
+            store
+                .put_with_tenant(
+                    "peer-a",
+                    1,
+                    10,
+                    None,
+                    1,
+                    Some("alpha"),
+                    &["g".to_string()],
+                    &Bytes::from_static(b"tagged"),
+                )
+                .unwrap();
+            store
+                .put("peer-a", 2, 11, None, 1, &[], &Bytes::from_static(b"plain"))
+                .unwrap();
+        }
+        let store = ReplayStore::open(dir.path(), 1024 * 1024).unwrap();
+        let tenants: Vec<Option<String>> = store
+            .load_all()
+            .unwrap()
+            .into_iter()
+            .map(|e| e.tenant_id)
+            .collect();
+        assert_eq!(tenants, vec![Some("alpha".to_string()), None]);
+    }
+
+    /// A record in the earlier v2 layout (version 1, no tenant field) still
+    /// decodes, as untagged, so it replays only to shared peers.
+    #[test]
+    fn version_1_records_decode_as_untagged() {
+        let mut buf = BytesMut::new();
+        buf.put_slice(&VALUE_MAGIC_V2);
+        buf.put_u8(VALUE_VERSION_V2_UNTENANTED);
+        buf.put_u32(3);
+        buf.put_u64(100);
+        buf.put_u64(0);
+        buf.put_u32(1);
+        buf.put_u32(5);
+        buf.put_slice(b"alpha");
+        buf.put_slice(b"body");
+        let decoded = decode_value(&buf).expect("version 1 decodes");
+        assert_eq!(decoded.tenant_id, None);
+        assert_eq!(decoded.current_hops, 3);
+        assert_eq!(decoded.groups, vec!["alpha".to_string()]);
+        assert_eq!(decoded.payload, Bytes::from_static(b"body"));
+    }
+
+    /// A tenant field that claims more bytes than the record holds is
+    /// refused rather than read past.
+    #[test]
+    fn truncated_tenant_field_is_refused() {
+        let raw = encode_value(1, None, 1, Some("alpha"), &[], &Bytes::new());
+        // Cut the record inside the tenant bytes: magic(2) + version(1) +
+        // hops(4) + ts(8) + ttl(8) + flag(1) + len(4) + 2 of 5 bytes.
+        assert!(decode_value(&raw[..2 + 1 + 4 + 8 + 8 + 1 + 4 + 2]).is_none());
+    }
+
     #[test]
     fn encode_decode_value_round_trip_typical() {
         let groups = vec!["alpha".to_string(), "bravo".to_string()];
         let payload = Bytes::from_static(b"hello");
-        let raw = encode_value(100, Some(60_000), 2, &groups, &payload);
+        let raw = encode_value(100, Some(60_000), 2, None, &groups, &payload);
         let decoded = decode_value(&raw).expect("round-trip must decode");
         assert_eq!(decoded.enqueued_at_unix_ms, 100);
         assert_eq!(decoded.ttl_ms, Some(60_000));
@@ -1074,7 +1233,7 @@ mod tests {
 
     #[test]
     fn encode_decode_value_round_trip_empty_groups_and_payload() {
-        let raw = encode_value(0, None, 0, &[], &Bytes::new());
+        let raw = encode_value(0, None, 0, None, &[], &Bytes::new());
         let decoded = decode_value(&raw).expect("minimal value must decode");
         assert_eq!(decoded.enqueued_at_unix_ms, 0);
         assert_eq!(decoded.ttl_ms, None);
@@ -1093,7 +1252,7 @@ mod tests {
     /// silently change on-disk format for existing deployments.
     #[test]
     fn ttl_some_zero_round_trips_as_none_by_sentinel_convention() {
-        let raw = encode_value(1, Some(0), 1, &[], &Bytes::from_static(b"x"));
+        let raw = encode_value(1, Some(0), 1, None, &[], &Bytes::from_static(b"x"));
         let decoded = decode_value(&raw).expect("value must decode");
         assert_eq!(
             decoded.ttl_ms, None,
@@ -1170,7 +1329,7 @@ mod tests {
     #[test]
     fn encode_decode_value_many_groups_round_trip() {
         let groups: Vec<String> = (0..32).map(|i| format!("g-{i}")).collect();
-        let raw = encode_value(999, Some(1), 5, &groups, &Bytes::from_static(b"body"));
+        let raw = encode_value(999, Some(1), 5, None, &groups, &Bytes::from_static(b"body"));
         let decoded = decode_value(&raw).expect("must decode");
         assert_eq!(decoded.current_hops, 5);
         assert_eq!(decoded.groups, groups);
@@ -1186,7 +1345,9 @@ mod tests {
     #[test]
     fn value_magic_v2_is_pinned_to_ff_fe() {
         assert_eq!(VALUE_MAGIC_V2, [0xFF, 0xFE]);
-        assert_eq!(VALUE_VERSION_V2, 1);
+        // Version 2 added the tenant field; version 1 records are still read.
+        assert_eq!(VALUE_VERSION_V2, 2);
+        assert_eq!(VALUE_VERSION_V2_UNTENANTED, 1);
     }
 
     /// A v2-encoded record must be flagged as post-increment and
@@ -1196,7 +1357,7 @@ mod tests {
     #[test]
     fn v2_round_trip_preserves_hop_count() {
         for hops in [0u32, 1, 5, 9, u32::MAX] {
-            let raw = encode_value(123, None, hops, &[], &Bytes::from_static(b"p"));
+            let raw = encode_value(123, None, hops, None, &[], &Bytes::from_static(b"p"));
             let decoded = decode_value(&raw).expect("must decode");
             assert_eq!(decoded.current_hops, hops);
             assert!(!decoded.is_legacy_pre_increment);
@@ -1428,6 +1589,7 @@ mod tests {
             payload: Bytes::from_static(b"x"),
             current_hops: 1,
             is_legacy_pre_increment: false,
+            tenant_id: None,
         };
         let cloned = e.clone();
         assert_eq!(cloned.peer_id, e.peer_id);

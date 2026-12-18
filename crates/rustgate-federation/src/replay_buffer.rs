@@ -27,6 +27,7 @@ impl From<RestoredEntry> for BufferedMessage {
             ttl_ms: e.ttl_ms,
             current_hops: e.current_hops,
             is_legacy_pre_increment: e.is_legacy_pre_increment,
+            tenant_id: e.tenant_id,
         }
     }
 }
@@ -64,6 +65,11 @@ pub struct BufferedMessage {
     /// `+1` lazily before the limit check. Always `false` for buffers
     /// populated by [`ReplayBuffer::push_with_hops`] in this build.
     pub is_legacy_pre_increment: bool,
+    /// Tenant the message was tagged with, or `None` when it was untagged
+    /// or was restored from a record written before tenants were stored.
+    /// The drain path replays a message only to peers that serve its
+    /// tenant, so `None` reaches only shared peers.
+    pub tenant_id: Option<String>,
 }
 
 impl BufferedMessage {
@@ -242,6 +248,28 @@ impl ReplayBuffer {
         ttl_ms: Option<u64>,
         current_hops: u32,
     ) -> u64 {
+        self.push_with_tenant(
+            payload,
+            groups,
+            None,
+            enqueued_at_unix_ms,
+            ttl_ms,
+            current_hops,
+        )
+    }
+
+    /// [`ReplayBuffer::push_with_hops`] for a message tagged with
+    /// `tenant_id`. The tenant is kept, and persisted, so the drain path
+    /// can replay the message only to peers that serve it.
+    pub fn push_with_tenant(
+        &mut self,
+        payload: Bytes,
+        groups: Vec<String>,
+        tenant_id: Option<String>,
+        enqueued_at_unix_ms: u64,
+        ttl_ms: Option<u64>,
+        current_hops: u32,
+    ) -> u64 {
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
         if self.capacity == 0 {
             return seq;
@@ -254,12 +282,13 @@ impl ReplayBuffer {
             warn!(error = %e, "failed to delete evicted replay entry");
         }
         if let Some(store) = self.store.as_ref() {
-            match store.put(
+            match store.put_with_tenant(
                 &self.peer_id,
                 seq,
                 enqueued_at_unix_ms,
                 ttl_ms,
                 current_hops,
+                tenant_id.as_deref(),
                 &groups,
                 &payload,
             ) {
@@ -278,6 +307,7 @@ impl ReplayBuffer {
             ttl_ms,
             current_hops,
             is_legacy_pre_increment: false,
+            tenant_id,
         });
         seq
     }
@@ -696,6 +726,7 @@ mod tests {
             ttl_ms: None,
             current_hops: 1,
             is_legacy_pre_increment: false,
+            tenant_id: None,
         };
         // No TTL never expires, even arbitrarily far in the future.
         assert!(!no_ttl.is_expired_at(u64::MAX));

@@ -339,7 +339,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-588 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+594 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -349,7 +349,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>config</code> (<code>src/config.rs</code>): 9 functions</summary>
+<summary><code>config</code> (<code>src/config.rs</code>): 11 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -359,6 +359,8 @@ No functions: this module only declares types, constants or child modules.
 | [`default`](src/config.rs) | trait impl method | `Default for FederationConfig` | trait |  |
 | [`effective_inbound_groups`](src/config.rs) | method | `PeerConfig` | pub | Groups used for inbound filtering (accepting messages from this peer). |
 | [`effective_outbound_groups`](src/config.rs) | method | `PeerConfig` | pub | Groups used for outbound filtering (sending messages to this peer). |
+| [`admits_source_groups`](src/config.rs) | method | `PeerConfig` | pub | Whether a message from `source_groups` may be sent to this peer under its outbound groups: always when either list is empty, otherwise only when they share a group. |
+| [`admits_message`](src/config.rs) | method | `PeerConfig` | pub | Whether a message tagged `tenant_id` from `source_groups` may be sent to this peer: its tenant scope (`PeerConfig::serves_tenant`) and its outbound groups (`PeerConfig::admits_source_groups`) both accept it. |
 | [`serves_tenant`](src/config.rs) | method | `PeerConfig` | pub | Returns `true` when this peer's `tenants` scope accepts the supplied `tenant_id`. |
 | [`default_protocol_version`](src/config.rs) | fn |  | private |  |
 | [`default_priority`](src/config.rs) | fn |  | private |  |
@@ -699,7 +701,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>manager</code> (<code>src/manager.rs</code>): 48 functions</summary>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 49 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -741,6 +743,7 @@ No functions: this module only declares types, constants or child modules.
 | [`config`](src/manager.rs) | method | `FederationManager` | pub | Get a reference to the federation configuration. |
 | [`create_v1_replay_drain`](src/manager.rs) | method | `FederationManager` | private | Create a replay drain closure for a V1 client. |
 | [`create_v2_replay_drain`](src/manager.rs) | method | `FederationManager` | private | Create a replay drain closure for a V2 client. (`cfg(feature = "v2")`) |
+| [`drain_replay`](src/manager.rs) | method | `FederationManager` | private | Take `peer_id`'s buffered messages, deduped, and clear its buffer, keeping only those `config` admits (`PeerConfig::admits_message`). |
 | [`build_v2_pin_verifier`](src/manager.rs) | method | `FederationManager` | private | SEC-1: build the CN-pinning server-certificate verifier for a V2 (gRPC) peer, or `None` when the peer is not pinned. (`cfg(feature = "v2")`) |
 | [`create_v1_dedup_callback`](src/manager.rs) | method | `FederationManager` | private | Create a V1 dedup-wrapping message callback. |
 | [`create_v2_event_handler`](src/manager.rs) | method | `FederationManager` | private | Create a V2 event handler callback. (`cfg(feature = "v2")`) |
@@ -842,7 +845,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>replay_buffer</code> (<code>src/replay_buffer.rs</code>): 17 functions</summary>
+<summary><code>replay_buffer</code> (<code>src/replay_buffer.rs</code>): 18 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -854,6 +857,7 @@ No functions: this module only declares types, constants or child modules.
 | [`push`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | Store a message in the buffer, evicting the oldest if at capacity. |
 | [`push_with_metadata`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | Store a message in the buffer with explicit TTL metadata so the persisted record can be re-checked against `Metadata::is_expired()` on a future rehydrate. |
 | [`push_with_hops`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | Store a message in the buffer carrying the **post-increment** federation hop counter — the hop value the message would have carried if it had been emitted live instead of buffered. |
+| [`push_with_tenant`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | `ReplayBuffer::push_with_hops` for a message tagged with `tenant_id`. |
 | [`now_unix_ms`](src/replay_buffer.rs) | fn |  | pub(crate) | Current wall-clock time in Unix milliseconds, saturating at 0 if the system clock is set before the epoch. |
 | [`messages_since`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | Return all messages with sequence numbers greater than `since_seq`. |
 | [`all_messages`](src/replay_buffer.rs) | method | `ReplayBuffer` | pub | Return all buffered messages (for full replay on first connect). |
@@ -867,13 +871,14 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>replay_persist</code> (<code>src/replay_persist.rs</code>): 19 functions</summary>
+<summary><code>replay_persist</code> (<code>src/replay_persist.rs</code>): 21 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`new`](src/replay_persist.rs) | method | `Inner` | private |  |
 | [`open`](src/replay_persist.rs) | method | `ReplayStore` | pub | Open or create the replay store rooted at `dir`. |
 | [`put`](src/replay_persist.rs) | method | `ReplayStore` | pub | Persist a single replay entry. |
+| [`put_with_tenant`](src/replay_persist.rs) | method | `ReplayStore` | pub | `ReplayStore::put` for a message tagged with `tenant_id`, which is stored so the drain path can replay it only to peers that serve that tenant. |
 | [`delete`](src/replay_persist.rs) | method | `ReplayStore` | pub | Delete a single (peer, seq) entry. |
 | [`clear_peer`](src/replay_persist.rs) | method | `ReplayStore` | pub | Delete every persisted entry belonging to `peer_id`. |
 | [`load_all`](src/replay_persist.rs) | method | `ReplayStore` | pub | Load every persisted entry from the database. |
@@ -886,6 +891,7 @@ No functions: this module only declares types, constants or child modules.
 | [`decode_value`](src/replay_persist.rs) | fn |  | private |  |
 | [`decode_value_v1`](src/replay_persist.rs) | fn |  | private |  |
 | [`decode_value_v2`](src/replay_persist.rs) | fn |  | private |  |
+| [`decode_tenant`](src/replay_persist.rs) | fn |  | private | Read the optional tenant field of a version 2 record. |
 | [`decode_groups_and_payload`](src/replay_persist.rs) | fn |  | private |  |
 | [`accounted_size`](src/replay_persist.rs) | fn |  | private | Estimated on-disk footprint for a (key, value) pair, used by the global byte-cap. |
 | [`publish_total_bytes`](src/replay_persist.rs) | fn |  | private | Publish the current accounted total bytes to the `rustgate_federation_replay_buffer_bytes` Prometheus gauge. (`cfg(feature = "api")`) |

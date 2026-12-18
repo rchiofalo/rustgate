@@ -1592,6 +1592,7 @@ mod tests {
             ttl_ms: None,
             current_hops,
             is_legacy_pre_increment: legacy,
+            tenant_id: None,
         }
     }
 
@@ -1745,6 +1746,7 @@ mod tests {
             ttl_ms: entry.ttl_ms,
             current_hops: entry.current_hops,
             is_legacy_pre_increment: entry.is_legacy_pre_increment,
+            tenant_id: entry.tenant_id.clone(),
         };
         match drain_decision_for(&msg, max_hops) {
             DrainDecision::Drop { effective_hops } => {
@@ -1783,6 +1785,7 @@ mod tests {
             ttl_ms: below[0].ttl_ms,
             current_hops: below[0].current_hops,
             is_legacy_pre_increment: below[0].is_legacy_pre_increment,
+            tenant_id: below[0].tenant_id.clone(),
         };
         match drain_decision_for(&below_msg, max_hops) {
             DrainDecision::Emit { effective_hops } => {

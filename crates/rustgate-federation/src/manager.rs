@@ -260,6 +260,7 @@ fn peers_equal(a: &crate::config::PeerConfig, b: &crate::config::PeerConfig) -> 
         && a.region == b.region
         && a.zone == b.zone
         && a.priority == b.priority
+        && a.tenants == b.tenants
 }
 
 /// Resolve the pinned certificate CN for an outbound peer (SEC-1).
@@ -846,7 +847,8 @@ impl FederationManager {
                 1 => {
                     let on_v1_client =
                         Self::create_v1_dedup_callback(&v1_dedup, &on_inbound, "outbound client");
-                    let replay_drain = Self::create_v1_replay_drain(&self.replay_buffers);
+                    let replay_drain =
+                        Self::create_v1_replay_drain(&self.replay_buffers, peer_config);
 
                     let client = V1Client::start(
                         Arc::clone(&peer),
@@ -889,7 +891,8 @@ impl FederationManager {
                         &self.config.federate_id,
                         self.config.trust_peer_groups,
                     );
-                    let replay_drain = Self::create_v2_replay_drain(&self.replay_buffers);
+                    let replay_drain =
+                        Self::create_v2_replay_drain(&self.replay_buffers, peer_config);
 
                     // SEC-1: build the CN-pin verifier for this V2 peer (if
                     // pinned). Fail closed — skip the peer rather than connect
@@ -1155,12 +1158,8 @@ impl FederationManager {
             // Gate 3, group-aware filtering: forward only if source
             // groups overlap with this peer's outbound groups
             // (directional filtering).
-            let outbound = peer.config.effective_outbound_groups();
-            if !source_groups.is_empty() && !outbound.is_empty() {
-                let has_overlap = source_groups.iter().any(|g| outbound.contains(g));
-                if !has_overlap {
-                    continue;
-                }
+            if !peer.config.admits_source_groups(source_groups) {
+                continue;
             }
 
             // Gate 4, read-only availability: skip a disconnected or
@@ -1320,8 +1319,15 @@ impl FederationManager {
         // changes to thread an inbound hop count through, this is the
         // single point that needs to follow it.
         let current_hops_post_increment: u32 = 1;
+        let tenant_id = metadata.and_then(|m| m.tenant_id.as_deref());
         if let Ok(mut buffers) = self.replay_buffers.lock() {
-            for peer_id in self.peers.keys() {
+            for (peer_id, peer) in &self.peers {
+                // Buffer only what live forwarding could send this peer:
+                // a peer must never receive, on replay, a message its
+                // tenant scope or outbound groups exclude.
+                if !peer.config.admits_message(tenant_id, groups) {
+                    continue;
+                }
                 let buffer = buffers.entry(peer_id.clone()).or_insert_with(|| {
                     Self::make_replay_buffer_for(
                         peer_id,
@@ -1329,9 +1335,10 @@ impl FederationManager {
                         self.replay_store.as_ref(),
                     )
                 });
-                let _ = buffer.push_with_hops(
+                let _ = buffer.push_with_tenant(
                     payload.clone(),
                     groups.to_vec(),
+                    tenant_id.map(str::to_owned),
                     enqueued_at_unix_ms,
                     ttl_ms,
                     current_hops_post_increment,
@@ -1678,40 +1685,82 @@ impl FederationManager {
 
     /// Create a replay drain closure for a V1 client.
     ///
-    /// The returned closure, when called with a peer ID, returns all
-    /// deduped buffered messages for that peer and clears its buffer.
-    fn create_v1_replay_drain(buffers: &SharedReplayBuffers) -> crate::v1::client::ReplayDrain {
+    /// The returned closure, when called with a peer ID, returns the
+    /// deduped buffered messages that `config` still admits and clears the
+    /// buffer (see [`Self::drain_replay`]).
+    fn create_v1_replay_drain(
+        buffers: &SharedReplayBuffers,
+        config: &crate::config::PeerConfig,
+    ) -> crate::v1::client::ReplayDrain {
         let buffers = Arc::clone(buffers);
-        Arc::new(move |peer_id: &PeerId| {
-            if let Ok(mut guard) = buffers.lock()
-                && let Some(buf) = guard.get_mut(peer_id)
-            {
-                let messages = buf.all_messages_deduped();
-                buf.clear();
-                return messages;
-            }
-            Vec::new()
-        })
+        let config = config.clone();
+        Arc::new(move |peer_id: &PeerId| Self::drain_replay(&buffers, peer_id, &config, "v1"))
     }
 
     /// Create a replay drain closure for a V2 client.
     ///
-    /// Same as the V1 drain — returns deduped buffered messages and
-    /// clears the buffer. The V2 client handles XML-to-FederatedEvent
+    /// Same as the V1 drain. The V2 client handles XML-to-FederatedEvent
     /// conversion during replay.
     #[cfg(feature = "v2")]
-    fn create_v2_replay_drain(buffers: &SharedReplayBuffers) -> crate::v2::client::V2ReplayDrain {
+    fn create_v2_replay_drain(
+        buffers: &SharedReplayBuffers,
+        config: &crate::config::PeerConfig,
+    ) -> crate::v2::client::V2ReplayDrain {
         let buffers = Arc::clone(buffers);
-        Arc::new(move |peer_id: &PeerId| {
-            if let Ok(mut guard) = buffers.lock()
-                && let Some(buf) = guard.get_mut(peer_id)
-            {
-                let messages = buf.all_messages_deduped();
-                buf.clear();
-                return messages;
-            }
-            Vec::new()
-        })
+        let config = config.clone();
+        Arc::new(move |peer_id: &PeerId| Self::drain_replay(&buffers, peer_id, &config, "v2"))
+    }
+
+    /// Take `peer_id`'s buffered messages, deduped, and clear its buffer,
+    /// keeping only those `config` admits ([`PeerConfig::admits_message`]).
+    ///
+    /// Buffering already skips messages the peer's config excluded at the
+    /// time. Checking again here covers entries restored from disk,
+    /// including ones written before tenants were recorded, which replay
+    /// only to shared peers.
+    ///
+    /// [`PeerConfig::admits_message`]: crate::config::PeerConfig::admits_message
+    fn drain_replay(
+        buffers: &SharedReplayBuffers,
+        peer_id: &PeerId,
+        config: &crate::config::PeerConfig,
+        protocol: &'static str,
+    ) -> Vec<crate::replay_buffer::BufferedMessage> {
+        let messages = match buffers.lock() {
+            Ok(mut guard) => match guard.get_mut(peer_id) {
+                Some(buf) => {
+                    let messages = buf.all_messages_deduped();
+                    buf.clear();
+                    messages
+                }
+                None => return Vec::new(),
+            },
+            Err(_) => return Vec::new(),
+        };
+        let total = messages.len();
+        let kept: Vec<_> = messages
+            .into_iter()
+            .filter(|m| config.admits_message(m.tenant_id.as_deref(), &m.groups))
+            .collect();
+        let dropped = total - kept.len();
+        if dropped > 0 {
+            warn!(
+                peer_id = %hash_cn(peer_id.as_str()),
+                protocol,
+                dropped,
+                "dropped buffered messages outside the peer's tenant scope or outbound groups"
+            );
+            rustgate_core::audit::federation_event_rejected(
+                if protocol == "v1" {
+                    "v1.replay_drain"
+                } else {
+                    "v2.replay_drain"
+                },
+                peer_id.as_str(),
+                "outside_peer_scope",
+            );
+        }
+        kept
     }
 
     /// SEC-1: build the CN-pinning server-certificate verifier for a V2
@@ -1908,7 +1957,7 @@ impl FederationManager {
             1 => {
                 let on_v1_client =
                     Self::create_v1_dedup_callback(&v1_dedup, &on_inbound, "outbound client");
-                let replay_drain = Self::create_v1_replay_drain(&self.replay_buffers);
+                let replay_drain = Self::create_v1_replay_drain(&self.replay_buffers, peer_config);
 
                 let client = V1Client::start(
                     Arc::clone(&peer),
@@ -1957,7 +2006,7 @@ impl FederationManager {
                     &self.config.federate_id,
                     self.config.trust_peer_groups,
                 );
-                let replay_drain = Self::create_v2_replay_drain(&self.replay_buffers);
+                let replay_drain = Self::create_v2_replay_drain(&self.replay_buffers, peer_config);
 
                 // SEC-1: build the CN-pin verifier for this V2 peer (if
                 // pinned). Fail closed — a required-but-unbuildable verifier
@@ -3358,6 +3407,9 @@ mod tests {
 
     // ── Replay buffer tests ─────────────────────────────────────────
 
+    /// Each peer's buffer holds only the messages its outbound groups
+    /// admit: replay must never send a peer what live forwarding would not.
+    /// (This test used to expect both peers to buffer both messages.)
     #[test]
     fn buffer_for_replay_populates_per_peer() {
         let mut config = test_config();
@@ -3382,10 +3434,12 @@ mod tests {
         let p1 = PeerId::new("peer-1");
         let p2 = PeerId::new("peer-2");
         let msgs1 = manager.replay_messages(&p1, 0);
-        assert_eq!(msgs1.len(), 2);
+        assert_eq!(msgs1.len(), 1);
+        assert_eq!(msgs1[0].payload, Bytes::from("msg1"));
 
         let msgs2 = manager.replay_messages(&p2, 0);
-        assert_eq!(msgs2.len(), 2);
+        assert_eq!(msgs2.len(), 1);
+        assert_eq!(msgs2[0].payload, Bytes::from("msg2"));
     }
 
     #[test]
@@ -3466,7 +3520,7 @@ mod tests {
 
         manager.buffer_for_replay(&Bytes::from("msg1"), &["Alpha".into()], None);
         manager.buffer_for_replay(&Bytes::from("msg1"), &["Alpha".into()], None); // duplicate
-        manager.buffer_for_replay(&Bytes::from("msg2"), &["Beta".into()], None);
+        manager.buffer_for_replay(&Bytes::from("msg2"), &["Alpha".into()], None);
 
         let p1 = PeerId::new("peer-1");
         let deduped = manager.replay_messages_deduped(&p1);
@@ -3491,7 +3545,10 @@ mod tests {
             let _ = buf.push(Bytes::from("msg-b"), vec!["Beta".into()]);
         }
 
-        let drain = FederationManager::create_v1_replay_drain(&manager.replay_buffers);
+        let drain = FederationManager::create_v1_replay_drain(
+            &manager.replay_buffers,
+            &test_peer_config("peer-1", vec![]),
+        );
 
         // First drain returns all messages.
         // F-113: ReplayDrain takes `&PeerId`; tests construct typed
@@ -3597,6 +3654,115 @@ mod tests {
         assert_eq!(diff.added.len(), 1);
         assert_eq!(manager.config().peers.len(), 1);
         assert_eq!(manager.config().peers[0].address, "127.0.0.1:9999");
+    }
+
+    /// A metadata record tagged with `tenant`, for the replay filter tests.
+    fn tenant_metadata(tenant: &str) -> Metadata {
+        Metadata::new(
+            std::time::SystemTime::now(),
+            "test".to_string(),
+            rustgate_core::message::MessageType::Position,
+        )
+        .with_tenant_id(tenant)
+    }
+
+    /// A tenant-pinned peer's buffer holds only messages for its tenants;
+    /// a shared peer's holds every tenant's and untagged ones too.
+    #[test]
+    fn buffer_for_replay_respects_tenant_scope() {
+        let mut config = test_config();
+        config.replay_buffer_capacity = 100;
+        let mut manager = FederationManager::new(config);
+        let mut pinned = test_peer_config("pinned", vec![]);
+        pinned.tenants = vec!["alpha".into()];
+        let shared = test_peer_config("shared", vec![]);
+        let _ = manager
+            .peers
+            .insert("pinned".into(), Arc::new(PeerHandle::new(pinned)));
+        let _ = manager
+            .peers
+            .insert("shared".into(), Arc::new(PeerHandle::new(shared)));
+
+        let alpha = tenant_metadata("alpha");
+        let bravo = tenant_metadata("bravo");
+        manager.buffer_for_replay(&Bytes::from("for-alpha"), &[], Some(&alpha));
+        manager.buffer_for_replay(&Bytes::from("for-bravo"), &[], Some(&bravo));
+        manager.buffer_for_replay(&Bytes::from("untagged"), &[], None);
+
+        let payloads = |id: &str| -> Vec<Bytes> {
+            manager
+                .replay_messages(&PeerId::new(id), 0)
+                .into_iter()
+                .map(|m| m.payload)
+                .collect()
+        };
+        assert_eq!(payloads("pinned"), vec![Bytes::from("for-alpha")]);
+        assert_eq!(payloads("shared").len(), 3);
+        let pinned_msgs = manager.replay_messages(&PeerId::new("pinned"), 0);
+        assert_eq!(pinned_msgs[0].tenant_id.as_deref(), Some("alpha"));
+    }
+
+    /// The drain checks every message against the peer's config again, so
+    /// entries that reached its buffer by another route (restored from
+    /// disk, including records written before tenants were stored) are
+    /// still held back, and the buffer is cleared either way.
+    #[test]
+    fn replay_drain_drops_messages_the_peer_does_not_admit() {
+        let mut config = test_config();
+        config.replay_buffer_capacity = 100;
+        let manager = FederationManager::new(config);
+        let mut peer = test_peer_config("peer-1", vec!["Alpha".into()]);
+        peer.tenants = vec!["alpha".into()];
+        {
+            let mut buffers = manager.replay_buffers.lock().expect("lock");
+            let buf = buffers
+                .entry("peer-1".into())
+                .or_insert_with(|| ReplayBuffer::new(100));
+            let push =
+                |buf: &mut ReplayBuffer, body: &'static str, group: &str, tenant: Option<&str>| {
+                    let _ = buf.push_with_tenant(
+                        Bytes::from(body),
+                        vec![group.to_string()],
+                        tenant.map(str::to_owned),
+                        crate::replay_buffer::now_unix_ms(),
+                        None,
+                        1,
+                    );
+                };
+            push(buf, "ok", "Alpha", Some("alpha"));
+            push(buf, "other-group", "Bravo", Some("alpha"));
+            push(buf, "other-tenant", "Alpha", Some("bravo"));
+            // An entry with no tenant, as restored from an older record.
+            push(buf, "untagged", "Alpha", None);
+        }
+
+        let drain = FederationManager::create_v1_replay_drain(&manager.replay_buffers, &peer);
+        let id = PeerId::new("peer-1");
+        let replayed: Vec<Bytes> = drain(&id).into_iter().map(|m| m.payload).collect();
+        assert_eq!(replayed, vec![Bytes::from("ok")]);
+        assert!(drain(&id).is_empty(), "the drain must clear the buffer");
+    }
+
+    /// Changing only a peer's tenant scope replaces it, so its live gates
+    /// and its replay drain use the new scope.
+    #[tokio::test]
+    async fn swap_peers_replaces_peer_when_tenants_change() {
+        let mut config = test_config();
+        config.peers = vec![test_peer_config("alpha", vec!["g1".into()])];
+        let mut manager = FederationManager::new(config);
+
+        let mut updated = test_peer_config("alpha", vec!["g1".into()]);
+        updated.tenants = vec!["tenant-a".into()];
+        let diff = manager.swap_peers(vec![updated]).await;
+        assert_eq!(
+            diff.added.len(),
+            1,
+            "a tenant change must not count as unchanged"
+        );
+        assert_eq!(
+            manager.config().peers[0].tenants,
+            vec!["tenant-a".to_string()]
+        );
     }
 
     #[tokio::test]
