@@ -253,6 +253,7 @@ flowchart LR
   c_m_20_lib_20_config -.-> c_m_20_lib_20_verifier
   c_m_20_lib_20_listener -.-> c_m_20_lib_20_config
   c_m_20_lib_20_listener -.-> c_m_20_lib_20_extract
+  c_m_20_lib_20_listener -.-> c_m_20_lib_20_policy
   c_m_20_lib_20_listener -.-> c_m_20_lib_20_session
   c_m_20_lib_20_policy -.-> c_m_20_lib_20_config
   c_m_20_lib_20_spiffe -.-> c_m_20_lib_20_cert__reloader
