@@ -2,16 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! TLS listener for accepting mTLS connections.
+//!
+//! Each connection's TLS handshake runs in its own task, so a client that
+//! connects and then stalls holds one handshake slot for at most the
+//! handshake timeout instead of blocking every connection behind it.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use rustgate_core::constants::HANDSHAKE_TIMEOUT;
 use rustgate_core::error::{Result, TransportError};
 use rustgate_core::masking::hash_cn;
 use rustgate_core::net::configure_tactical_socket;
 use tokio::net::{TcpListener, ToSocketAddrs};
-use tokio::sync::Semaphore;
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use tracing::{Instrument, debug, info, warn};
 
@@ -34,13 +40,13 @@ rustgate_core::on_callback!(
     ///
     /// Receives the elapsed handshake duration and an `outcome` label —
     /// `"success"` when the handshake produced a usable TLS stream, `"failure"`
-    /// when the acceptor returned an error. Fired after identity extraction
+    /// when the acceptor returned an error or the handshake timed out. Fired after identity extraction
     /// is *not* attempted; the boundary is the TLS layer, so a cert that fails
     /// downstream `extract_identity()` still counts as a `"success"` here.
     ///
     /// Intended for histogram observation (e.g. Prometheus
-    /// `rustgate_tls_handshake_duration_seconds`). The callback must not block
-    /// the accept loop — keep the observation cheap.
+    /// `rustgate_tls_handshake_duration_seconds`). It runs on the connection's
+    /// handshake task; keep the observation cheap.
     pub OnHandshakeDuration,
     Duration,
     &str
@@ -49,13 +55,34 @@ rustgate_core::on_callback!(
 /// Default maximum number of concurrent TLS handshakes when no limit is specified.
 pub const DEFAULT_MAX_HANDSHAKES: usize = 100;
 
+/// What one handshake task produced.
+enum HandshakeOutcome {
+    /// The handshake failed or timed out; it has already been reported.
+    Failed,
+    /// The handshake completed; identity extraction gave this result.
+    /// Boxed because a session is much larger than the `Failed` case.
+    Done(Box<Result<AuthenticatedSession>>),
+}
+
+/// Accepts TCP connections and completes their mTLS handshakes.
+///
+/// Handshakes run concurrently, up to the configured limit, each bounded by
+/// the handshake timeout. [`TlsListener::accept`] returns sessions in the
+/// order their handshakes finish.
 pub struct TlsListener {
     tcp_listener: TcpListener,
     tls_acceptor: TlsAcceptor,
     /// Semaphore that limits the number of TLS handshakes in progress.
-    /// Each handshake acquires a permit before starting and releases it
-    /// once the handshake completes (successfully or not).
+    /// A permit is taken before a TCP connection is accepted and held until
+    /// its handshake finishes, succeeds, fails or times out.
     handshake_semaphore: Arc<Semaphore>,
+    /// The handshake limit the semaphore was created with.
+    max_concurrent_handshakes: usize,
+    /// How long a handshake may take before the connection is dropped.
+    handshake_timeout: Duration,
+    /// Handshakes in progress. Kept on the listener so a caller that drops
+    /// an `accept` future does not abort handshakes already under way.
+    in_flight: Mutex<JoinSet<HandshakeOutcome>>,
     /// Optional callback invoked on TLS handshake failures.
     on_handshake_error: Option<OnHandshakeError>,
     /// Optional callback invoked after every handshake attempt with the
@@ -68,11 +95,13 @@ impl std::fmt::Debug for TlsListener {
         f.debug_struct("TlsListener")
             .field("tcp_listener", &self.tcp_listener)
             .field("tls_acceptor", &"<TlsAcceptor>")
+            .field("max_concurrent_handshakes", &self.max_concurrent_handshakes)
             .field(
-                "max_concurrent_handshakes",
+                "available_handshake_slots",
                 &self.handshake_semaphore.available_permits(),
             )
-            .finish()
+            .field("handshake_timeout", &self.handshake_timeout)
+            .finish_non_exhaustive()
     }
 }
 
@@ -85,10 +114,11 @@ impl TlsListener {
     /// Bind a TLS listener with a configurable handshake concurrency limit.
     ///
     /// `max_concurrent_handshakes` controls how many TLS handshakes may be in
-    /// progress simultaneously. Incoming TCP connections that arrive while all
-    /// handshake slots are occupied will wait until a slot becomes available.
-    /// This prevents connection-flood DoS attacks from exhausting server
-    /// resources with expensive cryptographic operations.
+    /// progress simultaneously. While all slots are occupied, new TCP
+    /// connections wait in the kernel's accept backlog until a slot frees.
+    /// Each handshake is given [`HANDSHAKE_TIMEOUT`] by default (see
+    /// [`TlsListener::set_handshake_timeout`]), so a client that stalls
+    /// holds its slot for at most that long.
     pub async fn bind_with_handshake_limit<A: ToSocketAddrs>(
         addr: A,
         config: &TlsConfig,
@@ -124,9 +154,19 @@ impl TlsListener {
             tcp_listener,
             tls_acceptor,
             handshake_semaphore: Arc::new(Semaphore::new(max_concurrent_handshakes)),
+            max_concurrent_handshakes,
+            handshake_timeout: HANDSHAKE_TIMEOUT,
+            in_flight: Mutex::new(JoinSet::new()),
             on_handshake_error: None,
             on_handshake_duration: None,
         })
+    }
+
+    /// Set how long a TLS handshake may take before the connection is dropped
+    /// and reported as a handshake failure. Defaults to [`HANDSHAKE_TIMEOUT`].
+    /// `Duration::ZERO` fails every handshake.
+    pub fn set_handshake_timeout(&mut self, timeout: Duration) {
+        self.handshake_timeout = timeout;
     }
 
     /// Register a callback invoked whenever a TLS handshake fails.
@@ -142,10 +182,10 @@ impl TlsListener {
     /// measured duration and an outcome label (`"success"` / `"failure"`).
     ///
     /// Intended for histogram observation. Timing begins when the
-    /// accept-loop starts the `TlsAcceptor::accept` future and ends when
-    /// that future resolves, so the measurement captures the full TLS
-    /// handshake round-trip but not the upstream TCP accept or the
-    /// downstream identity-extraction work.
+    /// handshake task starts the `TlsAcceptor::accept` future and ends when
+    /// that future resolves or the handshake timeout expires, so the
+    /// measurement captures the full TLS handshake round-trip but not the
+    /// upstream TCP accept or the downstream identity-extraction work.
     pub fn set_on_handshake_duration(&mut self, cb: OnHandshakeDuration) {
         self.on_handshake_duration = Some(cb);
     }
@@ -161,79 +201,123 @@ impl TlsListener {
             .map_err(|e| TransportError::Other(format!("failed to get local address: {e}")).into())
     }
 
-    /// Accept a new mTLS connection. Loops internally on TCP/TLS failures,
-    /// only returning when a fully authenticated session is ready or
-    /// identity extraction fails.
+    /// Accept a new mTLS connection. Returns once a client has completed its
+    /// TLS handshake, or when a completed handshake fails identity
+    /// extraction; TCP accept errors and failed or timed-out handshakes are
+    /// reported and skipped.
     ///
-    /// TLS handshake concurrency is bounded by the semaphore configured at
-    /// construction time. When all handshake slots are occupied, the listener
-    /// still accepts TCP connections but waits for a free slot before
-    /// beginning the TLS handshake.
+    /// Handshakes run in their own tasks, at most `max_concurrent_handshakes`
+    /// at once and each for at most the handshake timeout, so one slow or
+    /// stalled client cannot hold up the others. A permit is taken before
+    /// each TCP accept, so while every slot is busy new connections wait in
+    /// the kernel backlog rather than piling up here. Dropping the returned
+    /// future (for example in a `select!` with a shutdown signal) leaves
+    /// handshakes in progress to finish; the next call returns them.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn accept(&self) -> Result<AuthenticatedSession> {
+        let mut in_flight = self.in_flight.lock().await;
         loop {
-            let (tcp_stream, peer_addr) = match self.tcp_listener.accept().await {
-                Ok(conn) => conn,
-                Err(e) => {
-                    warn!(error = %e, "TCP accept failed");
-                    continue;
-                }
-            };
-
-            configure_tactical_socket(&tcp_stream);
-
-            debug!(peer_addr = %peer_addr, "TCP connection accepted");
-
-            // Acquire a handshake permit before starting the TLS handshake.
-            // This bounds the number of concurrent cryptographic operations
-            // to prevent resource exhaustion under connection floods.
-            let _permit = match self.handshake_semaphore.acquire().await {
-                Ok(permit) => permit,
-                Err(_) => {
-                    // Semaphore closed — listener is shutting down.
-                    return Err(
-                        TransportError::Other("handshake semaphore closed".to_string()).into(),
+            tokio::select! {
+                biased;
+                Some(joined) = in_flight.join_next() => match joined {
+                    Ok(HandshakeOutcome::Done(result)) => return *result,
+                    Ok(HandshakeOutcome::Failed) => {}
+                    Err(e) => warn!(error = %e, "TLS handshake task ended abnormally"),
+                },
+                (permit, conn) = self.next_connection() => {
+                    let Some(permit) = permit else {
+                        // Semaphore closed — listener is shutting down.
+                        return Err(
+                            TransportError::Other("handshake semaphore closed".to_string()).into(),
+                        );
+                    };
+                    let (tcp_stream, peer_addr) = match conn {
+                        Ok(conn) => conn,
+                        Err(e) => {
+                            warn!(error = %e, "TCP accept failed");
+                            continue;
+                        }
+                    };
+                    if self.handshake_semaphore.available_permits() == 0 {
+                        info!(
+                            peer_addr = %peer_addr,
+                            "all handshake slots occupied, new connections will wait"
+                        );
+                    }
+                    let _ = in_flight.spawn(
+                        self.handshake(tcp_stream, peer_addr, permit)
+                            .instrument(tracing::info_span!("tls_handshake", peer_addr = %peer_addr)),
                     );
                 }
-            };
-
-            let available = self.handshake_semaphore.available_permits();
-            if available == 0 {
-                info!(
-                    peer_addr = %peer_addr,
-                    "all handshake slots occupied, new connections will wait"
-                );
             }
+        }
+    }
+
+    /// Wait for a free handshake slot, then for the next TCP connection.
+    ///
+    /// Cancel-safe: dropping it before a connection arrives frees the slot,
+    /// and `TcpListener::accept` loses no connection when cancelled.
+    async fn next_connection(
+        &self,
+    ) -> (
+        Option<OwnedSemaphorePermit>,
+        std::io::Result<(tokio::net::TcpStream, SocketAddr)>,
+    ) {
+        let Ok(permit) = Arc::clone(&self.handshake_semaphore).acquire_owned().await else {
+            return (
+                None,
+                Err(std::io::Error::other("handshake semaphore closed")),
+            );
+        };
+        (Some(permit), self.tcp_listener.accept().await)
+    }
+
+    /// Run one connection's TLS handshake and identity extraction, holding
+    /// `permit` until the handshake ends.
+    fn handshake(
+        &self,
+        tcp_stream: tokio::net::TcpStream,
+        peer_addr: SocketAddr,
+        permit: OwnedSemaphorePermit,
+    ) -> impl std::future::Future<Output = HandshakeOutcome> + Send + 'static {
+        let acceptor = self.tls_acceptor.clone();
+        let handshake_timeout = self.handshake_timeout;
+        let on_error = self.on_handshake_error.clone();
+        let on_duration = self.on_handshake_duration.clone();
+        async move {
+            configure_tactical_socket(&tcp_stream);
+            debug!(peer_addr = %peer_addr, "TCP connection accepted");
 
             let handshake_start = Instant::now();
-            let tls_stream = match self
-                .tls_acceptor
-                .accept(tcp_stream)
-                .instrument(tracing::info_span!("tls_handshake", peer_addr = %peer_addr))
-                .await
-            {
+            let result = tokio::time::timeout(handshake_timeout, acceptor.accept(tcp_stream)).await;
+            drop(permit);
+            let failure = match result {
+                Ok(Ok(stream)) => Ok(stream),
+                Ok(Err(e)) => Err(e.to_string()),
+                Err(_) => Err(format!(
+                    "TLS handshake timed out after {}s",
+                    handshake_timeout.as_secs_f64()
+                )),
+            };
+            let tls_stream = match failure {
                 Ok(stream) => {
-                    if let Some(ref cb) = self.on_handshake_duration {
+                    if let Some(ref cb) = on_duration {
                         cb(handshake_start.elapsed(), "success");
                     }
                     stream
                 }
-                Err(e) => {
-                    // Permit is released here when `_permit` is dropped.
-                    let err_msg = e.to_string();
+                Err(err_msg) => {
                     rustgate_core::audit::tls_accept_error(peer_addr, &err_msg);
-                    if let Some(ref cb) = self.on_handshake_error {
+                    if let Some(ref cb) = on_error {
                         cb(peer_addr, &err_msg);
                     }
-                    if let Some(ref cb) = self.on_handshake_duration {
+                    if let Some(ref cb) = on_duration {
                         cb(handshake_start.elapsed(), "failure");
                     }
-                    warn!(peer_addr = %peer_addr, error = %e, "TLS handshake failed");
-                    continue;
+                    warn!(peer_addr = %peer_addr, error = %err_msg, "TLS handshake failed");
+                    return HandshakeOutcome::Failed;
                 }
             };
-
-            // _permit is released here by RAII when it goes out of scope.
 
             let conn = tls_stream.get_ref().1;
             let kx_group = conn.negotiated_key_exchange_group().map(|g| g.name());
@@ -248,7 +332,7 @@ impl TlsListener {
                         peer_addr,
                         "identity extraction failed",
                     );
-                    return Err(e);
+                    return HandshakeOutcome::Done(Box::new(Err(e)));
                 }
             };
 
@@ -259,7 +343,9 @@ impl TlsListener {
                 "client authenticated"
             );
 
-            return Ok(AuthenticatedSession::new(identity, peer_addr, tls_stream));
+            HandshakeOutcome::Done(Box::new(Ok(AuthenticatedSession::new(
+                identity, peer_addr, tls_stream,
+            ))))
         }
     }
 
@@ -335,9 +421,8 @@ mod tests {
 
     #[tokio::test]
     async fn bind_default_listener_reports_default_permits() {
-        // The Debug impl publishes `available_permits()`, which equals
-        // the configured maximum while no handshakes are in flight —
-        // use that to pin that `bind` really does wire through the
+        // The Debug impl publishes the configured maximum — use that to
+        // pin that `bind` really does wire through the
         // `DEFAULT_MAX_HANDSHAKES` constant rather than a magic number.
         let tls = test_tls_config();
         let listener = TlsListener::bind("127.0.0.1:0", &tls).await.expect("bind");
