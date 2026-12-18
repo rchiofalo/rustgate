@@ -4,7 +4,7 @@
 
 Every flag and subcommand of the `rustgate` server binary, generated from its argument definitions. Flags are grouped as the source groups them. A flag with a *Feature* is only present in a binary built with that Cargo feature. Every flag with an *Environment* variable can also be set through it or in the `--config` TOML file; precedence is defaults, then the file, then the environment, then the command line. A *Default* is the value `rustgate --help` shows. See [configuration.md](configuration.md) for how the settings fit together.
 
-246 flags in 19 groups, and 13 subcommands.
+247 flags in 19 groups, and 13 subcommands.
 
 ## General
 
@@ -118,6 +118,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--max-connections` | `RUSTGATE_MAX_CONNECTIONS` | `1024` | — | Maximum concurrent TLS sessions. |
 | `--shutdown-drain-timeout` | `RUSTGATE_SHUTDOWN_DRAIN_TIMEOUT` | `10` | — | Maximum number of seconds to wait for in-flight queued messages to be flushed to clients during graceful shutdown. |
 | `--max-concurrent-handshakes` | `RUSTGATE_MAX_HANDSHAKES` | `100` | — | Maximum number of TLS handshakes that may be in progress simultaneously. |
+| `--max-handshakes-per-ip` | `RUSTGATE_MAX_HANDSHAKES_PER_IP` | `32` | — | Maximum number of TLS handshakes one source may have in progress at once, so one source cannot take every handshake slot. |
 | `--negotiation-timeout-secs` | `RUSTGATE_NEGOTIATION_TIMEOUT_SECS` | `10` | — | Maximum number of seconds the server will wait for a TAK client to complete protocol-version negotiation (the 0xBF-framed TakControl request). |
 | `--max-queued-bytes` | `RUSTGATE_MAX_QUEUED_BYTES` | `536870912` | — | Global admission-control high-water mark in bytes. |
 | `--max-queued-bytes-low-water` | `RUSTGATE_MAX_QUEUED_BYTES_LOW_WATER` | — | — | Optional low-water mark (in bytes) for the admission-control gate. |

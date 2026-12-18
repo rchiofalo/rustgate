@@ -750,6 +750,16 @@ pub(crate) struct LimitArgs {
     #[arg(long, default_value_t = 100, env = "RUSTGATE_MAX_HANDSHAKES", value_parser = parse_nonzero_usize)]
     pub(crate) max_concurrent_handshakes: usize,
 
+    /// Maximum number of TLS handshakes one source may have in progress at
+    /// once, so one source cannot take every handshake slot. Sources are
+    /// counted per IPv4 address and per IPv6 /64. A connection over the
+    /// limit is closed before its handshake and recorded as a rate-limit
+    /// rejection. Clients behind one NAT share the count; raise this for a
+    /// large NAT that reconnects all at once over a slow link. 0 removes
+    /// the limit.
+    #[arg(long, default_value_t = 32, env = "RUSTGATE_MAX_HANDSHAKES_PER_IP")]
+    pub(crate) max_handshakes_per_ip: usize,
+
     /// Maximum number of seconds the server will wait for a TAK client
     /// to complete protocol-version negotiation (the 0xBF-framed
     /// TakControl request).
@@ -2917,6 +2927,7 @@ define_config_file! {
     max_connections in limits: usize,
     shutdown_drain_timeout in limits: u64,
     max_concurrent_handshakes in limits: usize,
+    max_handshakes_per_ip in limits: usize,
     negotiation_timeout_secs in limits: u64,
     max_queued_bytes in limits: usize,
     max_queued_bytes_low_water in limits: Option<usize>,
@@ -3690,6 +3701,18 @@ mod tests {
         ])
         .expect("should parse");
         assert_eq!(cli.limits.max_concurrent_handshakes, 50);
+    }
+
+    #[test]
+    fn cli_max_handshakes_per_ip_defaults_to_32_and_accepts_zero() {
+        let base = [
+            "rustgate", "--cert", "c.pem", "--key", "k.pem", "--ca", "ca.pem",
+        ];
+        let cli = Cli::try_parse_from(base).expect("should parse");
+        assert_eq!(cli.limits.max_handshakes_per_ip, 32);
+        let cli = Cli::try_parse_from(base.iter().copied().chain(["--max-handshakes-per-ip", "0"]))
+            .expect("0 turns the limit off");
+        assert_eq!(cli.limits.max_handshakes_per_ip, 0);
     }
 
     #[test]

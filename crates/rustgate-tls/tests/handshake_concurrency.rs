@@ -163,3 +163,79 @@ async fn a_dropped_accept_keeps_handshakes_in_progress() {
         .unwrap();
     assert_eq!(&*session.identity().cn, "REAL-CLIENT");
 }
+
+/// One source cannot hold more handshakes than the per-source limit: its
+/// connections beyond the limit are closed at once, those within it stay
+/// open, and a real client is accepted once the held handshakes end.
+#[tokio::test]
+async fn one_source_cannot_hold_more_than_its_handshake_limit() {
+    let fx = fixture();
+    let mut listener = TlsListener::bind("127.0.0.1:0", &fx.config).await.unwrap();
+    listener.set_max_handshakes_per_ip(2);
+    let addr = listener.local_addr().unwrap();
+
+    let mut idle = Vec::new();
+    for _ in 0..3 {
+        idle.push(TcpStream::connect(addr).await.unwrap());
+    }
+    // Drive the listener so it takes all three connections.
+    let _ = tokio::time::timeout(Duration::from_millis(300), listener.accept()).await;
+
+    let mut buf = [0u8; 1];
+    let over = tokio::time::timeout(Duration::from_millis(200), idle[2].read(&mut buf)).await;
+    assert!(
+        matches!(over, Ok(Ok(0) | Err(_))),
+        "the connection over the limit must be closed, got {over:?}"
+    );
+    for (i, conn) in idle.iter_mut().take(2).enumerate() {
+        let read = tokio::time::timeout(Duration::from_millis(100), conn.read(&mut buf)).await;
+        assert!(
+            read.is_err(),
+            "connection {i} within the limit was closed: {read:?}"
+        );
+    }
+
+    // While both slots are held, another connection from this source is
+    // refused too.
+    let mut refused = TcpStream::connect(addr).await.unwrap();
+    let _ = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+    let read = tokio::time::timeout(Duration::from_millis(200), refused.read(&mut buf)).await;
+    assert!(
+        matches!(read, Ok(Ok(0) | Err(_))),
+        "expected a refusal, got {read:?}"
+    );
+
+    // Closing the idle connections ends their handshakes, which gives the
+    // slots back, so a real client from the same source is accepted.
+    drop(idle);
+    let _ = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+    let _client = spawn_real_client(&fx, addr);
+    let session = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+        .await
+        .expect("the real client was never accepted")
+        .unwrap();
+    assert_eq!(&*session.identity().cn, "REAL-CLIENT");
+}
+
+/// A limit of 0 turns the per-source limit off.
+#[tokio::test]
+async fn a_zero_per_source_limit_admits_any_number() {
+    let fx = fixture();
+    let mut listener = TlsListener::bind("127.0.0.1:0", &fx.config).await.unwrap();
+    listener.set_max_handshakes_per_ip(0);
+    let addr = listener.local_addr().unwrap();
+
+    let mut idle = Vec::new();
+    for _ in 0..40 {
+        idle.push(TcpStream::connect(addr).await.unwrap());
+    }
+    let _ = tokio::time::timeout(Duration::from_millis(500), listener.accept()).await;
+    let mut buf = [0u8; 1];
+    for (i, conn) in idle.iter_mut().enumerate() {
+        let read = tokio::time::timeout(Duration::from_millis(20), conn.read(&mut buf)).await;
+        assert!(
+            read.is_err(),
+            "connection {i} was closed with the limit off: {read:?}"
+        );
+    }
+}

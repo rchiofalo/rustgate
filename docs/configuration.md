@@ -23,6 +23,7 @@ This page explains the main settings and how they fit together. For every flag, 
 | `--encoding` | `RUSTGATE_ENCODING` | `raw` | Encoding mode (see below) |
 | `--max-connections` | `RUSTGATE_MAX_CONNECTIONS` | `1024` | Maximum concurrent connections |
 | `--max-concurrent-handshakes` | `RUSTGATE_MAX_HANDSHAKES` | `100` | Max TLS handshakes in progress |
+| `--max-handshakes-per-ip` | `RUSTGATE_MAX_HANDSHAKES_PER_IP` | `32` | Max TLS handshakes in progress from one source (IPv4 address or IPv6 /64); 0 = no limit |
 | `--fips-required` | `RUSTGATE_FIPS_REQUIRED` | `false` | Fail startup if FIPS provider is not active |
 | `--cert-reload-interval` | `RUSTGATE_CERT_RELOAD_INTERVAL` | `0` | Seconds between certificate file polls (0 = disabled) |
 

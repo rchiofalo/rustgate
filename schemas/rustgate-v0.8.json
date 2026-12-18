@@ -982,6 +982,15 @@
       "default": null,
       "minimum": 0
     },
+    "max-handshakes-per-ip": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint",
+      "default": null,
+      "minimum": 0
+    },
     "max-queued-bytes": {
       "type": [
         "integer",

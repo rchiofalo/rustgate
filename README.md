@@ -677,6 +677,7 @@ All flags support environment variables (CLI takes precedence):
 | `--tls-min-version` | `RUSTGATE_TLS_MIN_VERSION` | from the profile (`1.2`, or `1.3` for `pq-only` / `cnsa2`) |
 | `--cert-reload-interval` | `RUSTGATE_CERT_RELOAD_INTERVAL` | `0` (disabled) |
 | `--max-concurrent-handshakes` | `RUSTGATE_MAX_HANDSHAKES` | `100` |
+| `--max-handshakes-per-ip` | `RUSTGATE_MAX_HANDSHAKES_PER_IP` | `32` |
 | `--fips-required` | `RUSTGATE_FIPS_REQUIRED` | `false` |
 | `--kx-groups` | `RUSTGATE_KX_GROUPS` | from the profile (X25519MLKEM768 first, then P-384, X25519, P-256) |
 | `--cipher-suites` | `RUSTGATE_CIPHER_SUITES` | every suite the profile allows |

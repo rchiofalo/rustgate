@@ -23,6 +23,7 @@ directly. Three flags matter most:
 | `--max-queued-bytes` | 512 MiB | Total in-flight queued bytes across **all** sessions. When crossed, the accept loop is deferred (new connections wait) until the counter drops below the low-water mark. This is the hard memory ceiling for the message-queue tier. |
 | `--max-connections` | 1024 | Maximum simultaneous client connections (backs a semaphore). Excess connections wait for a slot. |
 | `--max-concurrent-handshakes` | 100 | Maximum TLS handshakes in flight at once. Bounds CPU during connection floods; excess handshakes queue. |
+| `--max-handshakes-per-ip` | 32 | Maximum TLS handshakes in flight from one source (IPv4 address or IPv6 /64). Stops one source holding every handshake slot; connections over it are closed and retried by the client. Raise it for a large NAT that reconnects all at once over a slow link; 0 removes it. |
 
 Two related defaults live in the transport layer rather than the CLI:
 
