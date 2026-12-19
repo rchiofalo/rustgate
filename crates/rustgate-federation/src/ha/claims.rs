@@ -12,20 +12,23 @@
 //! 1. Pod starts and calls [`ClaimManager::try_claim`] for each outbound peer
 //! 2. Atomic KV `create` ensures only one pod wins each claim
 //! 3. Background refresh loop re-puts claims every 10s to keep the 30s TTL alive
-//! 4. If a pod dies, its claims expire after 30s
-//! 5. Watch loop detects expired claims and fires `on_peer_available` callback
-//! 6. Surviving pods race to adopt with randomized jitter
+//! 4. A pod that shuts down releases its claims, and the watch loop fires the
+//!    `on_peer_available` callback on the others
+//! 5. If a pod dies, its claims expire after 30s. NATS sends no event for
+//!    that, so [`super::takeover`] looks for peers without a claim
+//! 6. The pods race to claim such a peer; the winner connects to it
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use rustgate_core::PeerId;
 use rustgate_core::masking::hash_cn;
 use rustgate_core::tasks::spawn_background;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, Notify, mpsc, watch};
 use tracing::{debug, info, warn};
 
+use super::registry::ConnectionRegistry;
 use super::{ADOPT_DELAY_SECS, CLAIM_TTL_SECS, MAX_ADOPT_JITTER_MS, REFRESH_INTERVAL_SECS};
 use crate::error::{FederationError, Result};
 
@@ -40,8 +43,9 @@ pub const CLAIM_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RELEASE_ATTEMPTS: u32 = 3;
 
 rustgate_core::on_callback!(
-    /// Callback invoked when a peer becomes available for adoption
-    /// (its claim expired due to pod death).
+    /// Callback invoked when a peer becomes available for adoption because
+    /// its claim was released. An expired claim sends no event (see
+    /// [`super::takeover`]).
     ///
     /// F-113: receives a typed [`PeerId`] so downstream consumers (the HA
     /// adoption channel in `FederationManager`) cannot accidentally mix
@@ -84,6 +88,17 @@ pub struct ClaimManager {
     /// The NATS connection, when the caller gave it (see
     /// [`ClaimManager::with_client`]).
     client: Option<async_nats::Client>,
+}
+
+/// What a manager gives its takeover task ([`super::takeover::Takeover`]).
+#[derive(Debug)]
+pub(crate) struct ClaimEvents {
+    pub(crate) claims: Arc<ClaimManager>,
+    pub(crate) registry: Arc<ConnectionRegistry>,
+    /// Peers whose claim another pod released.
+    pub(crate) available: mpsc::Receiver<PeerId>,
+    /// Notified when this pod lost a claim.
+    pub(crate) lost: Arc<Notify>,
 }
 
 impl std::fmt::Debug for ClaimManager {
@@ -183,7 +198,7 @@ impl ClaimManager {
         });
         handles.push(refresh_handle);
 
-        // Watch loop: detect expired claims and fire on_peer_available
+        // Watch loop: detect released claims and fire on_peer_available
         let kv = self.kv.clone();
         let pod_id = self.pod_id.clone();
         let claims_for_watch = self.claims.clone();
@@ -191,7 +206,7 @@ impl ClaimManager {
         let mut shutdown_rx = self.shutdown_rx.clone();
 
         let watch_handle = tokio::spawn(async move {
-            if let Err(e) = watch_expired_claims(
+            if let Err(e) = watch_released_claims(
                 &kv,
                 &pod_id,
                 &claims_for_watch,
@@ -245,10 +260,20 @@ impl ClaimManager {
     /// an outage for another pod's claim, and another error if the peer id
     /// is not a valid KV key and so can never be claimed.
     pub async fn claim(&self, peer_id: &PeerId) -> Result<Option<u64>> {
+        if *self.shutdown_rx.borrow() {
+            // `stop` has released this pod's claims; do not take new ones.
+            return Err(FederationError::storage("claim manager stopped"));
+        }
         self.check_connected()?;
-        tokio::time::timeout(CLAIM_TIMEOUT, self.claim_unbounded(peer_id))
+        let token = tokio::time::timeout(CLAIM_TIMEOUT, self.claim_unbounded(peer_id))
             .await
-            .map_err(|_| FederationError::timeout("claiming a federation peer", CLAIM_TIMEOUT))?
+            .map_err(|_| FederationError::timeout("claiming a federation peer", CLAIM_TIMEOUT))??;
+        if token.is_some() && *self.shutdown_rx.borrow() {
+            // `stop` may have listed the claims to release before this one.
+            self.release(peer_id).await?;
+            return Err(FederationError::storage("claim manager stopped"));
+        }
+        Ok(token)
     }
 
     /// Fail if the NATS connection is known to be down, rather than let a
@@ -269,6 +294,17 @@ impl ClaimManager {
 
         let key = peer_id.as_str();
         let value = bytes::Bytes::from(self.pod_id.clone());
+        let invalid = || {
+            FederationError::other(
+                "peer id cannot be claimed in HA mode: use only letters, digits and - / _ = . \
+                 without empty parts between dots",
+            )
+        };
+        // The client lets these through, and no NATS subject matches them:
+        // the failure would look like an outage.
+        if key.split('.').any(str::is_empty) {
+            return Err(invalid());
+        }
 
         match self.kv.create(key, value).await {
             Ok(revision) => {
@@ -278,11 +314,7 @@ impl ClaimManager {
                 return Ok(Some(revision));
             }
             Err(e) if e.kind() == CreateErrorKind::AlreadyExists => {}
-            Err(e) if e.kind() == CreateErrorKind::InvalidKey => {
-                return Err(FederationError::other(
-                    "peer id cannot be claimed in HA mode: use only letters, digits and - / _ = .",
-                ));
-            }
+            Err(e) if e.kind() == CreateErrorKind::InvalidKey => return Err(invalid()),
             Err(e) => {
                 return Err(FederationError::storage(format!(
                     "failed to claim peer: {e}"
@@ -331,6 +363,29 @@ impl ClaimManager {
         }
     }
 
+    /// The ids of all peers some pod holds a claim on.
+    ///
+    /// A claim released in the last [`CLAIM_TTL_SECS`] is still listed. The
+    /// claim watch reports those; this finds the ones that expired.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage or timeout error if the claim store cannot be
+    /// reached within [`CLAIM_TIMEOUT`].
+    pub(crate) async fn claimed_by_any_pod(&self) -> Result<HashSet<String>> {
+        self.check_connected()?;
+        let keys = tokio::time::timeout(CLAIM_TIMEOUT, super::kv_keys::all_keys(&self.kv))
+            .await
+            .map_err(|_| FederationError::timeout("listing peer claims", CLAIM_TIMEOUT))??;
+        Ok(keys.into_iter().collect())
+    }
+
+    /// Wait until [`ClaimManager::stop`] is called.
+    pub(crate) async fn stopped(&self) {
+        let mut shutdown = self.shutdown_rx.clone();
+        let _ = shutdown.wait_for(|stopped| *stopped).await;
+    }
+
     /// Release a claim, allowing other pods to adopt the peer.
     ///
     /// Does nothing when another pod holds the claim, or none does. This is
@@ -345,11 +400,12 @@ impl ClaimManager {
     /// then expires.
     pub async fn release(&self, peer_id: &PeerId) -> Result<()> {
         let key = peer_id.as_str();
-        let mut claims = self.claims.lock().await;
-        let _ = claims.remove(key);
-        drop(claims);
+        // Forgotten only once deleted: until then a reload must not find the
+        // peer unclaimed here, claim it again and have that claim deleted.
+        let deleted = self.delete_own_claim(key).await;
+        let _ = self.claims.lock().await.remove(key);
 
-        if self.delete_own_claim(key).await? {
+        if deleted? {
             info!(peer_id = %hash_cn(key), pod_id = %self.pod_id, "released peer claim");
         }
         Ok(())
@@ -533,20 +589,31 @@ async fn reclaim_expired(
     stale_fence: u64,
     on_claim_lost: Option<&OnClaimLost>,
 ) {
+    // Released since the refresh began: taken back, it would be refreshed for
+    // good without a connection.
+    if !claims.lock().await.contains_key(peer_id) {
+        return;
+    }
     let value = bytes::Bytes::from(pod_id.to_string());
     match kv.create(peer_id, value).await {
         Ok(new_rev) => {
-            let _ = claims.lock().await.insert(peer_id.to_string(), new_rev);
-            debug!(peer_id = %hash_cn(peer_id), "reclaimed expired peer");
+            if let Some(rev) = claims.lock().await.get_mut(peer_id) {
+                *rev = new_rev;
+                debug!(peer_id = %hash_cn(peer_id), "reclaimed expired peer");
+                return;
+            }
+            // Released while it was being created.
+            if let Err(e) = kv.delete_expect_revision(peer_id, Some(new_rev)).await {
+                debug!(peer_id = %hash_cn(peer_id), error = %e, "claim left to expire");
+            }
         }
         Err(e) if e.kind() == async_nats::jetstream::kv::CreateErrorKind::AlreadyExists => {
             // It may be this pod's own write, if its acknowledgement was lost.
             match kv.entry(peer_id).await {
                 Ok(Some(entry)) if entry.value == pod_id.as_bytes() => {
-                    let _ = claims
-                        .lock()
-                        .await
-                        .insert(peer_id.to_string(), entry.revision);
+                    if let Some(rev) = claims.lock().await.get_mut(peer_id) {
+                        *rev = entry.revision;
+                    }
                     return;
                 }
                 Ok(_) => {}
@@ -571,8 +638,8 @@ async fn reclaim_expired(
     }
 }
 
-/// Watch for expired/deleted claims and fire adoption callbacks.
-async fn watch_expired_claims(
+/// Watch for released claims and fire adoption callbacks.
+async fn watch_released_claims(
     kv: &async_nats::jetstream::kv::Store,
     pod_id: &str,
     claims: &Mutex<HashMap<String, u64>>,
@@ -602,7 +669,7 @@ async fn watch_expired_claims(
                     }
                 };
 
-                // Only interested in deletions (claim expiry or explicit release)
+                // Only interested in releases; an expiry sends no event
                 if entry.operation != async_nats::jetstream::kv::Operation::Delete
                     && entry.operation != async_nats::jetstream::kv::Operation::Purge
                 {
@@ -624,7 +691,7 @@ async fn watch_expired_claims(
                 debug!(
                     peer_id = %hash_cn(&peer_id),
                     pod_id = %pod_id,
-                    "detected expired claim, peer available for adoption"
+                    "claim released, peer available for adoption"
                 );
 
                 if let Some(callback) = on_peer_available {
@@ -700,7 +767,7 @@ mod tests {
     // ── OnPeerAvailable contract pins ──────────────────────────────────
     //
     // The existing suite only exercises `OnClaimLost`; the sibling alias
-    // `OnPeerAvailable` (fired when a foreign pod's claim expires and the
+    // `OnPeerAvailable` (fired when a foreign pod releases its claim and the
     // peer becomes adoptable) had no functional test. A regression that
     // narrowed the signature to `Fn(&str)` — cheap to type, catastrophic
     // to wire — would not compile at call sites but would pass every
@@ -728,7 +795,7 @@ mod tests {
     //
     // Both callback aliases flow across task boundaries: `OnPeerAvailable`
     // is moved into a `tokio::spawn` block after a jittered sleep inside
-    // `watch_expired_claims`, and `OnClaimLost` is called from inside the
+    // `watch_released_claims`, and `OnClaimLost` is called from inside the
     // refresh loop's `tokio::select!`. A regression that dropped `Send`
     // or `Sync` or narrowed the lifetime away from `'static` would only
     // surface at those call sites — pinning the bounds at the module's
@@ -751,9 +818,9 @@ mod tests {
     // ── Callback Arc-cloneability ──────────────────────────────────────
     //
     // `OnPeerAvailable = Arc<dyn Fn(String) + Send + Sync>` and its sibling
-    // are cloned into per-claim spawn blocks inside `watch_expired_claims`
+    // are cloned into per-claim spawn blocks inside `watch_released_claims`
     // (the closure is moved into a `tokio::spawn` after being cloned once
-    // per expiry event). A regression that changed the alias to a bare
+    // per release event). A regression that changed the alias to a bare
     // `Box<dyn Fn ...>` would still satisfy the functional signature tests
     // above but would fail at that clone site. Pin the Arc-shared-closure
     // contract by holding two handles, firing each, and asserting both
@@ -939,6 +1006,11 @@ mod tests {
         reclaim_expired(&other.kv, "pod-b", &claims, "taken", 99, Some(&on_lost)).await;
         assert_eq!(lost.lock().expect("lock").len(), 1);
         assert!(claims.lock().await["taken"] != 99, "revision taken over");
+
+        // Nor is a claim released since the refresh began taken back.
+        reclaim_expired(&other.kv, "pod-a", &claims, "released", 1, Some(&on_lost)).await;
+        assert!(other.kv.entry("released").await.expect("read").is_none());
+        assert!(!claims.lock().await.contains_key("released"));
 
         js.delete_key_value(CLAIM_BUCKET).await.expect("delete");
         let held = claims.lock().await["free"];

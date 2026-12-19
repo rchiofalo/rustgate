@@ -107,13 +107,15 @@ In multi-pod deployments using HA mode (`--federation-ha-nats-url`):
 
 - Peer ownership claims are stored in NATS KV with a 30-second TTL.
 - If a pod dies, its claims expire within 30 seconds.
-- Surviving pods automatically adopt orphaned peers after a jitter delay (0-5 seconds) plus a 30-second settling period.
+- Surviving pods notice unclaimed peers within another 15 to 30 seconds, claim them, and connect after a 30 to 35 second settling period: about 65 to 95 seconds after the crash in all. Other peers are not affected meanwhile.
 - **No manual intervention is required** for single-pod failures.
 
 If NATS itself is lost, all HA coordination stops. Recovery:
 1. Restore NATS service.
-2. Pods will re-establish KV buckets (`federation-claims`, `federation-connections`, `federation-peers`) automatically.
-3. Peer ownership will be renegotiated within 30-60 seconds.
+2. If NATS came back without its JetStream data, restart the pods. They create the KV buckets (`federation-claims`, `federation-connections`, `federation-peers`) only at startup.
+3. Otherwise no restart is needed. Connected pods take their claims back within about 10 seconds. Peers no pod is connected to are claimed and connected after about 45 to 65 seconds.
+
+Pods stay connected to their peers while NATS is down. If only some pods lose NATS, the others take over their peers, and those peers have two connections until the cut-off pods reach NATS again.
 
 > **HA depends on NATS today.** Multi-pod HA coordination has a hard NATS
 > dependency — there is no NATS-free clustering path yet. The direction for a

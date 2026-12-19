@@ -12,6 +12,7 @@
 pub mod claims;
 pub(crate) mod kv_keys;
 pub mod registry;
+pub mod takeover;
 
 /// Default TTL for KV claims (seconds).
 pub const CLAIM_TTL_SECS: u64 = 30;
@@ -22,7 +23,8 @@ pub const REFRESH_INTERVAL_SECS: u64 = 10;
 /// Maximum jitter for adoption attempts (milliseconds).
 pub const MAX_ADOPT_JITTER_MS: u64 = 5000;
 
-/// Delay before connecting to an adopted peer (seconds).
+/// Delay between claiming a peer and connecting to it when taking it over
+/// (seconds).
 ///
 /// Gives the remote TAK Server time to clean up the old connection.
 pub const ADOPT_DELAY_SECS: u64 = 30;

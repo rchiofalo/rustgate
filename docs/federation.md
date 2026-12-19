@@ -222,20 +222,26 @@ HA mode requires NATS with JetStream (for KV store).
 
 1. Each pod attempts to atomically claim ownership of each outbound peer via NATS KV
 2. Claims have a 30-second TTL and are refreshed every 10 seconds
-3. If a pod dies, its claims expire after 30 seconds
-4. Surviving pods detect the expired claims and adopt the orphaned peers
-5. A random jitter (0-5s) prevents all pods from racing for the same peer
-6. After claiming, the adopting pod waits 30 seconds for the remote peer to clean up the stale connection before connecting
+3. A pod that shuts down releases its claims, and the other pods are told at once
+4. If a pod dies, its claims expire after 30 seconds. Every pod looks for unclaimed peers every 15 seconds, and claims one it finds unclaimed twice in a row
+5. After claiming, the pod waits 30 to 35 seconds for the remote peer to clean up the stale connection before connecting. Forwarding to other peers continues meanwhile
+
+A crashed pod's peers are therefore connected again after about 65 to 95 seconds.
 
 A pod connects only to peers whose claim it holds, including after a peers-file
 reload or a discovery change. Replacing a peer keeps its claim, so no other pod
 adopts it while this one reconnects. A pod that has lost a claim leaves the new
 owner's claim alone. If NATS cannot be reached during a reload, peers the pod
-would have to claim are reported as failed. Later reload triggers or discovery
-cycles try them again: one claims the peer, and the next connects it. Without
-discovery or `--federation-peers-reload-interval`, send SIGHUP twice, at least
-10 seconds apart, once NATS is back. A peer `id` used in HA mode may contain only
-letters, digits and `-`, `/`, `_`, `=` and `.`, because it is a NATS KV key.
+would have to claim are reported as failed, and are connected about a minute
+after NATS is back. A peer `id` used in HA mode may contain only
+letters, digits and `-`, `/`, `_`, `=` and `.`, with no dot at either end and no two in a row,
+because it is a NATS KV key.
+
+A pod that cannot reach NATS keeps its connections, so that losing NATS does
+not cut off every federation peer. If only that pod is cut off, the others see
+its claims expire and take its peers over, and both pods are then connected to
+the same peers until the first can reach NATS again. It disconnects within about
+10 seconds of that. Until then those peers may receive messages twice.
 
 ### NATS KV Buckets
 

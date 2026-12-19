@@ -40,9 +40,7 @@ use tracing::{debug, info, warn};
 pub(crate) struct FederationPeerReloader {
     peers_path: PathBuf,
     manager: Arc<RwLock<FederationManager>>,
-    /// Digest of the file content last applied in full, or `None` while the
-    /// manager is between two contents (see [`Self::record_applied`]).
-    last_hash: std::sync::Mutex<Option<[u8; 32]>>,
+    last_hash: std::sync::Mutex<[u8; 32]>,
     /// Serializes the entire reload pipeline (hash check + parse + swap) so
     /// that two reload triggers (e.g. SIGHUP racing the periodic poller) can
     /// never both observe an unchanged hash and then both call `swap_peers`.
@@ -59,7 +57,7 @@ impl FederationPeerReloader {
         Arc::new(Self {
             peers_path: peers_path.into(),
             manager,
-            last_hash: std::sync::Mutex::new(Some(initial_hash)),
+            last_hash: std::sync::Mutex::new(initial_hash),
             reload_lock: Mutex::new(()),
         })
     }
@@ -69,19 +67,6 @@ impl FederationPeerReloader {
         let mut hasher = Sha256::new();
         hasher.update(data);
         hasher.finalize().into()
-    }
-
-    /// Record that the file content with `hash` was applied. With `retry`
-    /// some of its peers are still to be claimed, so record no content at
-    /// all: the next trigger applies the file again, whether it still has
-    /// this content or was put back to the one before.
-    fn record_applied(&self, hash: [u8; 32], retry: bool) -> anyhow::Result<()> {
-        let mut guard = self
-            .last_hash
-            .lock()
-            .map_err(|_| anyhow::anyhow!("federation reloader hash lock poisoned"))?;
-        *guard = (!retry).then_some(hash);
-        Ok(())
     }
 
     /// Re-read the peers file and reconcile the manager's peer set if the
@@ -110,7 +95,7 @@ impl FederationPeerReloader {
                 .last_hash
                 .lock()
                 .map_err(|_| anyhow::anyhow!("federation reloader hash lock poisoned"))?;
-            if *guard == Some(new_hash) {
+            if *guard == new_hash {
                 debug!(
                     path = %self.peers_path.display(),
                     "federation peers file unchanged"
@@ -132,7 +117,13 @@ impl FederationPeerReloader {
             mgr.swap_peers(new_peers).await
         };
 
-        self.record_applied(new_hash, diff.retry)?;
+        {
+            let mut guard = self
+                .last_hash
+                .lock()
+                .map_err(|_| anyhow::anyhow!("federation reloader hash lock poisoned"))?;
+            *guard = new_hash;
+        }
 
         // Surface per-peer error reasons so operators pushing a bad entry can
         // see why immediately, instead of only seeing a `failed=N` count in
@@ -252,25 +243,6 @@ mod tests {
             FederationPeerReloader::compute_hash(initial.as_bytes()),
         );
         assert!(!r.reload().await.unwrap());
-    }
-
-    /// After a reload that has to be tried again, the next one applies the
-    /// file even if it was put back to the content applied before.
-    #[tokio::test]
-    async fn a_reload_to_be_retried_is_applied_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let initial = format!("[{PEER_ALPHA}]");
-        write_peers(dir.path(), &initial);
-        let mgr = manager(serde_json::from_str(&initial).unwrap());
-        let r = FederationPeerReloader::new(
-            dir.path().join("peers.json"),
-            mgr,
-            FederationPeerReloader::compute_hash(initial.as_bytes()),
-        );
-        r.record_applied(FederationPeerReloader::compute_hash(b"other"), true)
-            .unwrap();
-        assert!(r.reload().await.unwrap());
-        assert!(!r.reload().await.unwrap(), "applied in full this time");
     }
 
     #[tokio::test]

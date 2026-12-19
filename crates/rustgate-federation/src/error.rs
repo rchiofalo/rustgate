@@ -145,17 +145,9 @@ pub enum FederationError {
     #[error("{0}")]
     NotInitialized(&'static str),
 
-    /// HA claim manager required but not configured.
-    #[error("HA claim manager not initialized")]
-    HaClaimManagerMissing,
-
     /// V2 TLS config required but not built (V2 disabled or misconfigured).
     #[error("v2_tls_config not set")]
     V2TlsConfigMissing,
-
-    /// Adoption requested for a peer that has no enabled outbound config.
-    #[error("no enabled outbound peer config found for '{0}'")]
-    NoOutboundPeerConfig(String),
 
     /// HA NATS connect failed.
     #[error("HA NATS connect to {url}: {detail}")]
@@ -249,6 +241,12 @@ impl FederationError {
         Self::Discovery(message.into())
     }
 
+    /// Whether this means the HA claim store could not be reached, as opposed
+    /// to something wrong with the peer.
+    pub(crate) fn is_claim_store_outage(&self) -> bool {
+        matches!(self, Self::Storage(_) | Self::Timeout { .. })
+    }
+
     /// Build a [`Storage`](Self::Storage) variant.
     pub fn storage(message: impl Into<String>) -> Self {
         Self::Storage(message.into())
@@ -323,12 +321,6 @@ mod tests {
     }
 
     #[test]
-    fn ha_claim_manager_missing_static_message() {
-        let e = FederationError::HaClaimManagerMissing;
-        assert_eq!(e.to_string(), "HA claim manager not initialized");
-    }
-
-    #[test]
     fn v2_tls_config_missing_static_message() {
         let e = FederationError::V2TlsConfigMissing;
         assert_eq!(e.to_string(), "v2_tls_config not set");
@@ -344,15 +336,6 @@ mod tests {
     fn other_helper_carries_arbitrary_message() {
         let e = FederationError::other("simulated discovery failure");
         assert_eq!(e.to_string(), "simulated discovery failure");
-    }
-
-    #[test]
-    fn no_outbound_peer_config_displays_id() {
-        let e = FederationError::NoOutboundPeerConfig("peer-7".into());
-        assert_eq!(
-            e.to_string(),
-            "no enabled outbound peer config found for 'peer-7'",
-        );
     }
 
     #[test]

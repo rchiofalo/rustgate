@@ -428,13 +428,17 @@ time.
 - Ownership is acquired by writing the registry entry **conditionally** on
   the current revision. The KV revision returned on success becomes the
   pod's **fencing token** for that peer.
-- A pod may only initiate or maintain an outbound connection while it
-  holds a current fencing token. Operations are tagged with the token so
-  that a stale owner whose lease has expired cannot mutate state.
+- A pod may only initiate an outbound connection while it holds a fencing
+  token, and disconnects when it learns that another pod has the claim.
+  Operations are tagged with the token so that a stale owner whose lease
+  has expired cannot mutate state.
+- A pod that cannot reach the registry cannot learn that, and keeps its
+  connections (§6.3).
 - Inbound connections are not claimed (the remote chose us); they are
   recorded in the registry without a fencing token.
 - Ownership is voluntary: pods relinquish their entry on graceful shutdown
-  so failover is immediate.
+  so another pod can claim the peer at once. It connects after a 30 to 35
+  second settling period.
 
 ### 6.3 Split-brain handling
 
@@ -442,6 +446,11 @@ Two pods that believe they own the same peer will hold different fencing
 tokens. Writes from the older token are rejected by the conditional KV
 update, and the losing pod tears down its connection and drops back to
 candidate state.
+
+This takes effect at the losing pod's next refresh that reaches the
+registry. While a pod is cut off from the registry but not from its peers,
+another pod can claim those peers once the entries expire, and both stay
+connected until the first pod reaches the registry again.
 
 ---
 
