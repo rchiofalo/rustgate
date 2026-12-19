@@ -120,7 +120,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-35 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+36 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -181,7 +181,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>nats</code> (<code>src/nats.rs</code>, <code>cfg(feature = "nats")</code>): 8 functions</summary>
+<summary><code>nats</code> (<code>src/nats.rs</code>, <code>cfg(feature = "nats")</code>): 9 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -192,6 +192,7 @@ No functions: this module only declares types, constants or child modules.
 | [`url`](src/nats.rs) | method | `TestNatsServer` | pub | NATS connection URL (e.g. `nats://127.0.0.1:4222`). |
 | [`port`](src/nats.rs) | method | `TestNatsServer` | pub | The TCP port the server is listening on. |
 | [`jetstream`](src/nats.rs) | async method | `TestNatsServer` | pub | Create a JetStream context connected to this server. |
+| [`pause`](src/nats.rs) | method | `TestNatsServer` | pub | Suspend the server: its connections stay open but nothing is answered, as when a network path goes dead. (`cfg(unix)`) |
 | [`drop`](src/nats.rs) | trait impl method | `Drop for TestNatsServer` | trait |  |
 
 </details>

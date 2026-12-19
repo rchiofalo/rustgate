@@ -114,6 +114,9 @@ pub struct FederationManager {
     v2_server_handle: Option<JoinHandle<std::result::Result<(), tonic::transport::Error>>>,
     clients: HashMap<PeerId, Arc<FederationClient>>,
     peers: HashMap<PeerId, Arc<PeerHandle>>,
+    /// Peers left unconnected because the HA claim store was unreachable
+    /// when they were added. [`Self::swap_peers`] tries them again.
+    unclaimed: std::collections::HashSet<PeerId>,
     running: bool,
 
     /// SEC-1: when set, every outbound peer without an explicit
@@ -211,8 +214,8 @@ pub struct PeerSwapDiff {
     /// the failure. Surfacing the reason here lets callers (e.g. the hot
     /// reloader) emit per-peer diagnostics instead of only a count.
     pub failed: Vec<(PeerId, String)>,
-    /// A peer in `failed` could not be claimed because the HA claim store
-    /// was unreachable, so the same swap may succeed later.
+    /// Some peers are unconnected because the HA claim store was unreachable
+    /// when they were added. Making the same swap again tries them again.
     pub retry: bool,
 }
 
@@ -430,6 +433,7 @@ impl FederationManager {
             v2_server_handle: None,
             clients: HashMap::new(),
             peers: HashMap::new(),
+            unclaimed: std::collections::HashSet::new(),
             running: false,
             require_peer_cn_match: false,
             on_inbound: None,
@@ -859,11 +863,12 @@ impl FederationManager {
                     detail: e.to_string(),
                 }
             })?;
-            let jetstream = async_nats::jetstream::new(client);
+            let jetstream = async_nats::jetstream::new(client.clone());
 
             let mut cm = crate::ha::claims::ClaimManager::new(jetstream.clone(), pod_id.clone())
                 .await
-                .map_err(|e| FederationError::storage(format!("create claim manager: {e}")))?;
+                .map_err(|e| FederationError::storage(format!("create claim manager: {e}")))?
+                .with_client(client);
             let cr = crate::ha::registry::ConnectionRegistry::new(jetstream, pod_id.clone())
                 .await
                 .map_err(|e| {
@@ -2390,6 +2395,7 @@ impl FederationManager {
     ) -> Result<()> {
         let id = peer_config.id.clone();
         let starts_client = self.running && peer_config.enabled && peer_config.is_outbound;
+        let _ = self.unclaimed.remove(&id);
 
         if self.clients.contains_key(id.as_str()) {
             if starts_client {
@@ -2452,44 +2458,72 @@ impl FederationManager {
     ) -> Result<bool> {
         self.check_outbound(peer_config)?;
 
-        // The token of a claim taken just now. A claim this pod already held
-        // belongs to a peer being replaced, which is still registered.
         #[cfg(feature = "ha")]
-        let new_claim = match self.claim_manager {
-            Some(ref cm) if cm.fencing_token(&peer_config.id).await.is_none() => {
-                if !claims_reachable {
-                    return Err(FederationError::storage("claim store is unreachable"));
+        let token_to_register = if let Some(ref cm) = self.claim_manager {
+            // A peer claimed by `retry_unclaimed` is not registered yet; one
+            // whose claim is held otherwise is being replaced and still is.
+            let retried = self.unclaimed.remove(&peer_config.id);
+            match cm.fencing_token(&peer_config.id).await {
+                Some(token) => retried.then_some(token),
+                None => {
+                    let claim = if claims_reachable {
+                        cm.claim(&peer_config.id).await
+                    } else {
+                        Err(FederationError::storage("claim store is unreachable"))
+                    };
+                    match claim {
+                        Ok(Some(token)) => Some(token),
+                        Ok(None) => return Ok(false),
+                        Err(e) => {
+                            if is_claim_store_outage(&e) {
+                                let _ = self.unclaimed.insert(peer_config.id.clone());
+                            }
+                            return Err(e);
+                        }
+                    }
                 }
-                let Some(token) = cm.claim(&peer_config.id).await? else {
-                    return Ok(false);
-                };
-                Some(token)
             }
-            _ => None,
+        } else {
+            None
         };
 
         self.connect_outbound_peer(peer_config)?;
 
         #[cfg(feature = "ha")]
-        if let Some(token) = new_claim {
+        if let Some(token) = token_to_register {
             self.register_outbound(&peer_config.id, token).await;
         }
         Ok(true)
     }
 
-    /// Whether HA mode left this peer unconnected here: because another pod
-    /// held its claim, or because the claim store could not be reached.
-    fn awaits_claim(&self, peer_config: &crate::config::PeerConfig) -> bool {
+    /// Try again to claim a peer in [`Self::unclaimed`], and connect to it on
+    /// the call after the one that claims it. Returns whether it connected.
+    ///
+    /// An outage long enough to matter also let the claims of connected pods
+    /// expire. Waiting one round gives a pod that was connected to this peer
+    /// time to see that its claim is gone and disconnect.
+    // justification: without the `ha` feature nothing here awaits; the caller
+    // is the same in both builds.
+    #[cfg_attr(not(feature = "ha"), allow(clippy::unused_async))]
+    async fn retry_unclaimed(
+        &mut self,
+        peer_config: &crate::config::PeerConfig,
+        claims_reachable: bool,
+    ) -> Result<bool> {
         #[cfg(feature = "ha")]
-        let claiming = self.claim_manager.is_some();
-        #[cfg(not(feature = "ha"))]
-        let claiming = false;
-        claiming
-            && self.running
-            && peer_config.enabled
-            && peer_config.is_outbound
-            && !self.clients.contains_key(peer_config.id.as_str())
-            && self.check_outbound(peer_config).is_ok()
+        if let Some(ref cm) = self.claim_manager
+            && cm.fencing_token(&peer_config.id).await.is_none()
+        {
+            if !claims_reachable {
+                return Err(FederationError::storage("claim store is unreachable"));
+            }
+            if cm.claim(&peer_config.id).await?.is_none() {
+                // Another pod has it now.
+                let _ = self.unclaimed.remove(&peer_config.id);
+            }
+            return Ok(false);
+        }
+        self.claim_and_connect(peer_config, claims_reachable).await
     }
 
     /// Remove a peer from the configuration and disconnect it cleanly.
@@ -2501,6 +2535,7 @@ impl FederationManager {
     /// input) construct a `PeerId` at the boundary with `PeerId::new(s)`.
     pub async fn remove_peer(&mut self, peer_id: &PeerId) -> bool {
         self.disconnect_peer(peer_id).await;
+        let _ = self.unclaimed.remove(peer_id);
         let before = self.config.peers.len();
         let id_str = peer_id.as_str();
         self.config.peers.retain(|p| p.id.as_str() != id_str);
@@ -2512,8 +2547,9 @@ impl FederationManager {
     /// Peers present in `new_peers` but not currently configured are added
     /// (and connected if enabled+outbound). Peers no longer in `new_peers`
     /// are disconnected and removed. Peers whose configuration changed are
-    /// disconnected and reconnected with the new settings. In HA mode, an
-    /// unchanged peer that no pod has claimed is claimed and connected.
+    /// disconnected and reconnected with the new settings. In HA mode, peers
+    /// an earlier call could not claim because the claim store was
+    /// unreachable are tried again (see [`PeerSwapDiff::retry`]).
     pub async fn swap_peers(&mut self, new_peers: Vec<crate::config::PeerConfig>) -> PeerSwapDiff {
         let mut diff = PeerSwapDiff::default();
 
@@ -2550,8 +2586,12 @@ impl FederationManager {
             // `Ok(true)` if the peer was added or connected just now.
             let result = match existing {
                 Some(prev) if peers_equal(&prev, &peer) => {
-                    if self.awaits_claim(&peer) {
-                        self.claim_and_connect(&peer, claims_reachable).await
+                    if self.clients.contains_key(id.as_str()) {
+                        // Adopted since.
+                        let _ = self.unclaimed.remove(&id);
+                    }
+                    if self.unclaimed.contains(&id) {
+                        self.retry_unclaimed(&peer, claims_reachable).await
                     } else {
                         Ok(false)
                     }
@@ -2577,7 +2617,6 @@ impl FederationManager {
                 Err(e) => {
                     if is_claim_store_outage(&e) {
                         claims_reachable = false;
-                        diff.retry = true;
                     }
                     let err_str = e.to_string();
                     warn!(peer_id = %id, error = %err_str, "failed to add peer during swap");
@@ -2585,6 +2624,8 @@ impl FederationManager {
                 }
             }
         }
+
+        diff.retry = !self.unclaimed.is_empty();
 
         info!(
             added = diff.added.len(),

@@ -339,7 +339,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-610 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+612 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -500,12 +500,13 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 18 functions</summary>
+<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 20 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`fmt`](src/ha/claims.rs) | trait impl method | `Debug for ClaimManager` | trait |  |
 | [`new`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Create a new claim manager. |
+| [`with_client`](src/ha/claims.rs) | method | `ClaimManager` | pub | Give the claim manager its NATS connection, so that `ClaimManager::claim` fails at once while it is down instead of waiting for a timeout. |
 | [`set_callbacks`](src/ha/claims.rs) | method | `ClaimManager` | pub | Set callbacks for peer availability and claim loss events. |
 | [`start`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Start background refresh and watch loops. |
 | [`try_claim`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Attempt to claim a peer, treating any failure as "not claimed". |
@@ -521,6 +522,7 @@ No functions: this module only declares types, constants or child modules.
 | [`adopt_delay`](src/ha/claims.rs) | method | `ClaimManager` | pub | Return the adoption delay duration. |
 | [`adoption_jitter`](src/ha/claims.rs) | method | `ClaimManager` | pub | Compute a jitter delay for adoption (prevents thundering herd). |
 | [`refresh_claims`](src/ha/claims.rs) | async fn |  | private | Refresh all active claims by re-putting them to reset TTL. |
+| [`reclaim_expired`](src/ha/claims.rs) | async fn |  | private | Take back this pod's claim on `peer_id` after it expired. |
 | [`watch_expired_claims`](src/ha/claims.rs) | async fn |  | private | Watch for expired/deleted claims and fire adoption callbacks. |
 
 </details>
@@ -765,7 +767,7 @@ No functions: this module only declares types, constants or child modules.
 | [`add_peer`](src/manager.rs) | async method | `FederationManager` | pub | Add (or replace) a single outbound peer at runtime. |
 | [`add_peer_claiming`](src/manager.rs) | async method | `FederationManager` | private | `Self::add_peer`; with `claims_reachable` false, a peer this pod would have to claim fails at once instead of waiting for a claim store already found to be unreachable. |
 | [`claim_and_connect`](src/manager.rs) | async method | `FederationManager` | private | Start `peer_config`'s outbound client, in HA mode only if this pod holds the peer's claim or can take it. |
-| [`awaits_claim`](src/manager.rs) | method | `FederationManager` | private | Whether HA mode left this peer unconnected here: because another pod held its claim, or because the claim store could not be reached. |
+| [`retry_unclaimed`](src/manager.rs) | async method | `FederationManager` | private | Try again to claim a peer in `Self::unclaimed`, and connect to it on the call after the one that claims it. |
 | [`remove_peer`](src/manager.rs) | async method | `FederationManager` | pub | Remove a peer from the configuration and disconnect it cleanly. |
 | [`swap_peers`](src/manager.rs) | async method | `FederationManager` | pub | Atomically reconcile the configured peer set against `new_peers`. |
 | [`take_ha_receivers`](src/manager.rs) | method | `FederationManager` | pub | Take the HA event receivers (adoption and claim-lost channels). (`cfg(feature = "ha")`) |

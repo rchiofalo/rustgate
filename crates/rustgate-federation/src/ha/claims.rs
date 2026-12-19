@@ -81,6 +81,9 @@ pub struct ClaimManager {
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: watch::Receiver<bool>,
     task_handles: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// The NATS connection, when the caller gave it (see
+    /// [`ClaimManager::with_client`]).
+    client: Option<async_nats::Client>,
 }
 
 impl std::fmt::Debug for ClaimManager {
@@ -120,7 +123,17 @@ impl ClaimManager {
             shutdown_tx,
             shutdown_rx,
             task_handles: Mutex::new(Vec::new()),
+            client: None,
         })
+    }
+
+    /// Give the claim manager its NATS connection, so that
+    /// [`ClaimManager::claim`] fails at once while it is down instead of
+    /// waiting for a timeout.
+    #[must_use]
+    pub fn with_client(mut self, client: async_nats::Client) -> Self {
+        self.client = Some(client);
+        self
     }
 
     /// Set callbacks for peer availability and claim loss events.
@@ -232,6 +245,11 @@ impl ClaimManager {
     /// an outage for another pod's claim, and another error if the peer id
     /// is not a valid KV key and so can never be claimed.
     pub async fn claim(&self, peer_id: &PeerId) -> Result<Option<u64>> {
+        if let Some(ref client) = self.client
+            && client.connection_state() != async_nats::connection::State::Connected
+        {
+            return Err(FederationError::storage("not connected to NATS"));
+        }
         tokio::time::timeout(CLAIM_TIMEOUT, self.claim_unbounded(peer_id))
             .await
             .map_err(|_| FederationError::timeout("claiming a federation peer", CLAIM_TIMEOUT))?
@@ -478,24 +496,50 @@ async fn refresh_claims(
                     Ok(None) => {
                         // Key expired, try to reclaim
                         debug!(peer_id = %hash_cn(peer_id), "claim expired during refresh, attempting reclaim");
-                        match kv.create(peer_id, value.clone()).await {
-                            Ok(new_rev) => {
-                                let mut claims_guard = claims.lock().await;
-                                let _ = claims_guard.insert(peer_id.clone(), new_rev);
-                                debug!(peer_id = %hash_cn(peer_id), "reclaimed expired peer");
-                            }
-                            Err(_) => {
-                                let mut claims_guard = claims.lock().await;
-                                let _ = claims_guard.remove(peer_id);
-                                warn!(peer_id = %peer_id, "failed to reclaim expired peer");
-                            }
-                        }
+                        reclaim_expired(kv, pod_id, claims, peer_id, *revision, on_claim_lost)
+                            .await;
                     }
                     _ => {
                         warn!(peer_id = %peer_id, error = %e, "failed to refresh claim");
                     }
                 }
             }
+        }
+    }
+}
+
+/// Take back this pod's claim on `peer_id` after it expired.
+///
+/// If another pod claimed the peer first, the claim is lost and reported, so
+/// this pod disconnects. Any other failure says nothing about who owns the
+/// peer, so the claim is kept and the next refresh tries again.
+async fn reclaim_expired(
+    kv: &async_nats::jetstream::kv::Store,
+    pod_id: &str,
+    claims: &Mutex<HashMap<String, u64>>,
+    peer_id: &str,
+    stale_fence: u64,
+    on_claim_lost: Option<&OnClaimLost>,
+) {
+    let value = bytes::Bytes::from(pod_id.to_string());
+    match kv.create(peer_id, value).await {
+        Ok(new_rev) => {
+            let _ = claims.lock().await.insert(peer_id.to_string(), new_rev);
+            debug!(peer_id = %hash_cn(peer_id), "reclaimed expired peer");
+        }
+        Err(e) if e.kind() == async_nats::jetstream::kv::CreateErrorKind::AlreadyExists => {
+            let _ = claims.lock().await.remove(peer_id);
+            warn!(
+                peer_id = %peer_id,
+                stale_fence = %stale_fence,
+                "lost expired claim to another pod"
+            );
+            if let Some(callback) = on_claim_lost {
+                callback(PeerId::new(peer_id), stale_fence);
+            }
+        }
+        Err(e) => {
+            warn!(peer_id = %peer_id, error = %e, "failed to reclaim expired peer, will retry");
         }
     }
 }
@@ -833,5 +877,40 @@ mod tests {
                 "ADOPT_DELAY_SECS must be > 0 (zero skips the documented remote-cleanup window)"
             );
         }
+    }
+
+    /// A pod whose expired claim was taken by another is told, so that it
+    /// disconnects; a failure that says nothing about the owner keeps the
+    /// claim for the next refresh.
+    #[tokio::test]
+    async fn losing_an_expired_claim_is_reported() {
+        let nats = rustgate_test_utils::require_nats!();
+        let js = nats.jetstream().await;
+        let other = ClaimManager::new(js.clone(), "pod-b".into())
+            .await
+            .expect("claim manager");
+        other.claim(&PeerId::new("taken")).await.expect("claim");
+
+        let lost = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&lost);
+        let on_lost: OnClaimLost = Arc::new(move |peer: PeerId, fence: u64| {
+            seen.lock().expect("lock").push((peer, fence));
+        });
+        let claims = Mutex::new(HashMap::from([
+            ("taken".to_string(), 7u64),
+            ("free".to_string(), 8),
+        ]));
+        for (peer, fence) in [("taken", 7), ("free", 8)] {
+            reclaim_expired(&other.kv, "pod-a", &claims, peer, fence, Some(&on_lost)).await;
+        }
+        assert_eq!(*lost.lock().expect("lock"), vec![(PeerId::new("taken"), 7)]);
+        assert!(!claims.lock().await.contains_key("taken"));
+        assert!(claims.lock().await["free"] != 8, "claimed again");
+
+        js.delete_key_value(CLAIM_BUCKET).await.expect("delete");
+        let held = claims.lock().await["free"];
+        reclaim_expired(&other.kv, "pod-a", &claims, "free", held, Some(&on_lost)).await;
+        assert_eq!(claims.lock().await.get("free"), Some(&held), "kept");
+        assert_eq!(lost.lock().expect("lock").len(), 1);
     }
 }

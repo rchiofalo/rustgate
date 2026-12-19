@@ -1016,15 +1016,19 @@ async fn reload_connects_only_to_peers_this_pod_can_claim() {
     // Removing the peer here does not take pod-b's claim either.
     let _ = manager.swap_peers(vec![ha_peer("peer-2", 11)]).await;
     assert_eq!(claim_owner(&kv, "peer-1").await.as_deref(), Some("pod-b"));
+    let _ = manager
+        .swap_peers(vec![ha_peer("peer-1", 10), ha_peer("peer-2", 11)])
+        .await;
 
-    // Once pod-b gives peer-1 up, the same reload connects it here.
-    let peers = vec![ha_peer("peer-1", 10), ha_peer("peer-2", 11)];
-    let _ = manager.swap_peers(peers.clone()).await;
-    assert!(manager.peer_status("peer-1").is_none());
+    // A reload does not take over a peer that merely has no claim: whoever
+    // held it may still be connected, and adoption waits for that.
     cm_b.release(&pid("peer-1")).await.expect("release");
-    let diff = manager.swap_peers(peers).await;
-    assert_eq!(diff.added, vec![pid("peer-1")], "{diff:?}");
-    assert!(manager.peer_status("peer-1").is_some());
+    let diff = manager
+        .swap_peers(vec![ha_peer("peer-1", 10), ha_peer("peer-2", 11)])
+        .await;
+    assert_eq!(diff.unchanged.len(), 2, "{diff:?}");
+    assert!(manager.peer_status("peer-1").is_none());
+    assert_eq!(claim_owner(&kv, "peer-1").await, None);
 
     manager.shutdown().await;
     cm_b.stop().await;
@@ -1093,25 +1097,39 @@ async fn a_reload_during_a_claim_store_outage_is_retried() {
     assert!(manager.peer_status("peer-1").is_some(), "already held");
     assert!(manager.peer_status("peer-2").is_none());
 
-    // The store comes back.
-    let cm_b = ClaimManager::new(js, "pod-b".into())
+    // The store comes back. The peers are claimed first and connected the
+    // next time round, giving a pod that was connected time to let go.
+    let cm_b = ClaimManager::new(js.clone(), "pod-b".into())
         .await
         .expect("recreate bucket");
+    let diff = manager.swap_peers(peers.clone()).await;
+    assert!(diff.retry, "{diff:?}");
+    assert_eq!(diff.unchanged.len(), 3, "{diff:?}");
+    assert!(manager.peer_status("peer-2").is_none(), "connected at once");
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    assert_eq!(claim_owner(&kv, "peer-2").await.as_deref(), Some("pod-a"));
+
     let diff = manager.swap_peers(peers).await;
     assert!(!diff.retry, "{diff:?}");
     assert_eq!(diff.added, vec![pid("peer-2"), pid("peer-3")], "{diff:?}");
     assert!(manager.peer_status("peer-3").is_some());
+    let registry = ConnectionRegistry::new(js, "pod-b".into())
+        .await
+        .expect("registry");
+    let _ =
+        wait_for_connections(&registry, &["pod-a.peer-1", "pod-a.peer-2", "pod-a.peer-3"]).await;
     manager.shutdown().await;
     cm_b.stop().await;
 }
 
 /// A reload waits for a claim store that does not answer once, not once per
 /// peer: it holds the manager's lock, which stops forwarding.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_reload_waits_for_an_unresponsive_claim_store_only_once() {
     let nats = require_nats!();
     let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
-    drop(nats);
+    nats.pause();
 
     let peers: Vec<_> = (1u16..=4)
         .map(|n| ha_peer(&format!("peer-{n}"), n))
@@ -1122,5 +1140,28 @@ async fn a_reload_waits_for_an_unresponsive_claim_store_only_once() {
     assert!(diff.retry, "{diff:?}");
     assert_eq!(diff.failed.len(), 3, "{diff:?}");
     assert!(manager.peer_status("peer-1").is_some(), "already held");
+    assert!(elapsed >= CLAIM_TIMEOUT, "did not wait: {elapsed:?}");
     assert!(elapsed < CLAIM_TIMEOUT * 2, "reload took {elapsed:?}");
+}
+
+/// While NATS is disconnected a reload does not wait for it at all, so
+/// retrying on every discovery cycle of a long outage costs nothing.
+#[tokio::test]
+async fn a_reload_does_not_wait_while_nats_is_disconnected() {
+    let nats = require_nats!();
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    drop(nats);
+
+    // The client may take a moment to notice; only then is it immediate.
+    let mut fastest = Duration::MAX;
+    for _ in 0..3 {
+        let started = std::time::Instant::now();
+        let diff = manager
+            .swap_peers(vec![ha_peer("peer-1", 9), ha_peer("peer-2", 11)])
+            .await;
+        fastest = fastest.min(started.elapsed());
+        assert!(diff.retry, "{diff:?}");
+        assert_eq!(diff.failed.len(), 1, "{diff:?}");
+    }
+    assert!(fastest < Duration::from_secs(1), "took {fastest:?}");
 }

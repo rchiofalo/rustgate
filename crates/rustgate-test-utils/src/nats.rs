@@ -205,6 +205,18 @@ impl TestNatsServer {
             .expect("nats connect for jetstream");
         async_nats::jetstream::new(client)
     }
+
+    /// Suspend the server: its connections stay open but nothing is
+    /// answered, as when a network path goes dead. It is still killed on
+    /// drop.
+    #[cfg(unix)]
+    pub fn pause(&self) {
+        let status = Command::new("kill")
+            .args(["-STOP", &self.child.id().to_string()])
+            .status()
+            .expect("run kill");
+        assert!(status.success(), "kill -STOP failed");
+    }
 }
 
 impl Drop for TestNatsServer {
