@@ -1688,6 +1688,7 @@ impl FederationManager {
         }
 
         self.peers.clear();
+        self.unclaimed.clear();
 
         // Clear all replay buffers
         if let Ok(mut buffers) = self.replay_buffers.lock() {
@@ -2395,7 +2396,9 @@ impl FederationManager {
     ) -> Result<()> {
         let id = peer_config.id.clone();
         let starts_client = self.running && peer_config.enabled && peer_config.is_outbound;
-        let _ = self.unclaimed.remove(&id);
+        if !starts_client {
+            let _ = self.unclaimed.remove(&id);
+        }
 
         if self.clients.contains_key(id.as_str()) {
             if starts_client {
@@ -2517,11 +2520,28 @@ impl FederationManager {
             if !claims_reachable {
                 return Err(FederationError::storage("claim store is unreachable"));
             }
-            if cm.claim(&peer_config.id).await?.is_none() {
+            return match cm.claim(&peer_config.id).await {
+                Ok(Some(_)) => {
+                    info!(
+                        peer_id = %hash_cn(peer_config.id.as_str()),
+                        "claimed peer after an outage; connecting on the next reload \
+                         or discovery cycle"
+                    );
+                    Ok(false)
+                }
                 // Another pod has it now.
-                let _ = self.unclaimed.remove(&peer_config.id);
-            }
-            return Ok(false);
+                Ok(None) => {
+                    let _ = self.unclaimed.remove(&peer_config.id);
+                    Ok(false)
+                }
+                Err(e) => {
+                    if !is_claim_store_outage(&e) {
+                        // It can never be claimed, so stop trying.
+                        let _ = self.unclaimed.remove(&peer_config.id);
+                    }
+                    Err(e)
+                }
+            };
         }
         self.claim_and_connect(peer_config, claims_reachable).await
     }

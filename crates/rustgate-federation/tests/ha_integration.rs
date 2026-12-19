@@ -1086,14 +1086,16 @@ async fn a_reload_during_a_claim_store_outage_is_retried() {
         .await
         .expect("delete bucket");
 
-    let peers = vec![
+    let mut peers = vec![
         ha_peer("peer-1", 10),
         ha_peer("peer-2", 11),
         ha_peer("peer-3", 12),
+        // Not a valid claim key, which shows only once claiming is tried.
+        ha_peer("bad:id", 13),
     ];
     let diff = manager.swap_peers(peers.clone()).await;
     assert!(diff.retry, "{diff:?}");
-    assert_eq!(diff.failed.len(), 2, "{diff:?}");
+    assert_eq!(diff.failed.len(), 3, "{diff:?}");
     assert!(manager.peer_status("peer-1").is_some(), "already held");
     assert!(manager.peer_status("peer-2").is_none());
 
@@ -1109,6 +1111,9 @@ async fn a_reload_during_a_claim_store_outage_is_retried() {
     let kv = js.get_key_value("federation-claims").await.expect("bucket");
     assert_eq!(claim_owner(&kv, "peer-2").await.as_deref(), Some("pod-a"));
 
+    // A peer changed in between is connected and registered all the same,
+    // and the one that can never be claimed is not tried for ever.
+    peers[2].address = "127.0.0.1:14".into();
     let diff = manager.swap_peers(peers).await;
     assert!(!diff.retry, "{diff:?}");
     assert_eq!(diff.added, vec![pid("peer-2"), pid("peer-3")], "{diff:?}");

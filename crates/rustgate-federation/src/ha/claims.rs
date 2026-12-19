@@ -528,6 +528,21 @@ async fn reclaim_expired(
             debug!(peer_id = %hash_cn(peer_id), "reclaimed expired peer");
         }
         Err(e) if e.kind() == async_nats::jetstream::kv::CreateErrorKind::AlreadyExists => {
+            // It may be this pod's own write, if its acknowledgement was lost.
+            match kv.entry(peer_id).await {
+                Ok(Some(entry)) if entry.value == pod_id.as_bytes() => {
+                    let _ = claims
+                        .lock()
+                        .await
+                        .insert(peer_id.to_string(), entry.revision);
+                    return;
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    warn!(peer_id = %peer_id, error = %e, "failed to read claim, will retry");
+                    return;
+                }
+            }
             let _ = claims.lock().await.remove(peer_id);
             warn!(
                 peer_id = %peer_id,
@@ -906,6 +921,12 @@ mod tests {
         assert_eq!(*lost.lock().expect("lock"), vec![(PeerId::new("taken"), 7)]);
         assert!(!claims.lock().await.contains_key("taken"));
         assert!(claims.lock().await["free"] != 8, "claimed again");
+
+        // The key holding this pod's own id is not a loss.
+        let _ = claims.lock().await.insert("taken".to_string(), 99);
+        reclaim_expired(&other.kv, "pod-b", &claims, "taken", 99, Some(&on_lost)).await;
+        assert_eq!(lost.lock().expect("lock").len(), 1);
+        assert!(claims.lock().await["taken"] != 99, "revision taken over");
 
         js.delete_key_value(CLAIM_BUCKET).await.expect("delete");
         let held = claims.lock().await["free"];

@@ -232,7 +232,9 @@ reload or a discovery change. Replacing a peer keeps its claim, so no other pod
 adopts it while this one reconnects. A pod that has lost a claim leaves the new
 owner's claim alone. If NATS cannot be reached during a reload, peers the pod
 would have to claim are reported as failed. Later reload triggers or discovery
-cycles try them again: one claims the peer, and the next connects it. A peer `id` used in HA mode may contain only
+cycles try them again: one claims the peer, and the next connects it. Without
+discovery or `--federation-peers-reload-interval`, send SIGHUP twice, at least
+10 seconds apart, once NATS is back. A peer `id` used in HA mode may contain only
 letters, digits and `-`, `/`, `_`, `=` and `.`, because it is a NATS KV key.
 
 ### NATS KV Buckets
