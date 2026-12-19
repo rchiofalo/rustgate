@@ -107,7 +107,7 @@ In multi-pod deployments using HA mode (`--federation-ha-nats-url`):
 
 - Peer ownership claims are stored in NATS KV with a 30-second TTL.
 - If a pod dies, its claims expire within 30 seconds.
-- Surviving pods automatically adopt orphaned peers after a jitter delay (0-5 seconds) plus a 30-second settling period.
+- Surviving pods notice unclaimed peers within another 15 to 30 seconds, claim them, and connect after a 30 to 35 second settling period: about 65 to 95 seconds after the crash in all. Other peers are not affected meanwhile.
 - **No manual intervention is required** for single-pod failures.
 
 If NATS itself is lost, all HA coordination stops. Recovery:

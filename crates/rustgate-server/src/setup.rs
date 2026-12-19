@@ -16,8 +16,6 @@ use std::time::SystemTime;
 use anyhow::Context as _;
 #[cfg(feature = "federation")]
 use rustgate_core::identity::Identity;
-#[cfg(feature = "federation-ha")]
-use rustgate_core::masking::hash_cn;
 #[cfg(feature = "federation")]
 use rustgate_core::message::RoutableMessage;
 #[cfg(feature = "federation")]
@@ -2003,45 +2001,16 @@ fn wire_federation_api(
     Ok(())
 }
 
-/// Spawn HA adoption and claim-lost handler tasks.
+/// Spawn the HA takeover task.
 #[cfg(feature = "federation-ha")]
 async fn setup_ha_handlers(
     rwlock: &Arc<tokio::sync::RwLock<rustgate_federation::manager::FederationManager>>,
 ) {
-    let (adopt_rx, lost_rx) = {
-        let mut mgr = rwlock.write().await;
-        mgr.take_ha_receivers()
-    };
+    use rustgate_federation::ha::takeover::Takeover;
 
-    if let Some(mut rx) = adopt_rx {
-        let inner = Arc::clone(rwlock);
-        spawn_background("federation-ha-adopt", async move {
-            while let Some(peer_id) = rx.recv().await {
-                tracing::info!(peer_id = %hash_cn(peer_id.as_str()), "adopting orphaned peer");
-                let mut mgr = inner.write().await;
-                if let Err(e) = mgr.adopt_peer(&peer_id).await {
-                    tracing::warn!(
-                        peer_id = %peer_id,
-                        error = %e,
-                        "failed to adopt peer"
-                    );
-                }
-            }
-        });
-    }
-
-    if let Some(mut rx) = lost_rx {
-        let inner = Arc::clone(rwlock);
-        spawn_background("federation-ha-claim-lost", async move {
-            while let Some(peer_id) = rx.recv().await {
-                tracing::warn!(
-                    peer_id = %peer_id,
-                    "lost claim — disconnecting peer"
-                );
-                let mut mgr = inner.write().await;
-                mgr.disconnect_peer(&peer_id).await;
-            }
-        });
+    let takeover = Takeover::for_manager(&mut *rwlock.write().await);
+    if let Some(takeover) = takeover {
+        spawn_background("federation-ha-takeover", takeover.run(Arc::clone(rwlock)));
     }
 }
 

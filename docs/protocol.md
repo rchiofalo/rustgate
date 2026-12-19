@@ -434,7 +434,8 @@ time.
 - Inbound connections are not claimed (the remote chose us); they are
   recorded in the registry without a fencing token.
 - Ownership is voluntary: pods relinquish their entry on graceful shutdown
-  so failover is immediate.
+  so another pod can claim the peer at once. It connects after a 30 to 35
+  second settling period.
 
 ### 6.3 Split-brain handling
 

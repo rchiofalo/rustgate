@@ -12,18 +12,20 @@
 //! 1. Pod starts and calls [`ClaimManager::try_claim`] for each outbound peer
 //! 2. Atomic KV `create` ensures only one pod wins each claim
 //! 3. Background refresh loop re-puts claims every 10s to keep the 30s TTL alive
-//! 4. If a pod dies, its claims expire after 30s
-//! 5. Watch loop detects expired claims and fires `on_peer_available` callback
-//! 6. Surviving pods race to adopt with randomized jitter
+//! 4. A pod that shuts down releases its claims, and the watch loop fires the
+//!    `on_peer_available` callback on the others
+//! 5. If a pod dies, its claims expire after 30s. NATS sends no event for
+//!    that, so [`super::takeover`] looks for peers without a claim
+//! 6. The pods race to claim such a peer; the winner connects to it
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use rustgate_core::PeerId;
 use rustgate_core::masking::hash_cn;
 use rustgate_core::tasks::spawn_background;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, mpsc, watch};
 use tracing::{debug, info, warn};
 
 use super::{ADOPT_DELAY_SECS, CLAIM_TTL_SECS, MAX_ADOPT_JITTER_MS, REFRESH_INTERVAL_SECS};
@@ -40,8 +42,9 @@ pub const CLAIM_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RELEASE_ATTEMPTS: u32 = 3;
 
 rustgate_core::on_callback!(
-    /// Callback invoked when a peer becomes available for adoption
-    /// (its claim expired due to pod death).
+    /// Callback invoked when a peer becomes available for adoption because
+    /// its claim was released. An expired claim sends no event (see
+    /// [`super::takeover`]).
     ///
     /// F-113: receives a typed [`PeerId`] so downstream consumers (the HA
     /// adoption channel in `FederationManager`) cannot accidentally mix
@@ -84,6 +87,17 @@ pub struct ClaimManager {
     /// The NATS connection, when the caller gave it (see
     /// [`ClaimManager::with_client`]).
     client: Option<async_nats::Client>,
+}
+
+/// What a manager's claim manager tells its takeover task
+/// ([`super::takeover::Takeover`]).
+#[derive(Debug)]
+pub(crate) struct ClaimEvents {
+    pub(crate) claims: Arc<ClaimManager>,
+    /// Peers whose claim another pod released.
+    pub(crate) available: mpsc::Receiver<PeerId>,
+    /// Peers whose claim this pod lost.
+    pub(crate) lost: mpsc::Receiver<PeerId>,
 }
 
 impl std::fmt::Debug for ClaimManager {
@@ -183,7 +197,7 @@ impl ClaimManager {
         });
         handles.push(refresh_handle);
 
-        // Watch loop: detect expired claims and fire on_peer_available
+        // Watch loop: detect released claims and fire on_peer_available
         let kv = self.kv.clone();
         let pod_id = self.pod_id.clone();
         let claims_for_watch = self.claims.clone();
@@ -191,7 +205,7 @@ impl ClaimManager {
         let mut shutdown_rx = self.shutdown_rx.clone();
 
         let watch_handle = tokio::spawn(async move {
-            if let Err(e) = watch_expired_claims(
+            if let Err(e) = watch_released_claims(
                 &kv,
                 &pod_id,
                 &claims_for_watch,
@@ -245,6 +259,10 @@ impl ClaimManager {
     /// an outage for another pod's claim, and another error if the peer id
     /// is not a valid KV key and so can never be claimed.
     pub async fn claim(&self, peer_id: &PeerId) -> Result<Option<u64>> {
+        if *self.shutdown_rx.borrow() {
+            // `stop` has released this pod's claims; do not take new ones.
+            return Err(FederationError::storage("claim manager stopped"));
+        }
         self.check_connected()?;
         tokio::time::timeout(CLAIM_TIMEOUT, self.claim_unbounded(peer_id))
             .await
@@ -329,6 +347,29 @@ impl ClaimManager {
             Some(&current) => current >= token,
             None => false,
         }
+    }
+
+    /// The ids of all peers some pod holds a claim on.
+    ///
+    /// A claim released in the last [`CLAIM_TTL_SECS`] is still listed. The
+    /// claim watch reports those; this finds the ones that expired.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage or timeout error if the claim store cannot be
+    /// reached within [`CLAIM_TIMEOUT`].
+    pub(crate) async fn claimed_by_any_pod(&self) -> Result<HashSet<String>> {
+        self.check_connected()?;
+        let keys = tokio::time::timeout(CLAIM_TIMEOUT, super::kv_keys::all_keys(&self.kv))
+            .await
+            .map_err(|_| FederationError::timeout("listing peer claims", CLAIM_TIMEOUT))??;
+        Ok(keys.into_iter().collect())
+    }
+
+    /// Wait until [`ClaimManager::stop`] is called.
+    pub(crate) async fn stopped(&self) {
+        let mut shutdown = self.shutdown_rx.clone();
+        let _ = shutdown.wait_for(|stopped| *stopped).await;
     }
 
     /// Release a claim, allowing other pods to adopt the peer.
@@ -571,8 +612,8 @@ async fn reclaim_expired(
     }
 }
 
-/// Watch for expired/deleted claims and fire adoption callbacks.
-async fn watch_expired_claims(
+/// Watch for released claims and fire adoption callbacks.
+async fn watch_released_claims(
     kv: &async_nats::jetstream::kv::Store,
     pod_id: &str,
     claims: &Mutex<HashMap<String, u64>>,
@@ -602,7 +643,7 @@ async fn watch_expired_claims(
                     }
                 };
 
-                // Only interested in deletions (claim expiry or explicit release)
+                // Only interested in releases; an expiry sends no event
                 if entry.operation != async_nats::jetstream::kv::Operation::Delete
                     && entry.operation != async_nats::jetstream::kv::Operation::Purge
                 {
@@ -624,7 +665,7 @@ async fn watch_expired_claims(
                 debug!(
                     peer_id = %hash_cn(&peer_id),
                     pod_id = %pod_id,
-                    "detected expired claim, peer available for adoption"
+                    "claim released, peer available for adoption"
                 );
 
                 if let Some(callback) = on_peer_available {

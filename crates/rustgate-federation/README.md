@@ -144,6 +144,7 @@ flowchart LR
   c_m_20_lib_20_ha_3a__3a_claims["claims<br/>cfg(feature = #quot;ha#quot;)"]
   c_m_20_lib_20_ha_3a__3a_kv__keys["kv_keys<br/>cfg(feature = #quot;ha#quot;)"]
   c_m_20_lib_20_ha_3a__3a_registry["registry<br/>cfg(feature = #quot;ha#quot;)"]
+  c_m_20_lib_20_ha_3a__3a_takeover["takeover<br/>cfg(feature = #quot;ha#quot;)"]
   c_m_20_lib_20_heartbeat["heartbeat"]
   c_m_20_lib_20_jwks["jwks"]
   c_m_20_lib_20_jwks__client["jwks_client<br/>cfg(feature = #quot;jwks#quot;)"]
@@ -192,6 +193,7 @@ flowchart LR
   c_m_20_lib_20_ha --> c_m_20_lib_20_ha_3a__3a_claims
   c_m_20_lib_20_ha --> c_m_20_lib_20_ha_3a__3a_kv__keys
   c_m_20_lib_20_ha --> c_m_20_lib_20_ha_3a__3a_registry
+  c_m_20_lib_20_ha --> c_m_20_lib_20_ha_3a__3a_takeover
   c_m_20_lib_20_ --> c_m_20_lib_20_heartbeat
   c_m_20_lib_20_ --> c_m_20_lib_20_jwks
   c_m_20_lib_20_ --> c_m_20_lib_20_jwks__client
@@ -242,9 +244,12 @@ flowchart LR
   c_m_20_lib_20_discovery_3a__3a_etcd -.-> c_m_20_lib_20_config
   c_m_20_lib_20_discovery_3a__3a_etcd -.-> c_m_20_lib_20_error
   c_m_20_lib_20_ha_3a__3a_claims -.-> c_m_20_lib_20_error
+  c_m_20_lib_20_ha_3a__3a_claims -.-> c_m_20_lib_20_ha_3a__3a_kv__keys
   c_m_20_lib_20_ha_3a__3a_kv__keys -.-> c_m_20_lib_20_error
   c_m_20_lib_20_ha_3a__3a_registry -.-> c_m_20_lib_20_error
   c_m_20_lib_20_ha_3a__3a_registry -.-> c_m_20_lib_20_ha_3a__3a_kv__keys
+  c_m_20_lib_20_ha_3a__3a_takeover -.-> c_m_20_lib_20_ha_3a__3a_claims
+  c_m_20_lib_20_ha_3a__3a_takeover -.-> c_m_20_lib_20_manager
   c_m_20_lib_20_jwks -.-> c_m_20_lib_20_jwt
   c_m_20_lib_20_jwks__client -.-> c_m_20_lib_20_jwks__rotation
   c_m_20_lib_20_jwks__client -.-> c_m_20_lib_20_jwt
@@ -330,8 +335,8 @@ flowchart LR
   c_m_20_lib_20_api_3a__3a_handlers -.-> c_m_20_lib_20_trust__store
   c_m_20_lib_20_api_3a__3a_helpers -.-> c_m_20_lib_20_api_3a__3a_types
   c_m_20_lib_20_api_3a__3a_types -.-> c_m_20_lib_20_config
-  class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_connector,c_m_20_lib_20_dedup,c_m_20_lib_20_error,c_m_20_lib_20_heartbeat,c_m_20_lib_20_jwks,c_m_20_lib_20_jwt,c_m_20_lib_20_manager,c_m_20_lib_20_peer,c_m_20_lib_20_provenance,c_m_20_lib_20_replay__buffer,c_m_20_lib_20_replay__persist,c_m_20_lib_20_store,c_m_20_lib_20_store_3a__3a_file,c_m_20_lib_20_topology,c_m_20_lib_20_trust__store,c_m_20_lib_20_v1,c_m_20_lib_20_v1_3a__3a_client,c_m_20_lib_20_v1_3a__3a_server,c_m_20_lib_20_v2,c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_kv__keys,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics transports
-  class c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_kv__keys,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics gated
+  class c_m_20_lib_20_,c_m_20_lib_20_config,c_m_20_lib_20_connector,c_m_20_lib_20_dedup,c_m_20_lib_20_error,c_m_20_lib_20_heartbeat,c_m_20_lib_20_jwks,c_m_20_lib_20_jwt,c_m_20_lib_20_manager,c_m_20_lib_20_peer,c_m_20_lib_20_provenance,c_m_20_lib_20_replay__buffer,c_m_20_lib_20_replay__persist,c_m_20_lib_20_store,c_m_20_lib_20_store_3a__3a_file,c_m_20_lib_20_topology,c_m_20_lib_20_trust__store,c_m_20_lib_20_v1,c_m_20_lib_20_v1_3a__3a_client,c_m_20_lib_20_v1_3a__3a_server,c_m_20_lib_20_v2,c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_kv__keys,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_ha_3a__3a_takeover,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics transports
+  class c_m_20_lib_20_discovery,c_m_20_lib_20_discovery_3a__3a_consul,c_m_20_lib_20_discovery_3a__3a_dns__sd,c_m_20_lib_20_discovery_3a__3a_etcd,c_m_20_lib_20_ha,c_m_20_lib_20_ha_3a__3a_claims,c_m_20_lib_20_ha_3a__3a_kv__keys,c_m_20_lib_20_ha_3a__3a_registry,c_m_20_lib_20_ha_3a__3a_takeover,c_m_20_lib_20_jwks__client,c_m_20_lib_20_jwks__client_3a__3a_humantime__serde__compat,c_m_20_lib_20_jwks__rotation,c_m_20_lib_20_mesh,c_m_20_lib_20_store_3a__3a_kv,c_m_20_lib_20_v2_3a__3a_client,c_m_20_lib_20_v2_3a__3a_convert,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_cot__to__event,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_routable__message,c_m_20_lib_20_v2_3a__3a_convert_3a__3a_timestamps,c_m_20_lib_20_v2_3a__3a_proto,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_figpb,c_m_20_lib_20_v2_3a__3a_proto_3a__3a_binarypayload,c_m_20_lib_20_v2_3a__3a_server,c_m_20_lib_20_v2_3a__3a_traceparent,c_m_20_lib_20_api,c_m_20_lib_20_api_3a__3a_handlers,c_m_20_lib_20_api_3a__3a_helpers,c_m_20_lib_20_api_3a__3a_types,c_m_20_lib_20_metrics gated
   linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
@@ -339,7 +344,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-613 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+627 functions in 50 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -474,7 +479,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>error</code> (<code>src/error.rs</code>): 11 functions</summary>
+<summary><code>error</code> (<code>src/error.rs</code>): 12 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -486,6 +491,7 @@ No functions: this module only declares types, constants or child modules.
 | [`pem`](src/error.rs) | method | `FederationError` | pub | Build a `Pem` variant from a `RustgateError`. |
 | [`lock`](src/error.rs) | method | `FederationError` | pub | Build a `Lock` variant from a context string and a rendering of the underlying `PoisonError`. |
 | [`discovery`](src/error.rs) | method | `FederationError` | pub | Build a `Discovery` variant. |
+| [`is_claim_store_outage`](src/error.rs) | method | `FederationError` | pub(crate) | Whether this means the HA claim store could not be reached, as opposed to something wrong with the peer. |
 | [`storage`](src/error.rs) | method | `FederationError` | pub | Build a `Storage` variant. |
 | [`serde`](src/error.rs) | method | `FederationError` | pub | Build a `Serde` variant. |
 | [`other`](src/error.rs) | method | `FederationError` | pub | Build an `Other` variant from any `Display` value. |
@@ -500,7 +506,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 21 functions</summary>
+<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 23 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -515,6 +521,8 @@ No functions: this module only declares types, constants or child modules.
 | [`claim_unbounded`](src/ha/claims.rs) | async method | `ClaimManager` | private |  |
 | [`fencing_token`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Return the fencing token (NATS KV revision) for a claimed peer. |
 | [`is_token_valid`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Check whether the given fencing token is still the current claim revision. |
+| [`claimed_by_any_pod`](src/ha/claims.rs) | async method | `ClaimManager` | pub(crate) | The ids of all peers some pod holds a claim on. |
+| [`stopped`](src/ha/claims.rs) | async method | `ClaimManager` | pub(crate) | Wait until `ClaimManager::stop` is called. |
 | [`release`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Release a claim, allowing other pods to adopt the peer. |
 | [`delete_own_claim`](src/ha/claims.rs) | async method | `ClaimManager` | private | Delete the claim on `key` if this pod holds it, and return whether it did. |
 | [`is_owner`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Check if this pod owns the claim for a peer. |
@@ -524,7 +532,7 @@ No functions: this module only declares types, constants or child modules.
 | [`adoption_jitter`](src/ha/claims.rs) | method | `ClaimManager` | pub | Compute a jitter delay for adoption (prevents thundering herd). |
 | [`refresh_claims`](src/ha/claims.rs) | async fn |  | private | Refresh all active claims by re-putting them to reset TTL. |
 | [`reclaim_expired`](src/ha/claims.rs) | async fn |  | private | Take back this pod's claim on `peer_id` after it expired. |
-| [`watch_expired_claims`](src/ha/claims.rs) | async fn |  | private | Watch for expired/deleted claims and fire adoption callbacks. |
+| [`watch_released_claims`](src/ha/claims.rs) | async fn |  | private | Watch for released claims and fire adoption callbacks. |
 
 </details>
 
@@ -552,6 +560,23 @@ No functions: this module only declares types, constants or child modules.
 | [`list_pods`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub | Aggregate connections by pod. |
 | [`stop`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub | Gracefully stop the connection registry. |
 | [`refresh_registrations`](src/ha/registry.rs) | async fn |  | private | Refresh all registered connections by re-putting them to reset TTL. |
+
+</details>
+
+<details>
+<summary><code>ha::takeover</code> (<code>src/ha/takeover.rs</code>, <code>cfg(feature = "ha")</code>): 9 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`fmt`](src/ha/takeover.rs) | trait impl method | `Debug for Takeover` | trait |  |
+| [`for_manager`](src/ha/takeover.rs) | method | `Takeover` | pub | The takeover task for `manager`. |
+| [`with_timing`](src/ha/takeover.rs) | method | `Takeover` | pub | Change the time between sweeps and the time between claiming a peer and connecting to it. |
+| [`run`](src/ha/takeover.rs) | async method | `Takeover` | pub | Run until the claim manager stops. |
+| [`disconnect_lost`](src/ha/takeover.rs) | async method | `Takeover` | private | Disconnect a peer whose claim this pod lost, unless it has claimed it again since. |
+| [`sweep`](src/ha/takeover.rs) | async method | `Takeover` | private | Claim the peers that this sweep and the last one found unclaimed. |
+| [`claim`](src/ha/takeover.rs) | async method | `Takeover` | private | Claim `peer_id` if this pod could connect to it, and connect once the settling time has passed. |
+| [`connect_ready`](src/ha/takeover.rs) | async method | `Takeover` | private | Connect to the claimed peers whose settling time has passed. |
+| [`sleep_until`](src/ha/takeover.rs) | async fn |  | private | Sleep until `deadline`, or forever without one. |
 
 </details>
 
@@ -707,7 +732,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>manager</code> (<code>src/manager.rs</code>): 61 functions</summary>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 63 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -721,7 +746,6 @@ No functions: this module only declares types, constants or child modules.
 | [`keep_settings_discovery_left_unset`](src/manager.rs) | fn |  | private | Carry `prev`'s settings over to the discovered `peer` with the same id wherever discovery left them unset. |
 | [`resolve_pinned_peer_cn`](src/manager.rs) | fn |  | private | Resolve the pinned certificate CN for an outbound peer (SEC-1). |
 | [`pinned_peer_cn`](src/manager.rs) | fn |  | private | The CN `resolve_pinned_peer_cn` pins a peer to, without reporting a discovered peer that is left unpinned. |
-| [`is_claim_store_outage`](src/manager.rs) | fn |  | private | Whether `e` means the HA claim store could not be reached, as opposed to something wrong with the peer. |
 | [`new`](src/manager.rs) | method | `FederationManager` | pub | Create a new federation manager from configuration. |
 | [`with_require_peer_cn_match`](src/manager.rs) | method | `FederationManager` | pub | Require every outbound peer's presented certificate CN to match a pinned identity (SEC-1). |
 | [`install_mesh_router`](src/manager.rs) | method | `FederationManager` | pub | Install a mesh router. (`cfg(feature = "mesh-routing")`) |
@@ -761,17 +785,20 @@ No functions: this module only declares types, constants or child modules.
 | [`create_v1_dedup_callback`](src/manager.rs) | method | `FederationManager` | private | Create a V1 dedup-wrapping message callback. |
 | [`create_v2_event_handler`](src/manager.rs) | method | `FederationManager` | private | Create a V2 event handler callback. (`cfg(feature = "v2")`) |
 | [`connect_outbound_peer`](src/manager.rs) | method | `FederationManager` | pub | Connect a single outbound peer, creating its client and PeerHandle. |
-| [`adopt_peer`](src/manager.rs) | async method | `FederationManager` | pub | Adopt an orphaned peer whose claim expired (another pod died). (`cfg(feature = "ha")`) |
+| [`wants_client`](src/manager.rs) | method | `FederationManager` | private | Whether this pod should be connected to `peer` if it held its claim. |
+| [`unconnected_peers`](src/manager.rs) | method | `FederationManager` | pub(crate) | Ids of the configured outbound peers this pod is not connected to. (`cfg(feature = "ha")`) |
+| [`can_take_over`](src/manager.rs) | method | `FederationManager` | pub(crate) | Whether `peer_id` is a peer this pod is not connected to but could be. (`cfg(feature = "ha")`) |
+| [`connect_claimed`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Connect to a peer this pod claimed with `fencing_token` some time ago, if it still holds the claim and the peer is still wanted. (`cfg(feature = "ha")`) |
 | [`register_outbound`](src/manager.rs) | async method | `FederationManager` | private | Record this pod's outbound connection to `peer_id` in the HA connection registry, with the fencing token of its claim. (`cfg(feature = "ha")`) |
 | [`disconnect_peer`](src/manager.rs) | async method | `FederationManager` | pub | Disconnect a peer cleanly. |
 | [`stop_peer_client`](src/manager.rs) | async method | `FederationManager` | private | Stop a peer's outbound client and drop its handle, keeping its replay buffer and, in HA mode, its claim and registration. |
 | [`add_peer`](src/manager.rs) | async method | `FederationManager` | pub | Add (or replace) a single outbound peer at runtime. |
 | [`add_peer_claiming`](src/manager.rs) | async method | `FederationManager` | private | `Self::add_peer`; with `claims_reachable` false, a peer this pod would have to claim fails at once instead of waiting for a claim store already found to be unreachable. |
 | [`claim_and_connect`](src/manager.rs) | async method | `FederationManager` | private | Start `peer_config`'s outbound client, in HA mode only if this pod holds the peer's claim or can take it. |
-| [`retry_unclaimed`](src/manager.rs) | async method | `FederationManager` | private | Try again to claim a peer in `Self::unclaimed`, and connect to it on the call after the one that claims it. |
+| [`ha_enabled`](src/manager.rs) | method | `FederationManager` | private | Whether HA mode is on: only the pod holding a peer's claim connects. |
 | [`remove_peer`](src/manager.rs) | async method | `FederationManager` | pub | Remove a peer from the configuration and disconnect it cleanly. |
 | [`swap_peers`](src/manager.rs) | async method | `FederationManager` | pub | Atomically reconcile the configured peer set against `new_peers`. |
-| [`take_ha_receivers`](src/manager.rs) | method | `FederationManager` | pub | Take the HA event receivers (adoption and claim-lost channels). (`cfg(feature = "ha")`) |
+| [`take_claim_events`](src/manager.rs) | method | `FederationManager` | pub(crate) | Take the claim events, for the HA takeover task. (`cfg(feature = "ha")`) |
 
 </details>
 
