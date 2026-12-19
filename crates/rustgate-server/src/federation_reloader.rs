@@ -117,7 +117,9 @@ impl FederationPeerReloader {
             mgr.swap_peers(new_peers).await
         };
 
-        {
+        // Peers that could not be claimed are tried again on the next trigger,
+        // so do not record the file as applied.
+        if !diff.retry {
             let mut guard = self
                 .last_hash
                 .lock()

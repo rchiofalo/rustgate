@@ -211,6 +211,9 @@ pub struct PeerSwapDiff {
     /// the failure. Surfacing the reason here lets callers (e.g. the hot
     /// reloader) emit per-peer diagnostics instead of only a count.
     pub failed: Vec<(PeerId, String)>,
+    /// A peer in `failed` could not be claimed because the HA claim store
+    /// was unreachable, so the same swap may succeed later.
+    pub retry: bool,
 }
 
 /// Sort peers for routing preference: same-region first, then by
@@ -296,6 +299,12 @@ fn peers_equal(a: &crate::config::PeerConfig, b: &crate::config::PeerConfig) -> 
         && *topology_role == b.topology_role
 }
 
+fn unsupported_protocol(version: u32, peer_id: &PeerId) -> FederationError {
+    FederationError::other(format!(
+        "unsupported protocol version {version} for peer {peer_id}"
+    ))
+}
+
 /// Parse the socket address an outbound peer is configured with.
 fn parse_peer_address(peer: &crate::config::PeerConfig) -> Result<std::net::SocketAddr> {
     peer.address
@@ -372,25 +381,40 @@ fn resolve_pinned_peer_cn(
     require_match: bool,
     peer_config: &crate::config::PeerConfig,
 ) -> Option<String> {
+    let pin = pinned_peer_cn(require_match, peer_config);
+    if pin.is_none() && require_match && peer_config.discovered {
+        // SEC-1: refuse to derive a CN pin from an attacker-influenced
+        // discovery id. Leave the peer unpinned (chain-only) and record
+        // the residual gap for operators.
+        warn!(
+            peer_id = %peer_config.id,
+            address = %peer_config.address,
+            "discovered peer left CN-unpinned under require_peer_cn_match: \
+             no trusted CN in discovery metadata; pinning to the discovery \
+             id is refused (SEC-1). Attach a trusted CN via backend metadata."
+        );
+        audit::federation_discovered_peer_unpinned(&peer_config.id, &peer_config.address);
+    }
+    pin
+}
+
+/// The CN [`resolve_pinned_peer_cn`] pins a peer to, without reporting a
+/// discovered peer that is left unpinned.
+fn pinned_peer_cn(require_match: bool, peer_config: &crate::config::PeerConfig) -> Option<String> {
     match peer_config.trust_cert_cn.as_deref() {
         Some(cn) if !cn.trim().is_empty() => Some(cn.to_string()),
-        _ if require_match && peer_config.discovered => {
-            // SEC-1: refuse to derive a CN pin from an attacker-influenced
-            // discovery id. Leave the peer unpinned (chain-only) and record
-            // the residual gap for operators.
-            warn!(
-                peer_id = %peer_config.id,
-                address = %peer_config.address,
-                "discovered peer left CN-unpinned under require_peer_cn_match: \
-                 no trusted CN in discovery metadata; pinning to the discovery \
-                 id is refused (SEC-1). Attach a trusted CN via backend metadata."
-            );
-            audit::federation_discovered_peer_unpinned(&peer_config.id, &peer_config.address);
-            None
-        }
-        _ if require_match => Some(peer_config.id.to_string()),
+        _ if require_match && !peer_config.discovered => Some(peer_config.id.to_string()),
         _ => None,
     }
+}
+
+/// Whether `e` means the HA claim store could not be reached, as opposed to
+/// something wrong with the peer.
+fn is_claim_store_outage(e: &FederationError) -> bool {
+    matches!(
+        e,
+        FederationError::Storage(_) | FederationError::Timeout { .. }
+    )
 }
 
 impl FederationManager {
@@ -887,6 +911,16 @@ impl FederationManager {
                 continue;
             }
 
+            if let Err(e) = self.check_outbound(peer_config) {
+                warn!(
+                    peer_id = %peer_config.id,
+                    address = %peer_config.address,
+                    error = %e,
+                    "skipping peer that cannot be connected to"
+                );
+                continue;
+            }
+
             // In HA mode, only connect to peers we can claim
             #[cfg(feature = "ha")]
             let ha_fencing_token = if let Some(ref cm) = self.claim_manager {
@@ -904,17 +938,8 @@ impl FederationManager {
                 None
             };
 
-            let addr: std::net::SocketAddr = match peer_config.address.parse() {
-                Ok(a) => a,
-                Err(e) => {
-                    warn!(
-                        peer_id = %peer_config.id,
-                        address = %peer_config.address,
-                        error = %e,
-                        "skipping peer with invalid address"
-                    );
-                    continue;
-                }
+            let Ok(addr) = parse_peer_address(peer_config) else {
+                continue;
             };
 
             let peer = Arc::new(PeerHandle::with_circuit_breaker(
@@ -1876,19 +1901,48 @@ impl FederationManager {
         ca_pem: Option<&str>,
         peer_config: &crate::config::PeerConfig,
     ) -> Result<Option<Arc<dyn rustls::client::danger::ServerCertVerifier>>> {
-        match resolve_pinned_peer_cn(require_match, peer_config) {
-            Some(expected_cn) => {
-                let ca = ca_pem.ok_or_else(|| {
-                    FederationError::other("no CA PEM available to build V2 CN-pin verifier")
-                })?;
-                let verifier = crate::connector::build_pinned_server_cert_verifier(
-                    ca,
-                    expected_cn,
-                    peer_config.address.clone(),
-                )?;
-                Ok(Some(verifier))
+        resolve_pinned_peer_cn(require_match, peer_config)
+            .map(|cn| Self::v2_pin_verifier_for(cn, ca_pem, peer_config))
+            .transpose()
+    }
+
+    /// The V2 server-certificate verifier that pins `peer_config` to
+    /// `expected_cn`.
+    #[cfg(feature = "v2")]
+    fn v2_pin_verifier_for(
+        expected_cn: String,
+        ca_pem: Option<&str>,
+        peer_config: &crate::config::PeerConfig,
+    ) -> Result<Arc<dyn rustls::client::danger::ServerCertVerifier>> {
+        let ca = ca_pem.ok_or_else(|| {
+            FederationError::other("no CA PEM available to build V2 CN-pin verifier")
+        })?;
+        crate::connector::build_pinned_server_cert_verifier(
+            ca,
+            expected_cn,
+            peer_config.address.clone(),
+        )
+    }
+
+    /// Check that an outbound connection to `peer_config` can be started:
+    /// its address parses, this build supports its protocol version, and a V2
+    /// peer's pin verifier can be built.
+    ///
+    /// Called before claiming a peer in HA mode. A claim this pod cannot use
+    /// keeps the peer from the others, and giving it up again sets every pod
+    /// adopting, this one included.
+    fn check_outbound(&self, peer_config: &crate::config::PeerConfig) -> Result<()> {
+        let _ = parse_peer_address(peer_config)?;
+        match peer_config.protocol_version {
+            1 => Ok(()),
+            #[cfg(feature = "v2")]
+            2 => {
+                if let Some(cn) = pinned_peer_cn(self.require_peer_cn_match, peer_config) {
+                    let _ = Self::v2_pin_verifier_for(cn, self.ca_pem.as_deref(), peer_config)?;
+                }
+                Ok(())
             }
-            None => Ok(None),
+            other => Err(unsupported_protocol(other, &peer_config.id)),
         }
     }
 
@@ -2143,10 +2197,7 @@ impl FederationManager {
                 );
             }
             other => {
-                return Err(FederationError::other(format!(
-                    "unsupported protocol version {other} for peer {}",
-                    peer_config.id
-                )));
+                return Err(unsupported_protocol(other, &peer_config.id));
             }
         }
 
@@ -2175,9 +2226,7 @@ impl FederationManager {
             return Ok(());
         }
 
-        // Before claiming: a claim this pod cannot use keeps the peer from
-        // the others, and giving it up again sets every pod adopting.
-        let _ = parse_peer_address(&peer_config)?;
+        self.check_outbound(&peer_config)?;
 
         // Try to claim the peer and get the fencing token
         let fencing_token = if let Some(ref cm) = self.claim_manager {
@@ -2310,18 +2359,35 @@ impl FederationManager {
 
     /// Add (or replace) a single outbound peer at runtime.
     ///
-    /// A peer already connected under the same id is disconnected and then
-    /// reconnected with the new config. It keeps its replay buffer, which the
-    /// new connection drains against the new config, unless its pinned
-    /// certificate CN changed: those messages were held for whoever the old
-    /// pin identified. Disabled or inbound-only peers are stored in config
+    /// If the peer already exists in the configured set with the same id,
+    /// it is first disconnected and then reconnected with the new config.
+    /// Its replay buffer is discarded: the buffer holds recent messages
+    /// whether or not they were delivered, and the new config may name a
+    /// different partner. Disabled or inbound-only peers are stored in config
     /// but no client is started for them.
     ///
     /// In HA mode only the pod holding the peer's claim connects to it. A
     /// replaced peer keeps its claim throughout, so no other pod adopts it
     /// meanwhile; a peer claimed by another pod is stored in config and left
     /// to that pod.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the peer cannot be connected to or, in HA mode, if
+    /// the claim store cannot be reached. The config is stored either way,
+    /// and [`Self::swap_peers`] tries an unconnected peer again.
     pub async fn add_peer(&mut self, peer_config: crate::config::PeerConfig) -> Result<()> {
+        self.add_peer_claiming(peer_config, true).await
+    }
+
+    /// [`Self::add_peer`]; with `claims_reachable` false, a peer this pod
+    /// would have to claim fails at once instead of waiting for a claim store
+    /// already found to be unreachable.
+    async fn add_peer_claiming(
+        &mut self,
+        peer_config: crate::config::PeerConfig,
+        claims_reachable: bool,
+    ) -> Result<()> {
         let id = peer_config.id.clone();
         let starts_client = self.running && peer_config.enabled && peer_config.is_outbound;
 
@@ -2334,11 +2400,8 @@ impl FederationManager {
         }
 
         if let Some(slot) = self.config.peers.iter_mut().find(|p| p.id == id) {
-            let repinned = slot.trust_cert_cn != peer_config.trust_cert_cn;
             *slot = peer_config.clone();
-            if repinned {
-                self.remove_replay_buffer(&id);
-            }
+            self.remove_replay_buffer(&id);
         } else {
             self.config.peers.push(peer_config.clone());
         }
@@ -2353,44 +2416,80 @@ impl FederationManager {
             return Ok(());
         }
 
-        // Before claiming, for the reason given in `adopt_peer`.
-        if let Err(e) = parse_peer_address(&peer_config) {
-            self.disconnect_peer(&id).await;
-            return Err(e);
-        }
-
-        #[cfg(feature = "ha")]
-        let fencing_token = if let Some(ref cm) = self.claim_manager {
-            let token = match cm.fencing_token(&id).await {
-                Some(token) => Some(token),
-                None => cm.try_claim(&id).await,
-            };
-            if token.is_none() {
+        match self.claim_and_connect(&peer_config, claims_reachable).await {
+            Ok(true) => {
+                info!(peer_id = %hash_cn(id.as_str()), "peer added and outbound client started");
+                Ok(())
+            }
+            Ok(false) => {
                 info!(
                     peer_id = %hash_cn(id.as_str()),
                     "peer added; claimed by another pod, not connecting"
                 );
                 self.disconnect_peer(&id).await;
-                return Ok(());
+                Ok(())
             }
-            token
-        } else {
-            None
+            // Nothing to clean up in a claim store that does not answer, and
+            // each attempt would wait for it again.
+            Err(e) if is_claim_store_outage(&e) => Err(e),
+            Err(e) => {
+                self.disconnect_peer(&id).await;
+                Err(e)
+            }
+        }
+    }
+
+    /// Start `peer_config`'s outbound client, in HA mode only if this pod
+    /// holds the peer's claim or can take it. Returns `false` if another pod
+    /// holds it.
+    // justification: without the `ha` feature nothing here awaits and
+    // `claims_reachable` is unused; callers are the same in both builds.
+    #[cfg_attr(not(feature = "ha"), allow(clippy::unused_async, unused_variables))]
+    async fn claim_and_connect(
+        &mut self,
+        peer_config: &crate::config::PeerConfig,
+        claims_reachable: bool,
+    ) -> Result<bool> {
+        self.check_outbound(peer_config)?;
+
+        // The token of a claim taken just now. A claim this pod already held
+        // belongs to a peer being replaced, which is still registered.
+        #[cfg(feature = "ha")]
+        let new_claim = match self.claim_manager {
+            Some(ref cm) if cm.fencing_token(&peer_config.id).await.is_none() => {
+                if !claims_reachable {
+                    return Err(FederationError::storage("claim store is unreachable"));
+                }
+                let Some(token) = cm.claim(&peer_config.id).await? else {
+                    return Ok(false);
+                };
+                Some(token)
+            }
+            _ => None,
         };
 
-        if let Err(e) = self.connect_outbound_peer(&peer_config) {
-            // Nothing is connected, so do not hold the claim.
-            self.disconnect_peer(&id).await;
-            return Err(e);
-        }
+        self.connect_outbound_peer(peer_config)?;
 
         #[cfg(feature = "ha")]
-        if let Some(token) = fencing_token {
-            self.register_outbound(&id, token).await;
+        if let Some(token) = new_claim {
+            self.register_outbound(&peer_config.id, token).await;
         }
+        Ok(true)
+    }
 
-        info!(peer_id = %hash_cn(id.as_str()), "peer added and outbound client started");
-        Ok(())
+    /// Whether HA mode left this peer unconnected here: because another pod
+    /// held its claim, or because the claim store could not be reached.
+    fn awaits_claim(&self, peer_config: &crate::config::PeerConfig) -> bool {
+        #[cfg(feature = "ha")]
+        let claiming = self.claim_manager.is_some();
+        #[cfg(not(feature = "ha"))]
+        let claiming = false;
+        claiming
+            && self.running
+            && peer_config.enabled
+            && peer_config.is_outbound
+            && !self.clients.contains_key(peer_config.id.as_str())
+            && self.check_outbound(peer_config).is_ok()
     }
 
     /// Remove a peer from the configuration and disconnect it cleanly.
@@ -2413,7 +2512,8 @@ impl FederationManager {
     /// Peers present in `new_peers` but not currently configured are added
     /// (and connected if enabled+outbound). Peers no longer in `new_peers`
     /// are disconnected and removed. Peers whose configuration changed are
-    /// disconnected and reconnected with the new settings.
+    /// disconnected and reconnected with the new settings. In HA mode, an
+    /// unchanged peer that no pod has claimed is claimed and connected.
     pub async fn swap_peers(&mut self, new_peers: Vec<crate::config::PeerConfig>) -> PeerSwapDiff {
         let mut diff = PeerSwapDiff::default();
 
@@ -2438,27 +2538,50 @@ impl FederationManager {
             }
         }
 
+        let mut claims_reachable = true;
         for mut peer in new_peers {
-            let existing = self.config.peers.iter().find(|p| p.id == peer.id).cloned();
+            let id = peer.id.clone();
+            let existing = self.config.peers.iter().find(|p| p.id == id).cloned();
             if peer.discovered
                 && let Some(prev) = existing.as_ref()
             {
                 keep_settings_discovery_left_unset(&mut peer, prev);
             }
-            match existing {
+            // `Ok(true)` if the peer was added or connected just now.
+            let result = match existing {
                 Some(prev) if peers_equal(&prev, &peer) => {
-                    diff.unchanged.push(peer.id.clone());
-                }
-                _ => {
-                    let id = peer.id.clone();
-                    match self.add_peer(peer).await {
-                        Ok(()) => diff.added.push(id),
-                        Err(e) => {
-                            let err_str = e.to_string();
-                            warn!(peer_id = %id, error = %err_str, "failed to add peer during swap");
-                            diff.failed.push((id, err_str));
-                        }
+                    if self.awaits_claim(&peer) {
+                        self.claim_and_connect(&peer, claims_reachable).await
+                    } else {
+                        Ok(false)
                     }
+                }
+                existing => {
+                    // Strict mode pins a static peer to its id, but refuses to
+                    // derive a pin from a discovered one's. Spell the pin out,
+                    // or taking over discovery's config would drop it.
+                    if peer.discovered
+                        && let Some(prev) = existing
+                        && pinned_peer_cn(self.require_peer_cn_match, &peer).is_none()
+                    {
+                        peer.trust_cert_cn = pinned_peer_cn(self.require_peer_cn_match, &prev);
+                    }
+                    self.add_peer_claiming(peer, claims_reachable)
+                        .await
+                        .map(|()| true)
+                }
+            };
+            match result {
+                Ok(true) => diff.added.push(id),
+                Ok(false) => diff.unchanged.push(id),
+                Err(e) => {
+                    if is_claim_store_outage(&e) {
+                        claims_reachable = false;
+                        diff.retry = true;
+                    }
+                    let err_str = e.to_string();
+                    warn!(peer_id = %id, error = %err_str, "failed to add peer during swap");
+                    diff.failed.push((id, err_str));
                 }
             }
         }
@@ -4153,27 +4276,53 @@ mod tests {
         assert_eq!(persisted_entries(&manager), 1);
     }
 
-    /// A replaced peer keeps the messages waiting for it, in memory and on
-    /// disk, unless its pinned CN changed.
+    /// A replaced peer reconnects with the new settings and an empty replay
+    /// buffer, in memory and on disk: the buffer's messages were for whoever
+    /// the old config named.
     #[tokio::test]
-    async fn a_replaced_peer_keeps_its_replay_buffer_unless_repinned() {
+    async fn a_replaced_peer_starts_with_an_empty_replay_buffer() {
         let (mut manager, _tmp) = started_with_replay_store().await;
-        let id = PeerId::new("peer-1");
         manager.buffer_for_replay(&Bytes::from("msg"), &["Alpha".into()], None);
-
-        let mut peer = test_peer_config("peer-1", vec!["Alpha".into()]);
-        peer.address = "127.0.0.1:9002".into();
-        manager.add_peer(peer.clone()).await.expect("replace");
-        assert!(manager.peer_status("peer-1").is_some(), "reconnecting");
-        assert_eq!(manager.replay_messages(&id, 0).len(), 1);
         assert_eq!(persisted_entries(&manager), 1);
 
-        peer.trust_cert_cn = Some("someone-else".into());
-        manager.add_peer(peer).await.expect("repin");
-        assert!(manager.peer_status("peer-1").is_some(), "reconnecting");
-        assert!(manager.replay_messages(&id, 0).is_empty());
+        let mut peer = test_peer_config("peer-1", vec!["Alpha".into()]);
+        peer.trust_cert_cn = Some("new-cn".into());
+        let diff = manager.swap_peers(vec![peer]).await;
+        assert_eq!(diff.added.len(), 1, "{diff:?}");
+        let handle = manager.peers.get("peer-1").expect("reconnecting");
+        assert_eq!(handle.config.trust_cert_cn.as_deref(), Some("new-cn"));
+        assert!(manager.clients.contains_key("peer-1"));
+        assert!(
+            manager
+                .replay_messages(&PeerId::new("peer-1"), 0)
+                .is_empty()
+        );
         assert_eq!(persisted_entries(&manager), 0);
         manager.shutdown().await;
+    }
+
+    /// Strict mode pins a static peer to its id. Discovery reporting that
+    /// peer at a new address must not leave it unpinned.
+    #[tokio::test]
+    async fn discovery_does_not_drop_a_static_peers_implied_pin() {
+        let config = FederationConfig {
+            peers: vec![test_peer_config("alpha", vec!["g1".into()])],
+            ..test_config()
+        };
+        let mut manager = FederationManager::new(config).with_require_peer_cn_match(true);
+        let mut discovered = test_peer_config("alpha", vec!["g1".into()]);
+        discovered.discovered = true;
+
+        let diff = manager.swap_peers(vec![discovered.clone()]).await;
+        assert_eq!(diff.unchanged.len(), 1, "{diff:?}");
+        discovered.address = "127.0.0.1:9999".into();
+        let diff = manager.swap_peers(vec![discovered.clone()]).await;
+        assert_eq!(diff.added.len(), 1, "{diff:?}");
+        let stored = &manager.config().peers[0];
+        assert_eq!(pinned_peer_cn(true, stored).as_deref(), Some("alpha"));
+        // The next discovery tick changes nothing.
+        let diff = manager.swap_peers(vec![discovered]).await;
+        assert_eq!(diff.unchanged.len(), 1, "{diff:?}");
     }
 
     #[tokio::test]

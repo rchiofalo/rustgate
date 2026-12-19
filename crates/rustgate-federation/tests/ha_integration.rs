@@ -17,7 +17,7 @@ use std::time::Duration;
 use async_nats::jetstream::kv::Store;
 use rustgate_core::PeerId;
 use rustgate_federation::config::{FederationConfig, PeerConfig};
-use rustgate_federation::ha::claims::ClaimManager;
+use rustgate_federation::ha::claims::{CLAIM_TIMEOUT, ClaimManager};
 use rustgate_federation::ha::registry::{ConnectionInfo, ConnectionRegistry, Direction, PodInfo};
 use rustgate_federation::manager::FederationManager;
 use rustgate_federation::store::FederateStore;
@@ -991,6 +991,7 @@ async fn reload_connects_only_to_peers_this_pod_can_claim() {
     let cm_b = ClaimManager::new(js.clone(), "pod-b".into())
         .await
         .expect("create cm_b");
+    cm_b.start().await;
     assert!(cm_b.try_claim(&pid("peer-1")).await.is_some());
     let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
     assert!(manager.peer_status("peer-1").is_none(), "held by pod-b");
@@ -1016,13 +1017,110 @@ async fn reload_connects_only_to_peers_this_pod_can_claim() {
     let _ = manager.swap_peers(vec![ha_peer("peer-2", 11)]).await;
     assert_eq!(claim_owner(&kv, "peer-1").await.as_deref(), Some("pod-b"));
 
-    // A peer that cannot be connected to is never claimed.
-    let mut bad = ha_peer("peer-3", 12);
-    bad.address = "not an address".into();
-    let diff = manager.swap_peers(vec![ha_peer("peer-2", 11), bad]).await;
-    assert_eq!(diff.failed.len(), 1, "{diff:?}");
-    assert_eq!(claim_owner(&kv, "peer-3").await, None);
+    // Once pod-b gives peer-1 up, the same reload connects it here.
+    let peers = vec![ha_peer("peer-1", 10), ha_peer("peer-2", 11)];
+    let _ = manager.swap_peers(peers.clone()).await;
+    assert!(manager.peer_status("peer-1").is_none());
+    cm_b.release(&pid("peer-1")).await.expect("release");
+    let diff = manager.swap_peers(peers).await;
+    assert_eq!(diff.added, vec![pid("peer-1")], "{diff:?}");
+    assert!(manager.peer_status("peer-1").is_some());
 
     manager.shutdown().await;
     cm_b.stop().await;
+}
+
+/// A peer that cannot be connected to is reported and never claimed: giving
+/// the claim up again would set every pod adopting it, and blocking on it.
+#[tokio::test]
+async fn a_peer_that_cannot_be_connected_to_is_never_claimed() {
+    use futures::StreamExt;
+
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    let mut changes = kv.watch_all().await.expect("watch");
+
+    let mut bad_address = ha_peer("bad-address", 12);
+    bad_address.address = "not an address".into();
+    let mut bad_version = ha_peer("bad-version", 13);
+    bad_version.protocol_version = 99;
+    let bad_id = ha_peer("bad:id", 14);
+    let diff = manager
+        .swap_peers(vec![ha_peer("peer-1", 9), bad_address, bad_version, bad_id])
+        .await;
+    assert_eq!(diff.failed.len(), 3, "{diff:?}");
+    assert!(!diff.retry, "trying again cannot help: {diff:?}");
+
+    // None of their keys was ever written, even to be deleted again.
+    let _ = kv.put("marker", "x".into()).await.expect("marker");
+    loop {
+        let entry = tokio::time::timeout(LIST_TIMEOUT, changes.next())
+            .await
+            .expect("marker never arrived")
+            .expect("watch ended")
+            .expect("watch entry");
+        if entry.key == "marker" {
+            break;
+        }
+        assert_eq!(entry.key, "peer-1", "claimed a peer it cannot connect to");
+    }
+    manager.shutdown().await;
+}
+
+/// With the claim store unreachable, a reload reports new peers as failed and
+/// retryable rather than as held by another pod, keeps the peers this pod
+/// already holds, and the next reload connects the rest.
+#[tokio::test]
+async fn a_reload_during_a_claim_store_outage_is_retried() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    let _ = js
+        .delete_key_value("federation-claims")
+        .await
+        .expect("delete bucket");
+
+    let peers = vec![
+        ha_peer("peer-1", 10),
+        ha_peer("peer-2", 11),
+        ha_peer("peer-3", 12),
+    ];
+    let diff = manager.swap_peers(peers.clone()).await;
+    assert!(diff.retry, "{diff:?}");
+    assert_eq!(diff.failed.len(), 2, "{diff:?}");
+    assert!(manager.peer_status("peer-1").is_some(), "already held");
+    assert!(manager.peer_status("peer-2").is_none());
+
+    // The store comes back.
+    let cm_b = ClaimManager::new(js, "pod-b".into())
+        .await
+        .expect("recreate bucket");
+    let diff = manager.swap_peers(peers).await;
+    assert!(!diff.retry, "{diff:?}");
+    assert_eq!(diff.added, vec![pid("peer-2"), pid("peer-3")], "{diff:?}");
+    assert!(manager.peer_status("peer-3").is_some());
+    manager.shutdown().await;
+    cm_b.stop().await;
+}
+
+/// A reload waits for a claim store that does not answer once, not once per
+/// peer: it holds the manager's lock, which stops forwarding.
+#[tokio::test]
+async fn a_reload_waits_for_an_unresponsive_claim_store_only_once() {
+    let nats = require_nats!();
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    drop(nats);
+
+    let peers: Vec<_> = (1u16..=4)
+        .map(|n| ha_peer(&format!("peer-{n}"), n))
+        .collect();
+    let started = std::time::Instant::now();
+    let diff = manager.swap_peers(peers).await;
+    let elapsed = started.elapsed();
+    assert!(diff.retry, "{diff:?}");
+    assert_eq!(diff.failed.len(), 3, "{diff:?}");
+    assert!(manager.peer_status("peer-1").is_some(), "already held");
+    assert!(elapsed < CLAIM_TIMEOUT * 2, "reload took {elapsed:?}");
 }

@@ -230,7 +230,10 @@ HA mode requires NATS with JetStream (for KV store).
 A pod connects only to peers whose claim it holds, including after a peers-file
 reload or a discovery change. Replacing a peer keeps its claim, so no other pod
 adopts it while this one reconnects. A pod that has lost a claim leaves the new
-owner's claim alone.
+owner's claim alone. If NATS cannot be reached during a reload, peers the pod
+would have to claim are reported as failed and tried again on the next reload
+trigger or discovery cycle. A peer `id` used in HA mode may contain only
+letters, digits and `-`, `/`, `_`, `=` and `.`, because it is a NATS KV key.
 
 ### NATS KV Buckets
 
@@ -315,13 +318,17 @@ metadata channel — the value flows into `trust_cert_cn`:
 When discovery reports a peer whose id is already configured, it changes
 only the settings its backend expresses. If it leaves `trust_cert_cn`,
 `tenants`, `topology_role`, `routing_mode`, `compression` or `jwt_token`
-unset or at the default, the peer keeps the value it has, so discovery can
-rotate a pinned CN but not remove one. To return one of these settings to
-its default, change the peers file or restart.
+unset or at the default, the peer keeps the value it has. Under strict mode
+a static peer pinned to its `id` stays pinned to it. Discovery can therefore
+change a pinned CN but not clear one while it keeps reporting the peer.
 
-Changing a peer's `trust_cert_cn` on reload reconnects it and discards the
-messages waiting in its replay buffer: they were held for whoever the old
-CN identified. Other changes reconnect the peer and keep them.
+That lasts only as long as the peer is configured. If discovery stops
+reporting a peer, the peer is removed with all its settings, and returns
+with only what the backend publishes. Publish the CN through the backend's
+metadata, as above, for any peer that must stay pinned.
+
+Changing any setting of a peer on reload reconnects it with an empty replay
+buffer.
 
 See [ADR 0029](https://github.com/rchiofalo/rustgate/blob/main/docs/adr/0029-discovered-peer-cn-pinning.md) for the full
 trust-model rationale and the alternatives considered (including why the

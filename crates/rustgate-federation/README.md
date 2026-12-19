@@ -339,7 +339,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-600 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+610 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -500,7 +500,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 16 functions</summary>
+<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 18 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -508,7 +508,9 @@ No functions: this module only declares types, constants or child modules.
 | [`new`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Create a new claim manager. |
 | [`set_callbacks`](src/ha/claims.rs) | method | `ClaimManager` | pub | Set callbacks for peer availability and claim loss events. |
 | [`start`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Start background refresh and watch loops. |
-| [`try_claim`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Attempt to claim a peer. |
+| [`try_claim`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Attempt to claim a peer, treating any failure as "not claimed". |
+| [`claim`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Claim a peer for this pod. |
+| [`claim_unbounded`](src/ha/claims.rs) | async method | `ClaimManager` | private |  |
 | [`fencing_token`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Return the fencing token (NATS KV revision) for a claimed peer. |
 | [`is_token_valid`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Check whether the given fencing token is still the current claim revision. |
 | [`release`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Release a claim, allowing other pods to adopt the peer. |
@@ -702,7 +704,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>manager</code> (<code>src/manager.rs</code>): 53 functions</summary>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 61 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -711,9 +713,12 @@ No functions: this module only declares types, constants or child modules.
 | [`sort_peers_by_preference`](src/manager.rs) | fn |  | private | Sort peers for routing preference: same-region first, then by latency (ascending), then by priority (ascending). |
 | [`allowed_peer_groups_from_peers`](src/manager.rs) | fn |  | private | Build the per-peer inbound group allowlist the V2 service enforces. (`cfg(feature = "v2")`) |
 | [`peers_equal`](src/manager.rs) | fn |  | private | Structural equality of two peer configurations for hot-reload diffing. |
+| [`unsupported_protocol`](src/manager.rs) | fn |  | private |  |
 | [`parse_peer_address`](src/manager.rs) | fn |  | private | Parse the socket address an outbound peer is configured with. |
 | [`keep_settings_discovery_left_unset`](src/manager.rs) | fn |  | private | Carry `prev`'s settings over to the discovered `peer` with the same id wherever discovery left them unset. |
 | [`resolve_pinned_peer_cn`](src/manager.rs) | fn |  | private | Resolve the pinned certificate CN for an outbound peer (SEC-1). |
+| [`pinned_peer_cn`](src/manager.rs) | fn |  | private | The CN `resolve_pinned_peer_cn` pins a peer to, without reporting a discovered peer that is left unpinned. |
+| [`is_claim_store_outage`](src/manager.rs) | fn |  | private | Whether `e` means the HA claim store could not be reached, as opposed to something wrong with the peer. |
 | [`new`](src/manager.rs) | method | `FederationManager` | pub | Create a new federation manager from configuration. |
 | [`with_require_peer_cn_match`](src/manager.rs) | method | `FederationManager` | pub | Require every outbound peer's presented certificate CN to match a pinned identity (SEC-1). |
 | [`install_mesh_router`](src/manager.rs) | method | `FederationManager` | pub | Install a mesh router. (`cfg(feature = "mesh-routing")`) |
@@ -748,6 +753,8 @@ No functions: this module only declares types, constants or child modules.
 | [`create_v2_replay_drain`](src/manager.rs) | method | `FederationManager` | private | Create a replay drain closure for a V2 client. (`cfg(feature = "v2")`) |
 | [`drain_replay`](src/manager.rs) | method | `FederationManager` | private | Take `peer_id`'s buffered messages, deduped, and clear its buffer, keeping only those `config` admits (`PeerConfig::admits_message`). |
 | [`build_v2_pin_verifier`](src/manager.rs) | method | `FederationManager` | private | SEC-1: build the CN-pinning server-certificate verifier for a V2 (gRPC) peer, or `None` when the peer is not pinned. (`cfg(feature = "v2")`) |
+| [`v2_pin_verifier_for`](src/manager.rs) | method | `FederationManager` | private | The V2 server-certificate verifier that pins `peer_config` to `expected_cn`. (`cfg(feature = "v2")`) |
+| [`check_outbound`](src/manager.rs) | method | `FederationManager` | private | Check that an outbound connection to `peer_config` can be started: its address parses, this build supports its protocol version, and a V2 peer's pin verifier can be built. |
 | [`create_v1_dedup_callback`](src/manager.rs) | method | `FederationManager` | private | Create a V1 dedup-wrapping message callback. |
 | [`create_v2_event_handler`](src/manager.rs) | method | `FederationManager` | private | Create a V2 event handler callback. (`cfg(feature = "v2")`) |
 | [`connect_outbound_peer`](src/manager.rs) | method | `FederationManager` | pub | Connect a single outbound peer, creating its client and PeerHandle. |
@@ -756,6 +763,9 @@ No functions: this module only declares types, constants or child modules.
 | [`disconnect_peer`](src/manager.rs) | async method | `FederationManager` | pub | Disconnect a peer cleanly. |
 | [`stop_peer_client`](src/manager.rs) | async method | `FederationManager` | private | Stop a peer's outbound client and drop its handle, keeping its replay buffer and, in HA mode, its claim and registration. |
 | [`add_peer`](src/manager.rs) | async method | `FederationManager` | pub | Add (or replace) a single outbound peer at runtime. |
+| [`add_peer_claiming`](src/manager.rs) | async method | `FederationManager` | private | `Self::add_peer`; with `claims_reachable` false, a peer this pod would have to claim fails at once instead of waiting for a claim store already found to be unreachable. |
+| [`claim_and_connect`](src/manager.rs) | async method | `FederationManager` | private | Start `peer_config`'s outbound client, in HA mode only if this pod holds the peer's claim or can take it. |
+| [`awaits_claim`](src/manager.rs) | method | `FederationManager` | private | Whether HA mode left this peer unconnected here: because another pod held its claim, or because the claim store could not be reached. |
 | [`remove_peer`](src/manager.rs) | async method | `FederationManager` | pub | Remove a peer from the configuration and disconnect it cleanly. |
 | [`swap_peers`](src/manager.rs) | async method | `FederationManager` | pub | Atomically reconcile the configured peer set against `new_peers`. |
 | [`take_ha_receivers`](src/manager.rs) | method | `FederationManager` | pub | Take the HA event receivers (adoption and claim-lost channels). (`cfg(feature = "ha")`) |

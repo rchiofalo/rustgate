@@ -31,6 +31,10 @@ use crate::error::{FederationError, Result};
 
 const CLAIM_BUCKET: &str = "federation-claims";
 
+/// Longest [`ClaimManager::claim`] waits for the claim store. A reload claims
+/// while holding the manager's lock, which stops forwarding.
+pub const CLAIM_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Attempts to delete a claim whose revision keeps moving (see
 /// [`ClaimManager::release`]).
 const MAX_RELEASE_ATTEMPTS: u32 = 3;
@@ -191,42 +195,91 @@ impl ClaimManager {
         info!(pod_id = %self.pod_id, "claim manager started");
     }
 
-    /// Attempt to claim a peer.
+    /// Attempt to claim a peer, treating any failure as "not claimed".
     ///
-    /// Uses atomic KV `create` which only succeeds if the key does not exist.
-    /// Returns the fencing token (NATS KV revision) on success, or `None` if
-    /// the peer is already claimed by another pod. The fencing token is a
-    /// monotonically increasing integer that prevents split-brain: a pod must
-    /// hold a current token to operate on a peer.
+    /// [`ClaimManager::claim`] for callers with nothing to do about an
+    /// unreachable claim store: the error is logged and `None` returned.
     ///
     /// F-113: takes a typed [`PeerId`] reference. The KV bucket key (a bare
     /// string) is derived via `peer_id.as_str()` so the wire format is
     /// unchanged.
     pub async fn try_claim(&self, peer_id: &PeerId) -> Option<u64> {
+        match self.claim(peer_id).await {
+            Ok(token) => token,
+            Err(e) => {
+                warn!(
+                    peer_id = %hash_cn(peer_id.as_str()),
+                    error = %e,
+                    "could not claim peer"
+                );
+                None
+            }
+        }
+    }
+
+    /// Claim a peer for this pod.
+    ///
+    /// Uses atomic KV `create` which only succeeds if the key does not exist.
+    /// Returns the fencing token (NATS KV revision) on success, or `None` if
+    /// another pod holds the claim. The fencing token is a monotonically
+    /// increasing integer that prevents split-brain: a pod must hold a
+    /// current token to operate on a peer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage or timeout error if the claim store cannot be
+    /// reached within [`CLAIM_TIMEOUT`], so that a caller does not mistake
+    /// an outage for another pod's claim, and another error if the peer id
+    /// is not a valid KV key and so can never be claimed.
+    pub async fn claim(&self, peer_id: &PeerId) -> Result<Option<u64>> {
+        tokio::time::timeout(CLAIM_TIMEOUT, self.claim_unbounded(peer_id))
+            .await
+            .map_err(|_| FederationError::timeout("claiming a federation peer", CLAIM_TIMEOUT))?
+    }
+
+    async fn claim_unbounded(&self, peer_id: &PeerId) -> Result<Option<u64>> {
+        use async_nats::jetstream::kv::{CreateErrorKind, Operation};
+
         let key = peer_id.as_str();
         let value = bytes::Bytes::from(self.pod_id.clone());
 
-        match self.kv.create(key, value.clone()).await {
+        match self.kv.create(key, value).await {
             Ok(revision) => {
                 let mut claims = self.claims.lock().await;
                 let _ = claims.insert(key.to_string(), revision);
                 info!(peer_id = %hash_cn(key), pod_id = %self.pod_id, fence = revision, "claimed peer");
-                Some(revision)
+                return Ok(Some(revision));
             }
-            Err(_) => {
-                // Key exists — check if we already own it (e.g., from a previous run)
-                match self.kv.entry(key).await {
-                    Ok(Some(entry)) if entry.value == self.pod_id.as_bytes() => {
-                        let mut claims = self.claims.lock().await;
-                        let _ = claims.insert(key.to_string(), entry.revision);
-                        debug!(peer_id = %hash_cn(key), fence = entry.revision, "reclaimed own peer");
-                        Some(entry.revision)
-                    }
-                    _ => {
-                        debug!(peer_id = %hash_cn(key), "peer already claimed by another pod");
-                        None
-                    }
-                }
+            Err(e) if e.kind() == CreateErrorKind::AlreadyExists => {}
+            Err(e) if e.kind() == CreateErrorKind::InvalidKey => {
+                return Err(FederationError::other(
+                    "peer id cannot be claimed in HA mode: use only letters, digits and - / _ = .",
+                ));
+            }
+            Err(e) => {
+                return Err(FederationError::storage(format!(
+                    "failed to claim peer: {e}"
+                )));
+            }
+        }
+
+        // Key exists — check if we already own it (e.g., from a previous run)
+        let entry =
+            self.kv.entry(key).await.map_err(|e| {
+                FederationError::storage(format!("failed to read claim from KV: {e}"))
+            })?;
+        match entry {
+            Some(entry)
+                if entry.operation == Operation::Put && entry.value == self.pod_id.as_bytes() =>
+            {
+                let mut claims = self.claims.lock().await;
+                let _ = claims.insert(key.to_string(), entry.revision);
+                debug!(peer_id = %hash_cn(key), fence = entry.revision, "reclaimed own peer");
+                Ok(Some(entry.revision))
+            }
+            _ => {
+                debug!(peer_id = %hash_cn(key), "peer already claimed by another pod");
+                Ok(None)
             }
         }
     }
