@@ -99,6 +99,8 @@ spec:
               value: {{ .Values.encoding | quote }}
             - name: RUSTGATE_MAX_CONNECTIONS
               value: {{ .Values.maxConnections | quote }}
+            - name: RUSTGATE_MAX_HANDSHAKES_PER_IP
+              value: {{ .Values.maxHandshakesPerIp | quote }}
             - name: RUSTGATE_CLIENT_QUEUE_DIR
               value: {{ .Values.storeForward.queueDir | quote }}
             {{- if .Values.nats.enabled }}

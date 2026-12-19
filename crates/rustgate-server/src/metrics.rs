@@ -25,6 +25,7 @@ static BUILD_INFO: OnceLock<prometheus::IntGaugeVec> = OnceLock::new();
 static CONNECTIONS_ACCEPTED: OnceLock<IntCounter> = OnceLock::new();
 static CONNECTIONS_ACTIVE: OnceLock<IntGauge> = OnceLock::new();
 static CONNECTIONS_REJECTED: OnceLock<IntCounter> = OnceLock::new();
+static TLS_HANDSHAKES_REFUSED: OnceLock<IntCounter> = OnceLock::new();
 static ACCEPT_ERRORS: OnceLock<IntCounter> = OnceLock::new();
 static QUEUED_BYTES: OnceLock<IntGauge> = OnceLock::new();
 static ADMISSION_DEFERRED_TOTAL: OnceLock<IntCounter> = OnceLock::new();
@@ -374,6 +375,13 @@ pub fn init() -> prometheus::Result<()> {
     ))?;
     registry.register(Box::new(connections_rejected.clone()))?;
     let _ = CONNECTIONS_REJECTED.set(connections_rejected);
+
+    let tls_handshakes_refused = IntCounter::with_opts(Opts::new(
+        "rustgate_tls_handshakes_refused_total",
+        "TLS connections closed before the handshake by the per-source handshake limit",
+    ))?;
+    registry.register(Box::new(tls_handshakes_refused.clone()))?;
+    let _ = TLS_HANDSHAKES_REFUSED.set(tls_handshakes_refused);
 
     let accept_errors = IntCounter::with_opts(Opts::new(
         "rustgate_accept_errors_total",
@@ -2059,6 +2067,14 @@ pub fn connections_active() -> &'static IntGauge {
 pub fn connections_rejected() -> &'static IntCounter {
     CONNECTIONS_REJECTED
         .get_or_init(|| fallback_counter("rustgate_connections_rejected_total", "fallback"))
+}
+
+/// Returns the `rustgate_tls_handshakes_refused_total` counter of connections the mTLS listener
+/// closed before their handshake because their source was at `--max-handshakes-per-ip` while
+/// handshake slots were short.
+pub fn tls_handshakes_refused() -> &'static IntCounter {
+    TLS_HANDSHAKES_REFUSED
+        .get_or_init(|| fallback_counter("rustgate_tls_handshakes_refused_total", "fallback"))
 }
 
 /// Returns the `rustgate_accept_errors_total` counter of failed TLS accepts: handshake failures,

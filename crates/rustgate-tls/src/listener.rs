@@ -7,7 +7,8 @@
 //! connects and then stalls holds one handshake slot for at most the
 //! handshake timeout instead of blocking every connection behind it.
 
-use std::net::SocketAddr;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,16 @@ rustgate_core::on_callback!(
 );
 
 rustgate_core::on_callback!(
+    /// Callback invoked when a connection is closed before its TLS handshake
+    /// because its source already has the most handshakes it may have in
+    /// progress (see [`TlsListener::set_max_handshakes_per_ip`]).
+    ///
+    /// Receives the peer address. Intended for a refusal counter.
+    pub OnHandshakeRefused,
+    SocketAddr
+);
+
+rustgate_core::on_callback!(
     /// Callback invoked once each TLS handshake completes, regardless of outcome.
     ///
     /// Receives the elapsed handshake duration and an `outcome` label —
@@ -54,6 +65,90 @@ rustgate_core::on_callback!(
 
 /// Default maximum number of concurrent TLS handshakes when no limit is specified.
 pub const DEFAULT_MAX_HANDSHAKES: usize = 100;
+
+/// Default maximum number of TLS handshakes one source may have in progress
+/// at once (see [`TlsListener::set_max_handshakes_per_ip`]).
+pub const DEFAULT_MAX_HANDSHAKES_PER_IP: usize = 32;
+
+/// The address handshakes are counted against.
+///
+/// An IPv4 address (including an IPv4-mapped IPv6 one) counts on its own.
+/// A global IPv6 address counts by its /64, since one host usually controls
+/// a whole /64. Link-local, unique-local and loopback IPv6 addresses count
+/// on their own: a tactical or MANET subnet often puts every node in one of
+/// those /64s, and grouping them would let one node lock out the rest.
+fn source_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(v4) => IpAddr::V4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return IpAddr::V4(v4);
+            }
+            let first = v6.segments()[0];
+            let link_local = first & 0xffc0 == 0xfe80;
+            let unique_local = first & 0xfe00 == 0xfc00;
+            if link_local || unique_local || v6.is_loopback() {
+                return IpAddr::V6(v6);
+            }
+            let mut segments = v6.segments();
+            segments[4..].fill(0);
+            IpAddr::V6(std::net::Ipv6Addr::from(segments))
+        }
+    }
+}
+
+/// Handshakes in progress per source, keyed by [`source_key`].
+#[derive(Debug, Default)]
+struct PerSourceHandshakes {
+    counts: parking_lot::Mutex<HashMap<IpAddr, usize>>,
+}
+
+impl PerSourceHandshakes {
+    /// Count one more handshake for `source`. When `contended`, refuse it
+    /// instead if the source already has `max` in progress. The returned
+    /// slot gives the count back when dropped.
+    fn try_reserve(
+        self: &Arc<Self>,
+        source: IpAddr,
+        max: usize,
+        contended: bool,
+    ) -> Option<SourceSlot> {
+        let mut counts = self.counts.lock();
+        let count = counts.entry(source).or_insert(0);
+        if contended && *count >= max {
+            return None;
+        }
+        *count += 1;
+        Some(SourceSlot {
+            tracker: Arc::clone(self),
+            source,
+        })
+    }
+
+    /// Handshakes `source` has in progress.
+    #[cfg(test)]
+    fn count(&self, source: IpAddr) -> usize {
+        self.counts.lock().get(&source).copied().unwrap_or(0)
+    }
+}
+
+/// One handshake counted against its source; released on drop.
+struct SourceSlot {
+    tracker: Arc<PerSourceHandshakes>,
+    source: IpAddr,
+}
+
+impl Drop for SourceSlot {
+    fn drop(&mut self) {
+        let mut counts = self.tracker.counts.lock();
+        if let Some(count) = counts.get_mut(&self.source) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                let _ = counts.remove(&self.source);
+            }
+        }
+    }
+}
 
 /// What one handshake task produced.
 enum HandshakeOutcome {
@@ -80,11 +175,18 @@ pub struct TlsListener {
     max_concurrent_handshakes: usize,
     /// How long a handshake may take before the connection is dropped.
     handshake_timeout: Duration,
+    /// Most handshakes one source may have in progress; 0 means no limit.
+    max_handshakes_per_ip: usize,
+    /// Handshakes in progress per source.
+    per_source: Arc<PerSourceHandshakes>,
     /// Handshakes in progress. Kept on the listener so a caller that drops
     /// an `accept` future does not abort handshakes already under way.
     in_flight: Mutex<JoinSet<HandshakeOutcome>>,
     /// Optional callback invoked on TLS handshake failures.
     on_handshake_error: Option<OnHandshakeError>,
+    /// Optional callback invoked when a source's connection is refused
+    /// before its handshake.
+    on_handshake_refused: Option<OnHandshakeRefused>,
     /// Optional callback invoked after every handshake attempt with the
     /// measured duration and an outcome label.
     on_handshake_duration: Option<OnHandshakeDuration>,
@@ -101,6 +203,7 @@ impl std::fmt::Debug for TlsListener {
                 &self.handshake_semaphore.available_permits(),
             )
             .field("handshake_timeout", &self.handshake_timeout)
+            .field("max_handshakes_per_ip", &self.max_handshakes_per_ip)
             .finish_non_exhaustive()
     }
 }
@@ -156,8 +259,11 @@ impl TlsListener {
             handshake_semaphore: Arc::new(Semaphore::new(max_concurrent_handshakes)),
             max_concurrent_handshakes,
             handshake_timeout: HANDSHAKE_TIMEOUT,
+            max_handshakes_per_ip: DEFAULT_MAX_HANDSHAKES_PER_IP,
+            per_source: Arc::new(PerSourceHandshakes::default()),
             in_flight: Mutex::new(JoinSet::new()),
             on_handshake_error: None,
+            on_handshake_refused: None,
             on_handshake_duration: None,
         })
     }
@@ -167,6 +273,34 @@ impl TlsListener {
     /// `Duration::ZERO` fails every handshake.
     pub fn set_handshake_timeout(&mut self, timeout: Duration) {
         self.handshake_timeout = timeout;
+    }
+
+    /// Set the most TLS handshakes one source may have in progress once the
+    /// listener runs short of handshake slots; `0` removes the limit.
+    /// Defaults to [`DEFAULT_MAX_HANDSHAKES_PER_IP`].
+    ///
+    /// The limit applies only while fewer than `max` of the
+    /// `max_concurrent_handshakes` slots are free. Until then a source may
+    /// hold any number, so a burst of reconnects from one NAT is never
+    /// refused while there is room. Once slots run short, a connection from
+    /// a source already at the limit is closed before its handshake starts,
+    /// reported through [`TlsListener::set_on_handshake_refused`] and
+    /// audited as a rate-limit rejection, so one source cannot take the last
+    /// slots from everyone else. IPv4 addresses count on their own, global
+    /// IPv6 addresses by /64, and link-local, unique-local and loopback IPv6
+    /// addresses on their own.
+    ///
+    /// Behind a proxy, service mesh or SNAT that makes every client appear
+    /// to come from a few addresses, this cannot tell clients apart and
+    /// would refuse legitimate ones under load; set it to `0` there.
+    pub fn set_max_handshakes_per_ip(&mut self, max: usize) {
+        self.max_handshakes_per_ip = max;
+    }
+
+    /// Register a callback invoked when a connection is refused before its
+    /// handshake by the per-source limit.
+    pub fn set_on_handshake_refused(&mut self, cb: OnHandshakeRefused) {
+        self.on_handshake_refused = Some(cb);
     }
 
     /// Register a callback invoked whenever a TLS handshake fails.
@@ -238,6 +372,38 @@ impl TlsListener {
                             continue;
                         }
                     };
+                    // This connection's own permit is already taken, so the
+                    // count is of the slots left for anyone else.
+                    let contended =
+                        self.handshake_semaphore.available_permits() < self.max_handshakes_per_ip;
+                    let source_slot = if self.max_handshakes_per_ip == 0 {
+                        None
+                    } else if let Some(slot) = self.per_source.try_reserve(
+                        source_key(peer_addr.ip()),
+                        self.max_handshakes_per_ip,
+                        contended,
+                    ) {
+                        Some(slot)
+                    } else {
+                        // Closing it here frees the handshake slot for
+                        // other sources at once.
+                        drop(tcp_stream);
+                        drop(permit);
+                        debug!(
+                            peer_addr = %peer_addr,
+                            limit = self.max_handshakes_per_ip,
+                            "too many TLS handshakes in progress from this source; connection closed"
+                        );
+                        rustgate_core::audit::rate_limit_triggered(
+                            &peer_addr.to_string(),
+                            "tls_handshake",
+                            self.max_handshakes_per_ip,
+                        );
+                        if let Some(ref cb) = self.on_handshake_refused {
+                            cb(peer_addr);
+                        }
+                        continue;
+                    };
                     if self.handshake_semaphore.available_permits() == 0 {
                         info!(
                             peer_addr = %peer_addr,
@@ -245,7 +411,7 @@ impl TlsListener {
                         );
                     }
                     let _ = in_flight.spawn(
-                        self.handshake(tcp_stream, peer_addr, permit)
+                        self.handshake(tcp_stream, peer_addr, permit, source_slot)
                             .instrument(tracing::info_span!("tls_handshake", peer_addr = %peer_addr)),
                     );
                 }
@@ -273,12 +439,13 @@ impl TlsListener {
     }
 
     /// Run one connection's TLS handshake and identity extraction, holding
-    /// `permit` until the handshake ends.
+    /// `permit` and `source_slot` until the handshake ends.
     fn handshake(
         &self,
         tcp_stream: tokio::net::TcpStream,
         peer_addr: SocketAddr,
         permit: OwnedSemaphorePermit,
+        source_slot: Option<SourceSlot>,
     ) -> impl std::future::Future<Output = HandshakeOutcome> + Send + 'static {
         let acceptor = self.tls_acceptor.clone();
         let handshake_timeout = self.handshake_timeout;
@@ -291,6 +458,7 @@ impl TlsListener {
             let handshake_start = Instant::now();
             let result = tokio::time::timeout(handshake_timeout, acceptor.accept(tcp_stream)).await;
             drop(permit);
+            drop(source_slot);
             let failure = match result {
                 Ok(Ok(stream)) => Ok(stream),
                 Ok(Err(e)) => Err(e.to_string()),
@@ -392,6 +560,63 @@ mod tests {
     // against — pinned so a silent change to the default handshake
     // concurrency shows up as a test diff.
     // ------------------------------------------------------------------
+
+    #[test]
+    fn source_key_counts_ipv4_per_address_and_ipv6_per_64() {
+        let v4: IpAddr = "192.0.2.7".parse().unwrap();
+        assert_eq!(source_key(v4), v4);
+        let mapped: IpAddr = "::ffff:192.0.2.7".parse().unwrap();
+        assert_eq!(source_key(mapped), v4, "IPv4-mapped counts as IPv4");
+        let a: IpAddr = "2001:db8:1:2:aaaa:bbbb:cccc:dddd".parse().unwrap();
+        let b: IpAddr = "2001:db8:1:2::1".parse().unwrap();
+        let other: IpAddr = "2001:db8:1:3::1".parse().unwrap();
+        assert_eq!(source_key(a), source_key(b), "same /64");
+        assert_ne!(source_key(a), source_key(other), "different /64");
+        assert_eq!(source_key(a), "2001:db8:1:2::".parse::<IpAddr>().unwrap());
+        for own in ["fe80::1", "fe80::2", "fd00:1::1", "fd00:1::2", "::1"] {
+            let ip: IpAddr = own.parse().unwrap();
+            assert_eq!(source_key(ip), ip, "{own} counts on its own");
+        }
+    }
+
+    #[test]
+    fn per_source_limit_holds_and_slots_give_their_count_back() {
+        let tracker = Arc::new(PerSourceHandshakes::default());
+        let ip: IpAddr = "192.0.2.7".parse().unwrap();
+        let other: IpAddr = "192.0.2.8".parse().unwrap();
+        let first = tracker.try_reserve(ip, 2, true).expect("first");
+        let second = tracker.try_reserve(ip, 2, true).expect("second");
+        assert!(
+            tracker.try_reserve(ip, 2, true).is_none(),
+            "third is over the limit"
+        );
+        assert!(
+            tracker.try_reserve(other, 2, true).is_some(),
+            "another source is unaffected"
+        );
+        let uncontended = tracker
+            .try_reserve(ip, 2, false)
+            .expect("the limit applies only under contention");
+        assert_eq!(tracker.count(ip), 3);
+        drop(uncontended);
+        drop(first);
+        assert_eq!(tracker.count(ip), 1);
+        let third = tracker
+            .try_reserve(ip, 2, true)
+            .expect("a freed slot is reusable");
+        drop(second);
+        drop(third);
+        assert_eq!(tracker.count(ip), 0);
+        assert!(
+            tracker.counts.lock().is_empty(),
+            "a source with no handshakes is forgotten"
+        );
+    }
+
+    #[test]
+    fn default_max_handshakes_per_ip_is_32() {
+        assert_eq!(DEFAULT_MAX_HANDSHAKES_PER_IP, 32);
+    }
 
     #[test]
     fn default_max_handshakes_constant_is_100() {

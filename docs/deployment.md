@@ -137,6 +137,14 @@ bound memory and CPU, see [`docs/capacity-planning.md`](https://github.com/rchio
 — including a worked 5,000-client example and a client-count → resource
 table.
 
+Behind a service mesh, an ingress proxy or a load balancer that SNATs (a
+Kubernetes LoadBalancer Service defaults to `externalTrafficPolicy:
+Cluster`, which does), every client reaches rustgate from the same few
+addresses. Set `--max-handshakes-per-ip 0` there (Helm value
+`maxHandshakesPerIp: 0`; the UDS bundle already does) and limit
+connections per client at the proxy instead: the per-address handshake
+limit cannot tell those clients apart.
+
 ## Docker Compose
 
 ### Quick Start

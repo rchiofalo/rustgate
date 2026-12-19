@@ -109,6 +109,8 @@ spec:
               value: {{ .Values.encoding | quote }}
             - name: RUSTGATE_MAX_CONNECTIONS
               value: {{ .Values.maxConnections | quote }}
+            - name: RUSTGATE_MAX_HANDSHAKES_PER_IP
+              value: {{ .Values.maxHandshakesPerIp | quote }}
             {{- if .Values.nats.enabled }}
             - name: RUSTGATE_NATS_URL
               value: {{ .Values.nats.url | quote }}

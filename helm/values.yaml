@@ -36,6 +36,15 @@ tls:
 framing: tak-negotiate
 encoding: tak-protobuf
 maxConnections: 1024
+# Most TLS handshakes one client address may have in progress while
+# handshake slots are short (--max-handshakes-per-ip). It only helps when
+# rustgate sees real client addresses: with a LoadBalancer Service set
+# externalTrafficPolicy: Local, or use a NodePort/hostNetwork path without
+# SNAT. Behind a service mesh, an ingress proxy or a Service that SNATs
+# (the Kubernetes default, externalTrafficPolicy: Cluster) every client
+# shares a few addresses and the limit would refuse legitimate clients
+# under load, so set it to 0 there.
+maxHandshakesPerIp: 32
 
 nats:
   enabled: true

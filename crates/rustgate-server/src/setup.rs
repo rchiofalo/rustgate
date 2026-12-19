@@ -496,12 +496,6 @@ pub(crate) async fn bind_tls_listener(
         );
     }
 
-    // justification: the `mut` binding is only consumed under
-    // `#[cfg(feature = "metrics")]` (`set_on_handshake_error` registers a
-    // mutable callback slot). Binding without `mut` and then introducing a
-    // second cfg-gated let-rebinding would be strictly uglier than tagging
-    // the unused_mut here.
-    #[allow(unused_mut)]
     let mut listener = TlsListener::bind_with_server_config(
         &cli.tls.bind,
         Arc::new(server_config),
@@ -509,6 +503,11 @@ pub(crate) async fn bind_tls_listener(
     )
     .await
     .context("binding TLS listener with cert reloader")?;
+    listener.set_max_handshakes_per_ip(cli.limits.max_handshakes_per_ip);
+    #[cfg(feature = "metrics")]
+    listener.set_on_handshake_refused(Arc::new(|_peer_addr| {
+        metrics::tls_handshakes_refused().inc();
+    }));
     let cert_reloader = Some(reloader);
 
     #[cfg(feature = "metrics")]
