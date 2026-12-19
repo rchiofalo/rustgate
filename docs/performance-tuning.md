@@ -111,7 +111,7 @@ Controls how quickly the system stops attempting to send to an unhealthy peer an
 |------|---------|---------|
 | `--federation-replay-buffer-size` | `RUSTGATE_FEDERATION_REPLAY_BUFFER_SIZE` | `1000` |
 
-Bounded per-peer ring buffer that stores recent forwarded messages. On reconnection, missed messages are replayed from the buffer before resuming the live stream.
+Bounded per-peer ring buffer that stores recent forwarded messages. On reconnection, missed messages are replayed from the buffer before resuming the live stream. A peer's buffer holds only messages its tenant scope (`tenants`) and outbound groups admit, and each is checked against the peer's config again when replayed.
 
 **Tuning guidance:**
 - Each buffered message stores the raw payload and group metadata. For a typical 1 KB message, 1000 entries consume approximately 1 MB per peer.

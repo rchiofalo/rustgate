@@ -24,7 +24,6 @@ rustgate-enrollment src/datapackage.rs extract_multipart_filename = rustgate-mis
 rustgate-enrollment src/datapackage.rs split_parts = rustgate-missions src/multipart.rs split_parts
 rustgate-enrollment src/response.rs xml_escape = rustgate-federation src/v2/convert/mod.rs xml_escape
 rustgate-federation src/dedup.rs message_key = rustgate-router src/replay.rs message_key
-rustgate-federation src/manager.rs FederationManager::create_v1_replay_drain = rustgate-federation src/manager.rs FederationManager::create_v2_replay_drain
 rustgate-federation src/v1/client.rs V1Client::shutdown = rustgate-federation src/v2/client.rs V2Client::shutdown
 rustgate-federation src/v2/convert/mod.rs xml_escape_into = rustgate-proto src/convert/proto_to_xml.rs xml_escape_into = rustgate-proto src/negotiate.rs xml_escape_into
 rustgate-http src/geojson.rs format_timestamp = rustgate-http src/payload.rs format_timestamp

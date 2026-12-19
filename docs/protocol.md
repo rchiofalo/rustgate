@@ -392,6 +392,11 @@ events per peer. On reconnect, replay is offered to the peer to bridge a
 short outage without losing position updates. Combined with §4.3 dedup,
 duplicates introduced by replay are discarded by the receiver.
 
+A peer's buffer holds only events its tenant scope (`tenants`) and outbound
+groups admit, the same two checks live forwarding applies, and each event is
+checked against the peer's config again when replayed. Events persisted
+before tenants were recorded replay only to shared peers.
+
 ### 5.6 Health and heartbeats
 
 - The `Health` RPC exchanges `ServerHealth`/`ClientHealth` messages with a

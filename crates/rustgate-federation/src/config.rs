@@ -451,6 +451,28 @@ impl PeerConfig {
         self.outbound_groups.as_deref().unwrap_or(&self.groups)
     }
 
+    /// Whether a message from `source_groups` may be sent to this peer
+    /// under its outbound groups: always when either list is empty,
+    /// otherwise only when they share a group.
+    #[must_use]
+    pub fn admits_source_groups(&self, source_groups: &[String]) -> bool {
+        let outbound = self.effective_outbound_groups();
+        source_groups.is_empty()
+            || outbound.is_empty()
+            || source_groups.iter().any(|g| outbound.contains(g))
+    }
+
+    /// Whether a message tagged `tenant_id` from `source_groups` may be
+    /// sent to this peer: its tenant scope ([`PeerConfig::serves_tenant`])
+    /// and its outbound groups ([`PeerConfig::admits_source_groups`]) both
+    /// accept it. Live forwarding applies these two gates among others; the
+    /// replay buffer applies exactly these, when buffering and again when
+    /// replaying.
+    #[must_use]
+    pub fn admits_message(&self, tenant_id: Option<&str>, source_groups: &[String]) -> bool {
+        self.serves_tenant(tenant_id) && self.admits_source_groups(source_groups)
+    }
+
     /// Returns `true` when this peer's `tenants` scope accepts the
     /// supplied `tenant_id`.
     ///
