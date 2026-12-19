@@ -1239,7 +1239,7 @@ async fn a_claim_taken_back_within_a_sweep_is_left_alone() {
         .expect("create pod-b");
     assert!(healthy.try_claim(&pid("peer-1")).await.is_some());
     let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
-    let sweep = Duration::from_secs(2);
+    let sweep = Duration::from_secs(3);
     let takeover = Takeover::for_manager(&mut manager)
         .expect("started in HA mode")
         .with_timing(sweep, Duration::ZERO);
@@ -1265,7 +1265,8 @@ async fn a_claim_taken_back_within_a_sweep_is_left_alone() {
     manager.write().await.shutdown().await;
 }
 
-/// A released claim is picked up from its event, without waiting for sweeps.
+/// A released claim is picked up from its event, without waiting for sweeps,
+/// and the task ends when the manager shuts down.
 #[tokio::test]
 async fn a_released_peer_is_taken_over_on_the_event() {
     let nats = require_nats!();
@@ -1279,13 +1280,84 @@ async fn a_released_peer_is_taken_over_on_the_event() {
         .expect("started in HA mode")
         .with_timing(Duration::from_secs(3600), Duration::ZERO);
     let manager = Arc::new(tokio::sync::RwLock::new(manager));
-    drop(tokio::spawn(takeover.run(Arc::clone(&manager))));
-    // The claim watch starts in the background.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let task = tokio::spawn(takeover.run(Arc::clone(&manager)));
 
-    leaving.stop().await;
-    wait_for_client(&manager, "peer-1", true).await;
+    // The claim watch starts in the background and sees only later releases,
+    // so release until one is seen.
+    tokio::time::timeout(LIST_TIMEOUT, async {
+        while manager.read().await.peer_status("peer-1").is_none() {
+            let _ = leaving.try_claim(&pid("peer-1")).await;
+            leaving.release(&pid("peer-1")).await.expect("release");
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    })
+    .await
+    .expect("not taken over");
+
     manager.write().await.shutdown().await;
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("still running after shutdown")
+        .expect("takeover task");
+}
+
+/// A stopped claim manager has released its claims and takes no new ones.
+#[tokio::test]
+async fn a_stopped_claim_manager_claims_nothing() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let cm = ClaimManager::new(js.clone(), "pod-a".into())
+        .await
+        .expect("claim manager");
+    cm.stop().await;
+    assert!(cm.claim(&pid("peer-1")).await.is_err());
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    assert_eq!(claim_owner(&kv, "peer-1").await, None);
+}
+
+/// NATS going silent while takeovers settle does not stop forwarding: the
+/// peers are connected without waiting for it under the manager's lock.
+#[tokio::test]
+async fn nats_going_silent_while_settling_does_not_stop_forwarding() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let (manager, _tmp) = pod_a_manager(nats.url()).await;
+    let crashed = ClaimManager::new(js.clone(), "pod-b".into())
+        .await
+        .expect("create pod-b");
+    let names = ["peer-2", "peer-3", "peer-4"];
+    for name in names {
+        assert!(crashed.try_claim(&pid(name)).await.is_some());
+    }
+    let manager = run_takeover(manager, Duration::from_secs(3));
+    let mut peers = vec![ha_peer("peer-1", 9)];
+    peers.extend((2..5).map(|n| ha_peer(&format!("peer-{n}"), n)));
+    let _ = manager.write().await.swap_peers(peers).await;
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    for name in names {
+        expire_claim(&js, name).await;
+    }
+    for name in names {
+        wait_for_owner(&kv, name, Some("pod-a")).await;
+    }
+
+    nats.pause();
+    let mut longest = Duration::ZERO;
+    tokio::time::timeout(LIST_TIMEOUT, async {
+        loop {
+            let asked = std::time::Instant::now();
+            let guard = manager.read().await;
+            longest = longest.max(asked.elapsed());
+            if names.iter().all(|name| guard.peer_status(name).is_some()) {
+                return;
+            }
+            drop(guard);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("peers not connected");
+    assert!(longest < Duration::from_secs(1), "waited {longest:?}");
 }
 
 /// With the claim store unreachable, a reload reports new peers as failed
@@ -1366,6 +1438,108 @@ async fn a_peer_disabled_while_settling_is_released() {
     let _ = manager.write().await.swap_peers(vec![disabled]).await;
     wait_for_owner(&kv, "peer-1", None).await;
     assert!(manager.read().await.peer_status("peer-1").is_none());
+    manager.write().await.shutdown().await;
+}
+
+/// A peer disabled and enabled again while its takeover is settling still
+/// waits for the rest of the settling time, and is then registered.
+#[tokio::test]
+async fn a_peer_enabled_again_while_settling_is_still_taken_over() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let crashed = ClaimManager::new(js.clone(), "pod-b".into())
+        .await
+        .expect("create pod-b");
+    assert!(crashed.try_claim(&pid("peer-1")).await.is_some());
+    let (manager, _tmp) = pod_a_manager(nats.url()).await;
+    let manager = run_takeover(manager, Duration::from_secs(3));
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    expire_claim(&js, "peer-1").await;
+    wait_for_owner(&kv, "peer-1", Some("pod-a")).await;
+
+    let mut disabled = ha_peer("peer-1", 9);
+    disabled.enabled = false;
+    let mut guard = manager.write().await;
+    let _ = guard.swap_peers(vec![disabled]).await;
+    let _ = guard.swap_peers(vec![ha_peer("peer-1", 9)]).await;
+    assert!(guard.peer_status("peer-1").is_none(), "did not settle");
+    drop(guard);
+
+    wait_for_client(&manager, "peer-1", true).await;
+    let registry = ConnectionRegistry::new(js, "pod-c".into())
+        .await
+        .expect("registry");
+    let _ = wait_for_connections(&registry, &["pod-a.peer-1"]).await;
+    manager.write().await.shutdown().await;
+}
+
+/// Losing more claims at once than an event queue would hold, while a reload
+/// has the manager's lock, disconnects every one of the peers.
+#[tokio::test]
+async fn many_claims_lost_during_a_reload_are_all_noticed() {
+    const PEERS: u16 = 300;
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    let takeover = Takeover::for_manager(&mut manager)
+        .expect("started in HA mode")
+        .with_timing(Duration::from_secs(3600), Duration::ZERO);
+    let name = |n: u16| format!("peer-{n}");
+    let peers: Vec<PeerConfig> = (1..=PEERS).map(|n| ha_peer(&name(n), 9)).collect();
+    let diff = manager.swap_peers(peers).await;
+    assert!(diff.failed.is_empty(), "{diff:?}");
+    let manager = Arc::new(tokio::sync::RwLock::new(manager));
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    drop(tokio::spawn(takeover.run(Arc::clone(&manager))));
+    // Let the first sweep, which is immediate, pass.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let guard = manager.write().await;
+    for n in 1..=PEERS {
+        let _ = kv.put(name(n), "pod-b".into()).await.expect("take claim");
+    }
+    // Longer than a refresh interval, so every loss is noticed meanwhile.
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    drop(guard);
+
+    for n in 1..=PEERS {
+        wait_for_client(&manager, &name(n), false).await;
+    }
+    manager.write().await.shutdown().await;
+}
+
+/// A peer whose claim was lost, but which a reload claims again before the
+/// takeover task can disconnect it, stays connected.
+#[tokio::test]
+async fn a_peer_claimed_again_by_a_reload_is_kept() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    let takeover = Takeover::for_manager(&mut manager)
+        .expect("started in HA mode")
+        .with_timing(Duration::from_secs(3600), Duration::ZERO);
+    let manager = Arc::new(tokio::sync::RwLock::new(manager));
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    drop(tokio::spawn(takeover.run(Arc::clone(&manager))));
+    // Let the first sweep, which is immediate, pass.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let mut guard = manager.write().await;
+    let _ = kv.put("peer-1", "pod-b".into()).await.expect("take claim");
+    // Longer than a refresh interval: the loss is noticed, and the task is
+    // waiting for the lock.
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    kv.delete("peer-1").await.expect("release");
+    let _ = guard.swap_peers(vec![ha_peer("peer-1", 10)]).await;
+    assert_eq!(claim_owner(&kv, "peer-1").await.as_deref(), Some("pod-a"));
+    drop(guard);
+
+    // Disconnecting it would release the claim.
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(manager.read().await.peer_status("peer-1").is_some());
+        assert_eq!(claim_owner(&kv, "peer-1").await.as_deref(), Some("pod-a"));
+    }
     manager.write().await.shutdown().await;
 }
 

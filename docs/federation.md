@@ -232,9 +232,15 @@ A pod connects only to peers whose claim it holds, including after a peers-file
 reload or a discovery change. Replacing a peer keeps its claim, so no other pod
 adopts it while this one reconnects. A pod that has lost a claim leaves the new
 owner's claim alone. If NATS cannot be reached during a reload, peers the pod
-would have to claim are reported as failed, and are connected once NATS is
-back. A peer `id` used in HA mode may contain only
+would have to claim are reported as failed, and are connected about a minute
+after NATS is back. A peer `id` used in HA mode may contain only
 letters, digits and `-`, `/`, `_`, `=` and `.`, because it is a NATS KV key.
+
+A pod that cannot reach NATS keeps its connections, so that losing NATS does
+not cut off every federation peer. If only that pod is cut off, the others see
+its claims expire and take its peers over, and both pods are then connected to
+the same peers until the first can reach NATS again. It disconnects within about
+10 seconds of that. Until then those peers may receive messages twice.
 
 ### NATS KV Buckets
 

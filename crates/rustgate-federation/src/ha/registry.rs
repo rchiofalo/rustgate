@@ -178,6 +178,19 @@ impl ConnectionRegistry {
         direction: Direction,
         fencing_token: Option<u64>,
     ) -> Result<()> {
+        self.record(peer_id, direction, fencing_token).await;
+        self.publish(peer_id).await
+    }
+
+    /// Note a connection of this pod without waiting for NATS. The refresh
+    /// loop publishes it within [`CONN_REFRESH_SECS`]; [`Self::publish`] does
+    /// so at once.
+    pub(crate) async fn record(
+        &self,
+        peer_id: &rustgate_core::PeerId,
+        direction: Direction,
+        fencing_token: Option<u64>,
+    ) {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -191,16 +204,9 @@ impl ConnectionRegistry {
             fencing_token,
         };
 
-        let data = serde_json::to_vec(&info)
-            .map_err(|e| FederationError::serde("failed to serialize connection info", e))?;
-        let key = format!("{}.{}", self.pod_id, peer_id.as_str());
-
-        let _ = self.kv.put(&key, data.into()).await.map_err(|e| {
-            FederationError::storage(format!("failed to register connection in KV: {e}"))
-        })?;
-
         let mut registered = self.registered.lock().await;
-        let _ = registered.insert(key, info);
+        let _ = registered.insert(self.key(peer_id), info);
+        drop(registered);
 
         debug!(
             peer_id = %hash_cn(peer_id.as_str()),
@@ -208,8 +214,30 @@ impl ConnectionRegistry {
             pod_id = %self.pod_id,
             "registered federation connection"
         );
+    }
 
+    /// Publish a recorded connection to the other pods. Does nothing if it
+    /// has been removed since.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage error if NATS does not take the entry. The refresh
+    /// loop then tries again.
+    pub(crate) async fn publish(&self, peer_id: &rustgate_core::PeerId) -> Result<()> {
+        let key = self.key(peer_id);
+        let Some(info) = self.registered.lock().await.get(&key).cloned() else {
+            return Ok(());
+        };
+        let data = serde_json::to_vec(&info)
+            .map_err(|e| FederationError::serde("failed to serialize connection info", e))?;
+        let _ = self.kv.put(&key, data.into()).await.map_err(|e| {
+            FederationError::storage(format!("failed to register connection in KV: {e}"))
+        })?;
         Ok(())
+    }
+
+    fn key(&self, peer_id: &rustgate_core::PeerId) -> String {
+        format!("{}.{}", self.pod_id, peer_id.as_str())
     }
 
     /// Unregister a federation connection.
@@ -217,12 +245,23 @@ impl ConnectionRegistry {
     /// F-113: takes a typed [`rustgate_core::PeerId`] reference; the KV
     /// key derivation is unchanged.
     pub async fn unregister(&self, peer_id: &rustgate_core::PeerId) -> Result<()> {
-        let key = format!("{}.{}", self.pod_id, peer_id.as_str());
+        self.forget(peer_id).await;
+        self.withdraw(peer_id).await
+    }
 
-        let mut registered = self.registered.lock().await;
-        let _ = registered.remove(&key);
-        drop(registered);
+    /// Stop refreshing a connection, without waiting for NATS. Its entry
+    /// expires; [`Self::withdraw`] deletes it at once.
+    pub(crate) async fn forget(&self, peer_id: &rustgate_core::PeerId) {
+        let _ = self.registered.lock().await.remove(&self.key(peer_id));
+    }
 
+    /// Delete this pod's entry for `peer_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage error if NATS does not take the deletion.
+    pub(crate) async fn withdraw(&self, peer_id: &rustgate_core::PeerId) -> Result<()> {
+        let key = self.key(peer_id);
         self.kv.delete(&key).await.map_err(|e| {
             FederationError::storage(format!("failed to unregister connection from KV: {e}"))
         })?;

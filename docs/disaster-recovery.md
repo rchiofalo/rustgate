@@ -113,7 +113,9 @@ In multi-pod deployments using HA mode (`--federation-ha-nats-url`):
 If NATS itself is lost, all HA coordination stops. Recovery:
 1. Restore NATS service.
 2. Pods will re-establish KV buckets (`federation-claims`, `federation-connections`, `federation-peers`) automatically.
-3. Peer ownership will be renegotiated within 30-60 seconds.
+3. Connected pods take their claims back within about 10 seconds. Peers no pod is connected to are claimed and connected after about 45 to 65 seconds.
+
+Pods stay connected to their peers while NATS is down. If only some pods lose NATS, the others take over their peers, and those peers have two connections until the cut-off pods reach NATS again.
 
 > **HA depends on NATS today.** Multi-pod HA coordination has a hard NATS
 > dependency — there is no NATS-free clustering path yet. The direction for a

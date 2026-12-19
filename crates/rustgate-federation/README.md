@@ -245,6 +245,7 @@ flowchart LR
   c_m_20_lib_20_discovery_3a__3a_etcd -.-> c_m_20_lib_20_error
   c_m_20_lib_20_ha_3a__3a_claims -.-> c_m_20_lib_20_error
   c_m_20_lib_20_ha_3a__3a_claims -.-> c_m_20_lib_20_ha_3a__3a_kv__keys
+  c_m_20_lib_20_ha_3a__3a_claims -.-> c_m_20_lib_20_ha_3a__3a_registry
   c_m_20_lib_20_ha_3a__3a_kv__keys -.-> c_m_20_lib_20_error
   c_m_20_lib_20_ha_3a__3a_registry -.-> c_m_20_lib_20_error
   c_m_20_lib_20_ha_3a__3a_registry -.-> c_m_20_lib_20_ha_3a__3a_kv__keys
@@ -344,7 +345,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-627 functions in 50 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+636 functions in 50 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -546,7 +547,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>ha::registry</code> (<code>src/ha/registry.rs</code>, <code>cfg(feature = "ha")</code>): 10 functions</summary>
+<summary><code>ha::registry</code> (<code>src/ha/registry.rs</code>, <code>cfg(feature = "ha")</code>): 15 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -555,7 +556,12 @@ No functions: this module only declares types, constants or child modules.
 | [`new`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub | Create a new connection registry. |
 | [`start`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub | Start the background refresh loop. |
 | [`register`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub | Register a federation connection. |
+| [`record`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub(crate) | Note a connection of this pod without waiting for NATS. |
+| [`publish`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub(crate) | Publish a recorded connection to the other pods. |
+| [`key`](src/ha/registry.rs) | method | `ConnectionRegistry` | private |  |
 | [`unregister`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub | Unregister a federation connection. |
+| [`forget`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub(crate) | Stop refreshing a connection, without waiting for NATS. |
+| [`withdraw`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub(crate) | Delete this pod's entry for `peer_id`. |
 | [`list_connections`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub | List all active connections across all pods. |
 | [`list_pods`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub | Aggregate connections by pod. |
 | [`stop`](src/ha/registry.rs) | async method | `ConnectionRegistry` | pub | Gracefully stop the connection registry. |
@@ -564,7 +570,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>ha::takeover</code> (<code>src/ha/takeover.rs</code>, <code>cfg(feature = "ha")</code>): 9 functions</summary>
+<summary><code>ha::takeover</code> (<code>src/ha/takeover.rs</code>, <code>cfg(feature = "ha")</code>): 10 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -572,7 +578,8 @@ No functions: this module only declares types, constants or child modules.
 | [`for_manager`](src/ha/takeover.rs) | method | `Takeover` | pub | The takeover task for `manager`. |
 | [`with_timing`](src/ha/takeover.rs) | method | `Takeover` | pub | Change the time between sweeps and the time between claiming a peer and connecting to it. |
 | [`run`](src/ha/takeover.rs) | async method | `Takeover` | pub | Run until the claim manager stops. |
-| [`disconnect_lost`](src/ha/takeover.rs) | async method | `Takeover` | private | Disconnect a peer whose claim this pod lost, unless it has claimed it again since. |
+| [`disconnect_unclaimed`](src/ha/takeover.rs) | async method | `Takeover` | private | Disconnect every peer whose claim this pod does not hold. |
+| [`held`](src/ha/takeover.rs) | async method | `Takeover` | private | Ids of the peers whose claim this pod holds. |
 | [`sweep`](src/ha/takeover.rs) | async method | `Takeover` | private | Claim the peers that this sweep and the last one found unclaimed. |
 | [`claim`](src/ha/takeover.rs) | async method | `Takeover` | private | Claim `peer_id` if this pod could connect to it, and connect once the settling time has passed. |
 | [`connect_ready`](src/ha/takeover.rs) | async method | `Takeover` | private | Connect to the claimed peers whose settling time has passed. |
@@ -732,7 +739,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>manager</code> (<code>src/manager.rs</code>): 63 functions</summary>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 66 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -788,6 +795,8 @@ No functions: this module only declares types, constants or child modules.
 | [`wants_client`](src/manager.rs) | method | `FederationManager` | private | Whether this pod should be connected to `peer` if it held its claim. |
 | [`unconnected_peers`](src/manager.rs) | method | `FederationManager` | pub(crate) | Ids of the configured outbound peers this pod is not connected to. (`cfg(feature = "ha")`) |
 | [`can_take_over`](src/manager.rs) | method | `FederationManager` | pub(crate) | Whether `peer_id` is a peer this pod is not connected to but could be. (`cfg(feature = "ha")`) |
+| [`unclaimed_clients`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Ids of the peers this pod is connected to without holding their claim. (`cfg(feature = "ha")`) |
+| [`disconnect_unclaimed`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Disconnect `Self::unclaimed_clients` and return them. (`cfg(feature = "ha")`) |
 | [`connect_claimed`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Connect to a peer this pod claimed with `fencing_token` some time ago, if it still holds the claim and the peer is still wanted. (`cfg(feature = "ha")`) |
 | [`register_outbound`](src/manager.rs) | async method | `FederationManager` | private | Record this pod's outbound connection to `peer_id` in the HA connection registry, with the fencing token of its claim. (`cfg(feature = "ha")`) |
 | [`disconnect_peer`](src/manager.rs) | async method | `FederationManager` | pub | Disconnect a peer cleanly. |
@@ -796,6 +805,7 @@ No functions: this module only declares types, constants or child modules.
 | [`add_peer_claiming`](src/manager.rs) | async method | `FederationManager` | private | `Self::add_peer`; with `claims_reachable` false, a peer this pod would have to claim fails at once instead of waiting for a claim store already found to be unreachable. |
 | [`claim_and_connect`](src/manager.rs) | async method | `FederationManager` | private | Start `peer_config`'s outbound client, in HA mode only if this pod holds the peer's claim or can take it. |
 | [`ha_enabled`](src/manager.rs) | method | `FederationManager` | private | Whether HA mode is on: only the pod holding a peer's claim connects. |
+| [`holds_claim`](src/manager.rs) | async method | `FederationManager` | private | Whether this pod holds `peer_id`'s HA claim. |
 | [`remove_peer`](src/manager.rs) | async method | `FederationManager` | pub | Remove a peer from the configuration and disconnect it cleanly. |
 | [`swap_peers`](src/manager.rs) | async method | `FederationManager` | pub | Atomically reconcile the configured peer set against `new_peers`. |
 | [`take_claim_events`](src/manager.rs) | method | `FederationManager` | pub(crate) | Take the claim events, for the HA takeover task. (`cfg(feature = "ha")`) |
