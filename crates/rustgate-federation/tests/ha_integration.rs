@@ -1170,3 +1170,86 @@ async fn a_reload_does_not_wait_while_nats_is_disconnected() {
     }
     assert!(fastest < Duration::from_secs(1), "took {fastest:?}");
 }
+
+/// A peer waiting to be claimed after an outage whose config then becomes
+/// unusable is reported, not claimed, and not waited for any longer.
+#[tokio::test]
+async fn an_unclaimed_peer_made_unusable_is_not_retried() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    let _ = js
+        .delete_key_value("federation-claims")
+        .await
+        .expect("delete bucket");
+    let diff = manager
+        .swap_peers(vec![ha_peer("peer-1", 9), ha_peer("peer-2", 11)])
+        .await;
+    assert!(diff.retry, "{diff:?}");
+
+    let _ = ClaimManager::new(js.clone(), "pod-b".into())
+        .await
+        .expect("recreate bucket");
+    let mut unusable = ha_peer("peer-2", 11);
+    unusable.address = "not an address".into();
+    let peers = vec![ha_peer("peer-1", 9), unusable];
+    let diff = manager.swap_peers(peers.clone()).await;
+    assert_eq!(diff.failed.len(), 1, "{diff:?}");
+    assert!(!diff.retry, "{diff:?}");
+    let diff = manager.swap_peers(peers).await;
+    assert!(!diff.retry, "{diff:?}");
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    assert_eq!(claim_owner(&kv, "peer-2").await, None);
+    manager.shutdown().await;
+}
+
+/// A peer claimed after an outage but disabled before it is connected gives
+/// its claim up, so that another pod can take it.
+#[tokio::test]
+async fn disabling_a_peer_claimed_but_not_yet_connected_releases_it() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    let _ = js
+        .delete_key_value("federation-claims")
+        .await
+        .expect("delete bucket");
+    let mut peers = vec![ha_peer("peer-1", 9), ha_peer("peer-2", 11)];
+    let _ = manager.swap_peers(peers.clone()).await;
+    let _ = ClaimManager::new(js.clone(), "pod-b".into())
+        .await
+        .expect("recreate bucket");
+    let _ = manager.swap_peers(peers.clone()).await;
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    assert_eq!(claim_owner(&kv, "peer-2").await.as_deref(), Some("pod-a"));
+
+    peers[1].enabled = false;
+    let diff = manager.swap_peers(peers).await;
+    assert!(!diff.retry, "{diff:?}");
+    assert_eq!(claim_owner(&kv, "peer-2").await, None);
+    manager.shutdown().await;
+}
+
+/// Releasing a claim while NATS is disconnected fails at once: the caller
+/// holds the manager's lock.
+#[tokio::test]
+async fn release_does_not_wait_while_nats_is_disconnected() {
+    let nats = require_nats!();
+    let client = async_nats::connect(nats.url()).await.expect("connect");
+    let js = async_nats::jetstream::new(client.clone());
+    let cm = ClaimManager::new(js, "pod-a".into())
+        .await
+        .expect("claim manager")
+        .with_client(client.clone());
+    assert!(cm.claim(&pid("peer-1")).await.expect("claim").is_some());
+    drop(nats);
+    while client.connection_state() == async_nats::connection::State::Connected {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let released = tokio::time::timeout(Duration::from_secs(1), cm.release(&pid("peer-1")))
+        .await
+        .expect("waited for NATS");
+    assert!(released.is_err());
+    assert!(!cm.is_owner(&pid("peer-1")).await, "would be refreshed");
+}

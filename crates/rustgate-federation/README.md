@@ -339,7 +339,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-612 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+613 functions in 49 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -500,7 +500,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 20 functions</summary>
+<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 21 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -511,6 +511,7 @@ No functions: this module only declares types, constants or child modules.
 | [`start`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Start background refresh and watch loops. |
 | [`try_claim`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Attempt to claim a peer, treating any failure as "not claimed". |
 | [`claim`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Claim a peer for this pod. |
+| [`check_connected`](src/ha/claims.rs) | method | `ClaimManager` | private | Fail if the NATS connection is known to be down, rather than let a request wait for its timeout. |
 | [`claim_unbounded`](src/ha/claims.rs) | async method | `ClaimManager` | private |  |
 | [`fencing_token`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Return the fencing token (NATS KV revision) for a claimed peer. |
 | [`is_token_valid`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Check whether the given fencing token is still the current claim revision. |

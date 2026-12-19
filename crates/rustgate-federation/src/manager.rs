@@ -2380,8 +2380,8 @@ impl FederationManager {
     /// # Errors
     ///
     /// Returns an error if the peer cannot be connected to or, in HA mode, if
-    /// the claim store cannot be reached. The config is stored either way,
-    /// and [`Self::swap_peers`] tries an unconnected peer again.
+    /// the claim store cannot be reached. The config is stored either way, and
+    /// in the latter case [`Self::swap_peers`] tries the peer again.
     pub async fn add_peer(&mut self, peer_config: crate::config::PeerConfig) -> Result<()> {
         self.add_peer_claiming(peer_config, true).await
     }
@@ -2396,11 +2396,11 @@ impl FederationManager {
     ) -> Result<()> {
         let id = peer_config.id.clone();
         let starts_client = self.running && peer_config.enabled && peer_config.is_outbound;
-        if !starts_client {
-            let _ = self.unclaimed.remove(&id);
-        }
+        // `retry_unclaimed` may have claimed the peer without connecting yet;
+        // a peer that is not to be connected must give that claim up.
+        let gives_up_retry = !starts_client && self.unclaimed.remove(&id);
 
-        if self.clients.contains_key(id.as_str()) {
+        if gives_up_retry || self.clients.contains_key(id.as_str()) {
             if starts_client {
                 self.stop_peer_client(&id).await;
             } else {
@@ -2459,13 +2459,14 @@ impl FederationManager {
         peer_config: &crate::config::PeerConfig,
         claims_reachable: bool,
     ) -> Result<bool> {
+        // First, so that a peer that cannot be connected to is not waited for.
+        let retried = self.unclaimed.remove(&peer_config.id);
         self.check_outbound(peer_config)?;
 
+        // A peer claimed by `retry_unclaimed` is not registered yet; one whose
+        // claim is held otherwise is being replaced and still is.
         #[cfg(feature = "ha")]
         let token_to_register = if let Some(ref cm) = self.claim_manager {
-            // A peer claimed by `retry_unclaimed` is not registered yet; one
-            // whose claim is held otherwise is being replaced and still is.
-            let retried = self.unclaimed.remove(&peer_config.id);
             match cm.fencing_token(&peer_config.id).await {
                 Some(token) => retried.then_some(token),
                 None => {

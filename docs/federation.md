@@ -317,10 +317,10 @@ metadata channel — the value flows into `trust_cert_cn`:
 | etcd    | `trust-cn=<CN>` token on the bare `host:port` value, or `trust_cert_cn` in the JSON `PeerConfig` form | `10.0.0.1:9000 trust-cn=fed-prod-east` |
 | DNS-SD  | `trust_cn=<CN>` TXT record | `trust_cn=fed-prod-east` |
 
-When discovery reports a peer whose id is already configured, it changes
-only the settings its backend expresses. If it leaves `trust_cert_cn`,
-`tenants`, `topology_role`, `routing_mode`, `compression` or `jwt_token`
-unset or at the default, the peer keeps the value it has. Under strict mode
+When discovery reports a peer whose id is already configured and leaves
+`trust_cert_cn`, `tenants`, `topology_role`, `routing_mode`, `compression`
+or `jwt_token` unset or at the default, the peer keeps the value it has.
+Other settings, such as its groups, are taken from discovery. Under strict mode
 a static peer pinned to its `id` stays pinned to it. Discovery can therefore
 change a pinned CN but not clear one while it keeps reporting the peer.
 

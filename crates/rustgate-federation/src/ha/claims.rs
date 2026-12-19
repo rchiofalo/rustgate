@@ -245,14 +245,23 @@ impl ClaimManager {
     /// an outage for another pod's claim, and another error if the peer id
     /// is not a valid KV key and so can never be claimed.
     pub async fn claim(&self, peer_id: &PeerId) -> Result<Option<u64>> {
-        if let Some(ref client) = self.client
-            && client.connection_state() != async_nats::connection::State::Connected
-        {
-            return Err(FederationError::storage("not connected to NATS"));
-        }
+        self.check_connected()?;
         tokio::time::timeout(CLAIM_TIMEOUT, self.claim_unbounded(peer_id))
             .await
             .map_err(|_| FederationError::timeout("claiming a federation peer", CLAIM_TIMEOUT))?
+    }
+
+    /// Fail if the NATS connection is known to be down, rather than let a
+    /// request wait for its timeout.
+    fn check_connected(&self) -> Result<()> {
+        match self.client {
+            Some(ref client)
+                if client.connection_state() != async_nats::connection::State::Connected =>
+            {
+                Err(FederationError::storage("not connected to NATS"))
+            }
+            _ => Ok(()),
+        }
     }
 
     async fn claim_unbounded(&self, peer_id: &PeerId) -> Result<Option<u64>> {
@@ -331,7 +340,9 @@ impl ClaimManager {
     ///
     /// # Errors
     ///
-    /// Returns a storage error if the claim cannot be read or deleted.
+    /// Returns a storage error if the claim cannot be read or deleted, at once
+    /// if NATS is disconnected. This pod no longer refreshes the claim, so it
+    /// then expires.
     pub async fn release(&self, peer_id: &PeerId) -> Result<()> {
         let key = peer_id.as_str();
         let mut claims = self.claims.lock().await;
@@ -349,6 +360,7 @@ impl ClaimManager {
     /// hands in between is left alone; a refresh by this pod's own loop in
     /// between moves the revision too, hence the retries.
     async fn delete_own_claim(&self, key: &str) -> Result<bool> {
+        self.check_connected()?;
         let mut attempt = 1;
         loop {
             let entry = self.kv.entry(key).await.map_err(|e| {
