@@ -31,6 +31,14 @@ use crate::error::{FederationError, Result};
 
 const CLAIM_BUCKET: &str = "federation-claims";
 
+/// Longest [`ClaimManager::claim`] waits for the claim store. A reload claims
+/// while holding the manager's lock, which stops forwarding.
+pub const CLAIM_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Attempts to delete a claim whose revision keeps moving (see
+/// [`ClaimManager::release`]).
+const MAX_RELEASE_ATTEMPTS: u32 = 3;
+
 rustgate_core::on_callback!(
     /// Callback invoked when a peer becomes available for adoption
     /// (its claim expired due to pod death).
@@ -73,6 +81,9 @@ pub struct ClaimManager {
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: watch::Receiver<bool>,
     task_handles: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// The NATS connection, when the caller gave it (see
+    /// [`ClaimManager::with_client`]).
+    client: Option<async_nats::Client>,
 }
 
 impl std::fmt::Debug for ClaimManager {
@@ -112,7 +123,17 @@ impl ClaimManager {
             shutdown_tx,
             shutdown_rx,
             task_handles: Mutex::new(Vec::new()),
+            client: None,
         })
+    }
+
+    /// Give the claim manager its NATS connection, so that
+    /// [`ClaimManager::claim`] fails at once while it is down instead of
+    /// waiting for a timeout.
+    #[must_use]
+    pub fn with_client(mut self, client: async_nats::Client) -> Self {
+        self.client = Some(client);
+        self
     }
 
     /// Set callbacks for peer availability and claim loss events.
@@ -187,42 +208,105 @@ impl ClaimManager {
         info!(pod_id = %self.pod_id, "claim manager started");
     }
 
-    /// Attempt to claim a peer.
+    /// Attempt to claim a peer, treating any failure as "not claimed".
     ///
-    /// Uses atomic KV `create` which only succeeds if the key does not exist.
-    /// Returns the fencing token (NATS KV revision) on success, or `None` if
-    /// the peer is already claimed by another pod. The fencing token is a
-    /// monotonically increasing integer that prevents split-brain: a pod must
-    /// hold a current token to operate on a peer.
+    /// [`ClaimManager::claim`] for callers with nothing to do about an
+    /// unreachable claim store: the error is logged and `None` returned.
     ///
     /// F-113: takes a typed [`PeerId`] reference. The KV bucket key (a bare
     /// string) is derived via `peer_id.as_str()` so the wire format is
     /// unchanged.
     pub async fn try_claim(&self, peer_id: &PeerId) -> Option<u64> {
+        match self.claim(peer_id).await {
+            Ok(token) => token,
+            Err(e) => {
+                warn!(
+                    peer_id = %hash_cn(peer_id.as_str()),
+                    error = %e,
+                    "could not claim peer"
+                );
+                None
+            }
+        }
+    }
+
+    /// Claim a peer for this pod.
+    ///
+    /// Uses atomic KV `create` which only succeeds if the key does not exist.
+    /// Returns the fencing token (NATS KV revision) on success, or `None` if
+    /// another pod holds the claim. The fencing token is a monotonically
+    /// increasing integer that prevents split-brain: a pod must hold a
+    /// current token to operate on a peer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage or timeout error if the claim store cannot be
+    /// reached within [`CLAIM_TIMEOUT`], so that a caller does not mistake
+    /// an outage for another pod's claim, and another error if the peer id
+    /// is not a valid KV key and so can never be claimed.
+    pub async fn claim(&self, peer_id: &PeerId) -> Result<Option<u64>> {
+        self.check_connected()?;
+        tokio::time::timeout(CLAIM_TIMEOUT, self.claim_unbounded(peer_id))
+            .await
+            .map_err(|_| FederationError::timeout("claiming a federation peer", CLAIM_TIMEOUT))?
+    }
+
+    /// Fail if the NATS connection is known to be down, rather than let a
+    /// request wait for its timeout.
+    fn check_connected(&self) -> Result<()> {
+        match self.client {
+            Some(ref client)
+                if client.connection_state() != async_nats::connection::State::Connected =>
+            {
+                Err(FederationError::storage("not connected to NATS"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn claim_unbounded(&self, peer_id: &PeerId) -> Result<Option<u64>> {
+        use async_nats::jetstream::kv::{CreateErrorKind, Operation};
+
         let key = peer_id.as_str();
         let value = bytes::Bytes::from(self.pod_id.clone());
 
-        match self.kv.create(key, value.clone()).await {
+        match self.kv.create(key, value).await {
             Ok(revision) => {
                 let mut claims = self.claims.lock().await;
                 let _ = claims.insert(key.to_string(), revision);
                 info!(peer_id = %hash_cn(key), pod_id = %self.pod_id, fence = revision, "claimed peer");
-                Some(revision)
+                return Ok(Some(revision));
             }
-            Err(_) => {
-                // Key exists — check if we already own it (e.g., from a previous run)
-                match self.kv.entry(key).await {
-                    Ok(Some(entry)) if entry.value == self.pod_id.as_bytes() => {
-                        let mut claims = self.claims.lock().await;
-                        let _ = claims.insert(key.to_string(), entry.revision);
-                        debug!(peer_id = %hash_cn(key), fence = entry.revision, "reclaimed own peer");
-                        Some(entry.revision)
-                    }
-                    _ => {
-                        debug!(peer_id = %hash_cn(key), "peer already claimed by another pod");
-                        None
-                    }
-                }
+            Err(e) if e.kind() == CreateErrorKind::AlreadyExists => {}
+            Err(e) if e.kind() == CreateErrorKind::InvalidKey => {
+                return Err(FederationError::other(
+                    "peer id cannot be claimed in HA mode: use only letters, digits and - / _ = .",
+                ));
+            }
+            Err(e) => {
+                return Err(FederationError::storage(format!(
+                    "failed to claim peer: {e}"
+                )));
+            }
+        }
+
+        // Key exists — check if we already own it (e.g., from a previous run)
+        let entry =
+            self.kv.entry(key).await.map_err(|e| {
+                FederationError::storage(format!("failed to read claim from KV: {e}"))
+            })?;
+        match entry {
+            Some(entry)
+                if entry.operation == Operation::Put && entry.value == self.pod_id.as_bytes() =>
+            {
+                let mut claims = self.claims.lock().await;
+                let _ = claims.insert(key.to_string(), entry.revision);
+                debug!(peer_id = %hash_cn(key), fence = entry.revision, "reclaimed own peer");
+                Ok(Some(entry.revision))
+            }
+            _ => {
+                debug!(peer_id = %hash_cn(key), "peer already claimed by another pod");
+                Ok(None)
             }
         }
     }
@@ -248,18 +332,60 @@ impl ClaimManager {
     }
 
     /// Release a claim, allowing other pods to adopt the peer.
+    ///
+    /// Does nothing when another pod holds the claim, or none does. This is
+    /// called for every peer that is disconnected, including one whose claim
+    /// this pod has just lost; deleting the key then would take the claim
+    /// away from its new owner.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage error if the claim cannot be read or deleted, at once
+    /// if NATS is disconnected. This pod no longer refreshes the claim, so it
+    /// then expires.
     pub async fn release(&self, peer_id: &PeerId) -> Result<()> {
         let key = peer_id.as_str();
         let mut claims = self.claims.lock().await;
         let _ = claims.remove(key);
         drop(claims);
 
-        self.kv.delete(key).await.map_err(|e| {
-            FederationError::storage(format!("failed to delete claim from KV: {e}"))
-        })?;
-
-        info!(peer_id = %hash_cn(key), pod_id = %self.pod_id, "released peer claim");
+        if self.delete_own_claim(key).await? {
+            info!(peer_id = %hash_cn(key), pod_id = %self.pod_id, "released peer claim");
+        }
         Ok(())
+    }
+
+    /// Delete the claim on `key` if this pod holds it, and return whether it
+    /// did. The delete names the revision just read, so a claim that changes
+    /// hands in between is left alone; a refresh by this pod's own loop in
+    /// between moves the revision too, hence the retries.
+    async fn delete_own_claim(&self, key: &str) -> Result<bool> {
+        self.check_connected()?;
+        let mut attempt = 1;
+        loop {
+            let entry = self.kv.entry(key).await.map_err(|e| {
+                FederationError::storage(format!("failed to read claim from KV: {e}"))
+            })?;
+            let Some(entry) = entry.filter(|entry| {
+                entry.operation == async_nats::jetstream::kv::Operation::Put
+                    && entry.value == self.pod_id.as_bytes()
+            }) else {
+                return Ok(false);
+            };
+            match self
+                .kv
+                .delete_expect_revision(key, Some(entry.revision))
+                .await
+            {
+                Ok(()) => return Ok(true),
+                Err(e) if attempt >= MAX_RELEASE_ATTEMPTS => {
+                    return Err(FederationError::storage(format!(
+                        "failed to delete claim from KV: {e}"
+                    )));
+                }
+                Err(_) => attempt += 1,
+            }
+        }
     }
 
     /// Check if this pod owns the claim for a peer.
@@ -285,7 +411,7 @@ impl ClaimManager {
         drop(claims);
 
         for peer_id in &peer_ids {
-            if let Err(e) = self.kv.delete(peer_id).await {
+            if let Err(e) = self.delete_own_claim(peer_id).await {
                 warn!(peer_id = %peer_id, error = %e, "failed to release claim on shutdown");
             }
         }
@@ -382,24 +508,65 @@ async fn refresh_claims(
                     Ok(None) => {
                         // Key expired, try to reclaim
                         debug!(peer_id = %hash_cn(peer_id), "claim expired during refresh, attempting reclaim");
-                        match kv.create(peer_id, value.clone()).await {
-                            Ok(new_rev) => {
-                                let mut claims_guard = claims.lock().await;
-                                let _ = claims_guard.insert(peer_id.clone(), new_rev);
-                                debug!(peer_id = %hash_cn(peer_id), "reclaimed expired peer");
-                            }
-                            Err(_) => {
-                                let mut claims_guard = claims.lock().await;
-                                let _ = claims_guard.remove(peer_id);
-                                warn!(peer_id = %peer_id, "failed to reclaim expired peer");
-                            }
-                        }
+                        reclaim_expired(kv, pod_id, claims, peer_id, *revision, on_claim_lost)
+                            .await;
                     }
                     _ => {
                         warn!(peer_id = %peer_id, error = %e, "failed to refresh claim");
                     }
                 }
             }
+        }
+    }
+}
+
+/// Take back this pod's claim on `peer_id` after it expired.
+///
+/// If another pod claimed the peer first, the claim is lost and reported, so
+/// this pod disconnects. Any other failure says nothing about who owns the
+/// peer, so the claim is kept and the next refresh tries again.
+async fn reclaim_expired(
+    kv: &async_nats::jetstream::kv::Store,
+    pod_id: &str,
+    claims: &Mutex<HashMap<String, u64>>,
+    peer_id: &str,
+    stale_fence: u64,
+    on_claim_lost: Option<&OnClaimLost>,
+) {
+    let value = bytes::Bytes::from(pod_id.to_string());
+    match kv.create(peer_id, value).await {
+        Ok(new_rev) => {
+            let _ = claims.lock().await.insert(peer_id.to_string(), new_rev);
+            debug!(peer_id = %hash_cn(peer_id), "reclaimed expired peer");
+        }
+        Err(e) if e.kind() == async_nats::jetstream::kv::CreateErrorKind::AlreadyExists => {
+            // It may be this pod's own write, if its acknowledgement was lost.
+            match kv.entry(peer_id).await {
+                Ok(Some(entry)) if entry.value == pod_id.as_bytes() => {
+                    let _ = claims
+                        .lock()
+                        .await
+                        .insert(peer_id.to_string(), entry.revision);
+                    return;
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    warn!(peer_id = %peer_id, error = %e, "failed to read claim, will retry");
+                    return;
+                }
+            }
+            let _ = claims.lock().await.remove(peer_id);
+            warn!(
+                peer_id = %peer_id,
+                stale_fence = %stale_fence,
+                "lost expired claim to another pod"
+            );
+            if let Some(callback) = on_claim_lost {
+                callback(PeerId::new(peer_id), stale_fence);
+            }
+        }
+        Err(e) => {
+            warn!(peer_id = %peer_id, error = %e, "failed to reclaim expired peer, will retry");
         }
     }
 }
@@ -737,5 +904,46 @@ mod tests {
                 "ADOPT_DELAY_SECS must be > 0 (zero skips the documented remote-cleanup window)"
             );
         }
+    }
+
+    /// A pod whose expired claim was taken by another is told, so that it
+    /// disconnects; a failure that says nothing about the owner keeps the
+    /// claim for the next refresh.
+    #[tokio::test]
+    async fn losing_an_expired_claim_is_reported() {
+        let nats = rustgate_test_utils::require_nats!();
+        let js = nats.jetstream().await;
+        let other = ClaimManager::new(js.clone(), "pod-b".into())
+            .await
+            .expect("claim manager");
+        other.claim(&PeerId::new("taken")).await.expect("claim");
+
+        let lost = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&lost);
+        let on_lost: OnClaimLost = Arc::new(move |peer: PeerId, fence: u64| {
+            seen.lock().expect("lock").push((peer, fence));
+        });
+        let claims = Mutex::new(HashMap::from([
+            ("taken".to_string(), 7u64),
+            ("free".to_string(), 8),
+        ]));
+        for (peer, fence) in [("taken", 7), ("free", 8)] {
+            reclaim_expired(&other.kv, "pod-a", &claims, peer, fence, Some(&on_lost)).await;
+        }
+        assert_eq!(*lost.lock().expect("lock"), vec![(PeerId::new("taken"), 7)]);
+        assert!(!claims.lock().await.contains_key("taken"));
+        assert!(claims.lock().await["free"] != 8, "claimed again");
+
+        // The key holding this pod's own id is not a loss.
+        let _ = claims.lock().await.insert("taken".to_string(), 99);
+        reclaim_expired(&other.kv, "pod-b", &claims, "taken", 99, Some(&on_lost)).await;
+        assert_eq!(lost.lock().expect("lock").len(), 1);
+        assert!(claims.lock().await["taken"] != 99, "revision taken over");
+
+        js.delete_key_value(CLAIM_BUCKET).await.expect("delete");
+        let held = claims.lock().await["free"];
+        reclaim_expired(&other.kv, "pod-a", &claims, "free", held, Some(&on_lost)).await;
+        assert_eq!(claims.lock().await.get("free"), Some(&held), "kept");
+        assert_eq!(lost.lock().expect("lock").len(), 1);
     }
 }

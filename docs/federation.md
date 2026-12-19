@@ -227,6 +227,16 @@ HA mode requires NATS with JetStream (for KV store).
 5. A random jitter (0-5s) prevents all pods from racing for the same peer
 6. After claiming, the adopting pod waits 30 seconds for the remote peer to clean up the stale connection before connecting
 
+A pod connects only to peers whose claim it holds, including after a peers-file
+reload or a discovery change. Replacing a peer keeps its claim, so no other pod
+adopts it while this one reconnects. A pod that has lost a claim leaves the new
+owner's claim alone. If NATS cannot be reached during a reload, peers the pod
+would have to claim are reported as failed. Later reload triggers or discovery
+cycles try them again: one claims the peer, and the next connects it. Without
+discovery or `--federation-peers-reload-interval`, send SIGHUP twice, at least
+10 seconds apart, once NATS is back. A peer `id` used in HA mode may contain only
+letters, digits and `-`, `/`, `_`, `=` and `.`, because it is a NATS KV key.
+
 ### NATS KV Buckets
 
 | Bucket | Purpose |
@@ -306,6 +316,21 @@ metadata channel — the value flows into `trust_cert_cn`:
 | Consul  | `rustgate-trust-cn` service meta | `ServiceMeta: { "rustgate-trust-cn": "fed-prod-east" }` |
 | etcd    | `trust-cn=<CN>` token on the bare `host:port` value, or `trust_cert_cn` in the JSON `PeerConfig` form | `10.0.0.1:9000 trust-cn=fed-prod-east` |
 | DNS-SD  | `trust_cn=<CN>` TXT record | `trust_cn=fed-prod-east` |
+
+When discovery reports a peer whose id is already configured and leaves
+`trust_cert_cn`, `tenants`, `topology_role`, `routing_mode`, `compression`
+or `jwt_token` unset or at the default, the peer keeps the value it has.
+Other settings, such as its groups, are taken from discovery. Under strict mode
+a static peer pinned to its `id` stays pinned to it. Discovery can therefore
+change a pinned CN but not clear one while it keeps reporting the peer.
+
+That lasts only as long as the peer is configured. If discovery stops
+reporting a peer, the peer is removed with all its settings, and returns
+with only what the backend publishes. Publish the CN through the backend's
+metadata, as above, for any peer that must stay pinned.
+
+Changing any setting of a peer on reload reconnects it with an empty replay
+buffer.
 
 See [ADR 0029](https://github.com/rchiofalo/rustgate/blob/main/docs/adr/0029-discovered-peer-cn-pinning.md) for the full
 trust-model rationale and the alternatives considered (including why the
