@@ -227,6 +227,11 @@ HA mode requires NATS with JetStream (for KV store).
 5. A random jitter (0-5s) prevents all pods from racing for the same peer
 6. After claiming, the adopting pod waits 30 seconds for the remote peer to clean up the stale connection before connecting
 
+A pod connects only to peers whose claim it holds, including after a peers-file
+reload or a discovery change. Replacing a peer keeps its claim, so no other pod
+adopts it while this one reconnects. A pod that has lost a claim leaves the new
+owner's claim alone.
+
 ### NATS KV Buckets
 
 | Bucket | Purpose |
@@ -306,6 +311,17 @@ metadata channel — the value flows into `trust_cert_cn`:
 | Consul  | `rustgate-trust-cn` service meta | `ServiceMeta: { "rustgate-trust-cn": "fed-prod-east" }` |
 | etcd    | `trust-cn=<CN>` token on the bare `host:port` value, or `trust_cert_cn` in the JSON `PeerConfig` form | `10.0.0.1:9000 trust-cn=fed-prod-east` |
 | DNS-SD  | `trust_cn=<CN>` TXT record | `trust_cn=fed-prod-east` |
+
+When discovery reports a peer whose id is already configured, it changes
+only the settings its backend expresses. If it leaves `trust_cert_cn`,
+`tenants`, `topology_role`, `routing_mode`, `compression` or `jwt_token`
+unset or at the default, the peer keeps the value it has, so discovery can
+rotate a pinned CN but not remove one. To return one of these settings to
+its default, change the peers file or restart.
+
+Changing a peer's `trust_cert_cn` on reload reconnects it and discards the
+messages waiting in its replay buffer: they were held for whoever the old
+CN identified. Other changes reconnect the peer and keep them.
 
 See [ADR 0029](https://github.com/rchiofalo/rustgate/blob/main/docs/adr/0029-discovered-peer-cn-pinning.md) for the full
 trust-model rationale and the alternatives considered (including why the

@@ -16,10 +16,13 @@ use std::time::Duration;
 
 use async_nats::jetstream::kv::Store;
 use rustgate_core::PeerId;
+use rustgate_federation::config::{FederationConfig, PeerConfig};
 use rustgate_federation::ha::claims::ClaimManager;
 use rustgate_federation::ha::registry::{ConnectionInfo, ConnectionRegistry, Direction, PodInfo};
+use rustgate_federation::manager::FederationManager;
 use rustgate_federation::store::FederateStore;
 use rustgate_federation::store::kv::KvStore;
+use rustgate_test_utils::certs::TestCa;
 use rustgate_test_utils::require_nats;
 
 /// F-113: helper that constructs a typed [`PeerId`] for HA tests so the
@@ -848,4 +851,178 @@ async fn kv_store_init_loads_a_federate_re_put_during_the_load() {
         "{} of {CHURN_ROUNDS} loads missed a federate (round, loaded): {short:?}",
         short.len()
     );
+}
+
+// ── Peer reload and claim ownership (#1947) ─────────────────────────
+
+/// The pod holding `peer`'s claim according to the KV bucket.
+async fn claim_owner(kv: &Store, peer: &str) -> Option<String> {
+    let entry = kv.entry(peer).await.expect("read claim")?;
+    (entry.operation == async_nats::jetstream::kv::Operation::Put)
+        .then(|| String::from_utf8_lossy(&entry.value).into_owned())
+}
+
+fn ha_peer(id: &str, port: u16) -> PeerConfig {
+    serde_json::from_value(serde_json::json!({
+        "id": id,
+        "address": format!("127.0.0.1:{port}"),
+        "groups": ["Alpha"],
+        "enabled": true,
+        "is_outbound": true,
+        "trust_cert_cn": null,
+        "protocol_version": 1,
+    }))
+    .expect("peer config")
+}
+
+/// A started manager for `pod-a` with one outbound peer, `peer-1`, that
+/// nothing answers for. Keep the directory alive.
+async fn pod_a_manager(nats_url: &str) -> (FederationManager, tempfile::TempDir) {
+    let ca = TestCa::new("HA Reload CA");
+    let cert = ca.issue_client_cert("federation-client", &["Alpha"]);
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let cert_file = tmp.path().join("cert.pem");
+    let key_file = tmp.path().join("key.pem");
+    let ca_file = tmp.path().join("ca.pem");
+    std::fs::write(&cert_file, &cert.cert_pem).expect("write cert");
+    std::fs::write(&key_file, &cert.key_pem).expect("write key");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600))
+            .expect("key mode");
+    }
+    std::fs::write(&ca_file, &ca.cert_pem).expect("write ca");
+    let mut manager = FederationManager::new(FederationConfig {
+        federate_id: "pod-a".into(),
+        v1_enabled: false,
+        v2_enabled: false,
+        peers: vec![ha_peer("peer-1", 9)],
+        cert_file,
+        key_file,
+        ca_file,
+        pod_id: Some("pod-a".into()),
+        ha_nats_url: Some(nats_url.into()),
+        ..FederationConfig::default()
+    });
+    manager
+        .start(Arc::new(|_cn, _data, _trace| {}))
+        .await
+        .expect("start");
+    (manager, tmp)
+}
+
+/// Releasing a claim another pod has since taken leaves that pod's claim
+/// alone. The claim-lost handler disconnects the peer, which releases it.
+#[tokio::test]
+async fn release_leaves_another_pods_claim_alone() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let cm_a = ClaimManager::new(js.clone(), "pod-a".into())
+        .await
+        .expect("create cm_a");
+    let cm_b = ClaimManager::new(js.clone(), "pod-b".into())
+        .await
+        .expect("create cm_b");
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+
+    assert!(cm_a.try_claim(&pid("peer-1")).await.is_some());
+    // Pod A's claim expires and pod B takes it; pod A has not noticed.
+    kv.delete("peer-1").await.expect("expire");
+    assert!(cm_b.try_claim(&pid("peer-1")).await.is_some());
+
+    cm_a.release(&pid("peer-1")).await.expect("release");
+    assert!(!cm_a.is_owner(&pid("peer-1")).await);
+    assert_eq!(claim_owner(&kv, "peer-1").await.as_deref(), Some("pod-b"));
+
+    // Nor does stopping take it.
+    assert!(cm_a.try_claim(&pid("peer-2")).await.is_some());
+    kv.delete("peer-2").await.expect("expire");
+    assert!(cm_b.try_claim(&pid("peer-2")).await.is_some());
+    cm_a.stop().await;
+    assert_eq!(claim_owner(&kv, "peer-2").await.as_deref(), Some("pod-b"));
+    cm_b.stop().await;
+}
+
+/// Replacing a peer never gives its claim up, so no other pod can adopt it
+/// while this one reconnects.
+#[tokio::test]
+async fn replacing_a_peer_keeps_its_claim() {
+    use futures::StreamExt;
+
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    assert_eq!(claim_owner(&kv, "peer-1").await.as_deref(), Some("pod-a"));
+    let mut changes = kv.watch("peer-1").await.expect("watch");
+
+    let diff = manager.swap_peers(vec![ha_peer("peer-1", 10)]).await;
+    assert_eq!(diff.added.len(), 1, "{diff:?}");
+    assert!(manager.peer_status("peer-1").is_some(), "reconnecting");
+
+    // A marker written after the swap bounds the check: every change the
+    // swap made to the claim arrives before it.
+    let _ = kv.put("peer-1", "marker".into()).await.expect("marker");
+    loop {
+        let entry = tokio::time::timeout(LIST_TIMEOUT, changes.next())
+            .await
+            .expect("marker never arrived")
+            .expect("watch ended")
+            .expect("watch entry");
+        assert_eq!(
+            entry.operation,
+            async_nats::jetstream::kv::Operation::Put,
+            "the claim was given up during the replacement"
+        );
+        if entry.value == "marker" {
+            break;
+        }
+    }
+    manager.shutdown().await;
+}
+
+/// On reload a pod connects only to peers it can claim: a peer another pod
+/// holds is left to that pod, and a new one is claimed before connecting.
+#[tokio::test]
+async fn reload_connects_only_to_peers_this_pod_can_claim() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let cm_b = ClaimManager::new(js.clone(), "pod-b".into())
+        .await
+        .expect("create cm_b");
+    assert!(cm_b.try_claim(&pid("peer-1")).await.is_some());
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    assert!(manager.peer_status("peer-1").is_none(), "held by pod-b");
+
+    let diff = manager
+        .swap_peers(vec![ha_peer("peer-1", 10), ha_peer("peer-2", 11)])
+        .await;
+    assert!(diff.failed.is_empty(), "{diff:?}");
+    assert!(
+        manager.peer_status("peer-1").is_none(),
+        "connected to a peer pod-b holds"
+    );
+    assert!(manager.peer_status("peer-2").is_some());
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    assert_eq!(claim_owner(&kv, "peer-1").await.as_deref(), Some("pod-b"));
+    assert_eq!(claim_owner(&kv, "peer-2").await.as_deref(), Some("pod-a"));
+
+    // The stored config is the new one, for when this pod adopts the peer.
+    let stored = &manager.config().peers;
+    assert!(stored.iter().any(|p| p.address == "127.0.0.1:10"));
+
+    // Removing the peer here does not take pod-b's claim either.
+    let _ = manager.swap_peers(vec![ha_peer("peer-2", 11)]).await;
+    assert_eq!(claim_owner(&kv, "peer-1").await.as_deref(), Some("pod-b"));
+
+    // A peer that cannot be connected to is never claimed.
+    let mut bad = ha_peer("peer-3", 12);
+    bad.address = "not an address".into();
+    let diff = manager.swap_peers(vec![ha_peer("peer-2", 11), bad]).await;
+    assert_eq!(diff.failed.len(), 1, "{diff:?}");
+    assert_eq!(claim_owner(&kv, "peer-3").await, None);
+
+    manager.shutdown().await;
+    cm_b.stop().await;
 }

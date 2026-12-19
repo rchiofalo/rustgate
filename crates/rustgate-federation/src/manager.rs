@@ -248,19 +248,99 @@ fn allowed_peer_groups_from_peers(
 }
 
 /// Structural equality of two peer configurations for hot-reload diffing.
+///
+/// Destructures so that a field added to [`PeerConfig`] does not compile
+/// until someone decides whether a change to it replaces the peer: a field
+/// left out here is silently ignored on reload.
+///
+/// [`PeerConfig`]: crate::config::PeerConfig
 fn peers_equal(a: &crate::config::PeerConfig, b: &crate::config::PeerConfig) -> bool {
-    a.id == b.id
-        && a.address == b.address
-        && a.groups == b.groups
-        && a.inbound_groups == b.inbound_groups
-        && a.outbound_groups == b.outbound_groups
-        && a.enabled == b.enabled
-        && a.is_outbound == b.is_outbound
-        && a.protocol_version == b.protocol_version
-        && a.region == b.region
-        && a.zone == b.zone
-        && a.priority == b.priority
-        && a.tenants == b.tenants
+    let crate::config::PeerConfig {
+        id,
+        address,
+        groups,
+        inbound_groups,
+        outbound_groups,
+        enabled,
+        is_outbound,
+        trust_cert_cn,
+        routing_mode,
+        protocol_version,
+        jwt_token,
+        region,
+        zone,
+        priority,
+        compression,
+        tenants,
+        topology_role,
+        // Where the peer came from, not a setting: a peer moving between
+        // static and discovered sourcing must not drop its connection.
+        discovered: _,
+    } = a;
+    *id == b.id
+        && *address == b.address
+        && *groups == b.groups
+        && *inbound_groups == b.inbound_groups
+        && *outbound_groups == b.outbound_groups
+        && *enabled == b.enabled
+        && *is_outbound == b.is_outbound
+        && *trust_cert_cn == b.trust_cert_cn
+        && *routing_mode == b.routing_mode
+        && *protocol_version == b.protocol_version
+        && *jwt_token == b.jwt_token
+        && *region == b.region
+        && *zone == b.zone
+        && *priority == b.priority
+        && *compression == b.compression
+        && *tenants == b.tenants
+        && *topology_role == b.topology_role
+}
+
+/// Parse the socket address an outbound peer is configured with.
+fn parse_peer_address(peer: &crate::config::PeerConfig) -> Result<std::net::SocketAddr> {
+    peer.address
+        .parse()
+        .map_err(|e| FederationError::InvalidPeerAddress {
+            address: peer.address.clone(),
+            source: e,
+        })
+}
+
+/// Carry `prev`'s settings over to the discovered `peer` with the same id
+/// wherever discovery left them unset.
+///
+/// Most discovery backends cannot express these settings, so a discovered
+/// peer arrives with their defaults. Taking those at face value would clear
+/// what an operator set: a pinned certificate CN, a tenant scope, a standby
+/// role. Discovery can change one of these settings, but not return it to
+/// its default.
+fn keep_settings_discovery_left_unset(
+    peer: &mut crate::config::PeerConfig,
+    prev: &crate::config::PeerConfig,
+) {
+    if peer.tenants.is_empty() {
+        peer.tenants.clone_from(&prev.tenants);
+    }
+    // A blank CN counts as unset, as in `resolve_pinned_peer_cn`.
+    if peer
+        .trust_cert_cn
+        .as_deref()
+        .is_none_or(|cn| cn.trim().is_empty())
+    {
+        peer.trust_cert_cn.clone_from(&prev.trust_cert_cn);
+    }
+    if peer.jwt_token.is_none() {
+        peer.jwt_token.clone_from(&prev.jwt_token);
+    }
+    if peer.compression.is_none() {
+        peer.compression = prev.compression;
+    }
+    if peer.topology_role == crate::config::TopologyRole::default() {
+        peer.topology_role = prev.topology_role;
+    }
+    if peer.routing_mode == crate::config::RoutingMode::default() {
+        peer.routing_mode = prev.routing_mode;
+    }
 }
 
 /// Resolve the pinned certificate CN for an outbound peer (SEC-1).
@@ -1498,12 +1578,25 @@ impl FederationManager {
     /// Remove the replay buffer for a specific peer.
     ///
     /// Called when a peer is permanently disconnected or removed from
-    /// configuration. Frees the memory used by its buffered messages.
+    /// configuration. Frees the memory used by its buffered messages and
+    /// deletes its persisted entries, so they neither return after a restart
+    /// nor share sequence numbers with a later buffer for the same id.
     pub fn remove_replay_buffer(&self, peer_id: &PeerId) {
         if let Ok(mut buffers) = self.replay_buffers.lock()
             && buffers.remove(peer_id).is_some()
         {
             info!(peer_id = %hash_cn(peer_id.as_str()), "removed replay buffer for peer");
+        }
+        // Even with no buffer in memory: entries may be left over from an
+        // earlier run.
+        if let Some(ref store) = self.replay_store
+            && let Err(e) = store.clear_peer(peer_id.as_str())
+        {
+            warn!(
+                peer_id = %hash_cn(peer_id.as_str()),
+                error = %e,
+                "failed to delete persisted replay entries for peer"
+            );
         }
     }
 
@@ -1945,14 +2038,7 @@ impl FederationManager {
             ))?
             .clone();
 
-        let addr: std::net::SocketAddr =
-            peer_config
-                .address
-                .parse()
-                .map_err(|e| FederationError::InvalidPeerAddress {
-                    address: peer_config.address.clone(),
-                    source: e,
-                })?;
+        let addr = parse_peer_address(peer_config)?;
 
         let peer = Arc::new(PeerHandle::with_circuit_breaker(
             peer_config.clone(),
@@ -2089,6 +2175,10 @@ impl FederationManager {
             return Ok(());
         }
 
+        // Before claiming: a claim this pod cannot use keeps the peer from
+        // the others, and giving it up again sets every pod adopting.
+        let _ = parse_peer_address(&peer_config)?;
+
         // Try to claim the peer and get the fencing token
         let fencing_token = if let Some(ref cm) = self.claim_manager {
             cm.try_claim(peer_id).await
@@ -2132,7 +2222,16 @@ impl FederationManager {
         // Connect
         self.connect_outbound_peer(&peer_config)?;
 
-        // Register in HA connection registry with fencing token
+        self.register_outbound(peer_id, fencing_token).await;
+
+        info!(peer_id = %hash_cn(peer_id.as_str()), "peer adopted successfully");
+        Ok(())
+    }
+
+    /// Record this pod's outbound connection to `peer_id` in the HA
+    /// connection registry, with the fencing token of its claim.
+    #[cfg(feature = "ha")]
+    async fn register_outbound(&self, peer_id: &PeerId, fencing_token: u64) {
         if let Some(ref cr) = self.connection_registry
             && let Err(e) = cr
                 .register(
@@ -2142,46 +2241,23 @@ impl FederationManager {
                 )
                 .await
         {
-            warn!(peer_id = %peer_id, error = %e, "failed to register adopted connection");
+            warn!(
+                peer_id = %hash_cn(peer_id.as_str()),
+                error = %e,
+                "failed to register outbound connection in HA registry"
+            );
         }
-
-        info!(peer_id = %hash_cn(peer_id.as_str()), "peer adopted successfully");
-        Ok(())
     }
 
     /// Disconnect a peer cleanly.
     ///
-    /// Stops the outbound client, removes the peer handle and replay buffer.
-    /// When HA is enabled, also unregisters from the HA connection registry
-    /// and releases the claim.
+    /// Stops the outbound client, removes the peer handle and the replay
+    /// buffer with its persisted entries. When HA is enabled, also
+    /// unregisters from the HA connection registry and releases the claim if
+    /// this pod still holds it.
     pub async fn disconnect_peer(&mut self, peer_id: &PeerId) {
-        // Remove and shut down the client
-        if let Some(client) = self.clients.remove(peer_id.as_str()) {
-            match Arc::try_unwrap(client) {
-                Ok(FederationClient::V1(mut v1)) => {
-                    v1.shutdown().await;
-                    info!(peer_id = %hash_cn(peer_id.as_str()), "V1 client stopped (claim lost)");
-                }
-                #[cfg(feature = "v2")]
-                Ok(FederationClient::V2(mut v2)) => {
-                    v2.shutdown().await;
-                    info!(peer_id = %hash_cn(peer_id.as_str()), "V2 client stopped (claim lost)");
-                }
-                Err(_) => {
-                    warn!(peer_id = %peer_id, "could not unwrap federation client Arc during disconnect");
-                }
-            }
-        }
-
-        let _ = self.peers.remove(peer_id.as_str());
-
-        // Clean up the replay buffer for this peer
+        self.stop_peer_client(peer_id).await;
         self.remove_replay_buffer(peer_id);
-
-        // Withdraw mesh routes that used this peer as next hop. No-op
-        // when no mesh router is installed.
-        #[cfg(feature = "mesh-routing")]
-        self.mesh_notify_neighbor_down(peer_id);
 
         // Unregister from connection registry / release claim (HA only)
         #[cfg(feature = "ha")]
@@ -2200,23 +2276,69 @@ impl FederationManager {
         }
     }
 
+    /// Stop a peer's outbound client and drop its handle, keeping its replay
+    /// buffer and, in HA mode, its claim and registration. The first half of
+    /// [`Self::disconnect_peer`], and all that replacing a peer needs.
+    async fn stop_peer_client(&mut self, peer_id: &PeerId) {
+        // Remove and shut down the client
+        if let Some(client) = self.clients.remove(peer_id.as_str()) {
+            match Arc::try_unwrap(client) {
+                Ok(FederationClient::V1(mut v1)) => {
+                    v1.shutdown().await;
+                    info!(peer_id = %hash_cn(peer_id.as_str()), "V1 client stopped");
+                }
+                #[cfg(feature = "v2")]
+                Ok(FederationClient::V2(mut v2)) => {
+                    v2.shutdown().await;
+                    info!(peer_id = %hash_cn(peer_id.as_str()), "V2 client stopped");
+                }
+                Err(_) => {
+                    warn!(peer_id = %peer_id, "could not unwrap federation client Arc during disconnect");
+                }
+            }
+        }
+
+        let _ = self.peers.remove(peer_id.as_str());
+
+        // Withdraw mesh routes that used this peer as next hop. No-op
+        // when no mesh router is installed.
+        #[cfg(feature = "mesh-routing")]
+        self.mesh_notify_neighbor_down(peer_id);
+    }
+
     // ── Hot reload ────────────────────────────────────────────────────
 
     /// Add (or replace) a single outbound peer at runtime.
     ///
-    /// If the peer already exists in the configured set with the same id,
-    /// it is first disconnected and then reconnected with the new config.
-    /// Disabled or inbound-only peers are stored in config but no client
-    /// is started for them.
+    /// A peer already connected under the same id is disconnected and then
+    /// reconnected with the new config. It keeps its replay buffer, which the
+    /// new connection drains against the new config, unless its pinned
+    /// certificate CN changed: those messages were held for whoever the old
+    /// pin identified. Disabled or inbound-only peers are stored in config
+    /// but no client is started for them.
+    ///
+    /// In HA mode only the pod holding the peer's claim connects to it. A
+    /// replaced peer keeps its claim throughout, so no other pod adopts it
+    /// meanwhile; a peer claimed by another pod is stored in config and left
+    /// to that pod.
     pub async fn add_peer(&mut self, peer_config: crate::config::PeerConfig) -> Result<()> {
         let id = peer_config.id.clone();
+        let starts_client = self.running && peer_config.enabled && peer_config.is_outbound;
 
         if self.clients.contains_key(id.as_str()) {
-            self.disconnect_peer(&id).await;
+            if starts_client {
+                self.stop_peer_client(&id).await;
+            } else {
+                self.disconnect_peer(&id).await;
+            }
         }
 
         if let Some(slot) = self.config.peers.iter_mut().find(|p| p.id == id) {
+            let repinned = slot.trust_cert_cn != peer_config.trust_cert_cn;
             *slot = peer_config.clone();
+            if repinned {
+                self.remove_replay_buffer(&id);
+            }
         } else {
             self.config.peers.push(peer_config.clone());
         }
@@ -2231,7 +2353,42 @@ impl FederationManager {
             return Ok(());
         }
 
-        self.connect_outbound_peer(&peer_config)?;
+        // Before claiming, for the reason given in `adopt_peer`.
+        if let Err(e) = parse_peer_address(&peer_config) {
+            self.disconnect_peer(&id).await;
+            return Err(e);
+        }
+
+        #[cfg(feature = "ha")]
+        let fencing_token = if let Some(ref cm) = self.claim_manager {
+            let token = match cm.fencing_token(&id).await {
+                Some(token) => Some(token),
+                None => cm.try_claim(&id).await,
+            };
+            if token.is_none() {
+                info!(
+                    peer_id = %hash_cn(id.as_str()),
+                    "peer added; claimed by another pod, not connecting"
+                );
+                self.disconnect_peer(&id).await;
+                return Ok(());
+            }
+            token
+        } else {
+            None
+        };
+
+        if let Err(e) = self.connect_outbound_peer(&peer_config) {
+            // Nothing is connected, so do not hold the claim.
+            self.disconnect_peer(&id).await;
+            return Err(e);
+        }
+
+        #[cfg(feature = "ha")]
+        if let Some(token) = fencing_token {
+            self.register_outbound(&id, token).await;
+        }
+
         info!(peer_id = %hash_cn(id.as_str()), "peer added and outbound client started");
         Ok(())
     }
@@ -2283,17 +2440,10 @@ impl FederationManager {
 
         for mut peer in new_peers {
             let existing = self.config.peers.iter().find(|p| p.id == peer.id).cloned();
-            // Discovery backends cannot express a tenant scope, so a
-            // discovered peer always arrives shared. It must not clear the
-            // scope already set on the peer with the same id: that would
-            // turn a tenant-pinned peer into one that receives every
-            // tenant's traffic.
             if peer.discovered
-                && peer.tenants.is_empty()
                 && let Some(prev) = existing.as_ref()
-                && !prev.tenants.is_empty()
             {
-                peer.tenants.clone_from(&prev.tenants);
+                keep_settings_discovery_left_unset(&mut peer, prev);
             }
             match existing {
                 Some(prev) if peers_equal(&prev, &peer) => {
@@ -3845,6 +3995,185 @@ mod tests {
         let replayed = drain(&PeerId::new("peer-1"));
         assert_eq!(replayed.len(), 1);
         assert_eq!(replayed[0].tenant_id.as_deref(), Some("alpha"));
+    }
+
+    /// Every setting a reload can change makes two configs unequal, so the
+    /// change is applied rather than reported as "unchanged".
+    #[test]
+    fn peers_equal_notices_a_change_to_any_setting() {
+        type Change = fn(&mut PeerConfig);
+        let base = test_peer_config("peer-x", vec!["Alpha".into()]);
+        let changes: Vec<(&str, Change)> = vec![
+            ("id", |p| p.id = "other".into()),
+            ("address", |p| p.address = "127.0.0.1:9999".into()),
+            ("groups", |p| p.groups = vec!["Bravo".into()]),
+            ("inbound_groups", |p| p.inbound_groups = Some(vec![])),
+            ("outbound_groups", |p| p.outbound_groups = Some(vec![])),
+            ("enabled", |p| p.enabled = false),
+            ("is_outbound", |p| p.is_outbound = false),
+            ("trust_cert_cn", |p| p.trust_cert_cn = Some("cn".into())),
+            ("routing_mode", |p| p.routing_mode = RoutingMode::Broadcast),
+            ("protocol_version", |p| p.protocol_version = 2),
+            ("jwt_token", |p| p.jwt_token = Some("token".into())),
+            ("region", |p| p.region = Some("east".into())),
+            ("zone", |p| p.zone = Some("a".into())),
+            ("priority", |p| p.priority = 1),
+            ("compression", |p| {
+                p.compression = Some(crate::config::CompressionKind::Gzip);
+            }),
+            ("tenants", |p| p.tenants = vec!["alpha".into()]),
+            ("topology_role", |p| {
+                p.topology_role = crate::config::TopologyRole::Standby;
+            }),
+        ];
+        assert!(peers_equal(&base, &base.clone()));
+        for (field, change) in changes {
+            let mut changed = base.clone();
+            change(&mut changed);
+            assert!(
+                !peers_equal(&base, &changed),
+                "a change to {field} is ignored"
+            );
+        }
+    }
+
+    /// A reload that changes only the pinned CN takes effect.
+    #[tokio::test]
+    async fn swap_peers_applies_a_changed_pin() {
+        let mut config = test_config();
+        let mut pinned = test_peer_config("alpha", vec!["g1".into()]);
+        pinned.trust_cert_cn = Some("old-cn".into());
+        config.peers = vec![pinned.clone()];
+        let mut manager = FederationManager::new(config);
+
+        pinned.trust_cert_cn = Some("new-cn".into());
+        let diff = manager.swap_peers(vec![pinned]).await;
+        assert_eq!(diff.added.len(), 1, "{diff:?}");
+        assert_eq!(
+            manager.config().peers[0].trust_cert_cn.as_deref(),
+            Some("new-cn")
+        );
+    }
+
+    /// Discovery leaves settings it did not express as they were, whether or
+    /// not it changes anything else, and applies the ones it does express.
+    #[tokio::test]
+    async fn discovery_does_not_clear_settings_it_leaves_unset() {
+        let mut config = test_config();
+        let mut configured = test_peer_config("alpha", vec!["g1".into()]);
+        configured.trust_cert_cn = Some("pinned-cn".into());
+        configured.jwt_token = Some("token".into());
+        configured.compression = Some(crate::config::CompressionKind::Gzip);
+        configured.topology_role = crate::config::TopologyRole::Standby;
+        configured.routing_mode = RoutingMode::Broadcast;
+        config.peers = vec![configured.clone()];
+        let mut manager = FederationManager::new(config);
+
+        let mut discovered = test_peer_config("alpha", vec!["g1".into()]);
+        discovered.discovered = true;
+        let diff = manager.swap_peers(vec![discovered.clone()]).await;
+        assert_eq!(diff.unchanged.len(), 1, "{diff:?}");
+
+        // Blank metadata counts as unset.
+        discovered.trust_cert_cn = Some("  ".into());
+        discovered.address = "127.0.0.1:9999".into();
+        let diff = manager.swap_peers(vec![discovered.clone()]).await;
+        assert_eq!(diff.added.len(), 1, "{diff:?}");
+        let mut expected = configured;
+        expected.address = "127.0.0.1:9999".into();
+        assert!(
+            peers_equal(&manager.config().peers[0], &expected),
+            "{:?}",
+            manager.config().peers[0]
+        );
+
+        // A CN published through the backend's metadata rotates the pin.
+        discovered.trust_cert_cn = Some("rotated-cn".into());
+        let _ = manager.swap_peers(vec![discovered]).await;
+        assert_eq!(
+            manager.config().peers[0].trust_cert_cn.as_deref(),
+            Some("rotated-cn")
+        );
+    }
+
+    /// A started manager with one outbound peer, `peer-1`, that nothing
+    /// answers for, and a persistent replay store. Keep the directory alive.
+    async fn started_with_replay_store() -> (FederationManager, tempfile::TempDir) {
+        use rustgate_test_utils::certs::TestCa;
+
+        let ca = TestCa::new("Replace CA");
+        let cert = ca.issue_client_cert("federation-client", &["Alpha"]);
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let cert_file = tmp.path().join("cert.pem");
+        let key_file = tmp.path().join("key.pem");
+        let ca_file = tmp.path().join("ca.pem");
+        std::fs::write(&cert_file, &cert.cert_pem).expect("write cert");
+        write_secret_pem(&key_file, &cert.key_pem);
+        std::fs::write(&ca_file, &ca.cert_pem).expect("write ca");
+        let mut manager = FederationManager::new(FederationConfig {
+            peers: vec![test_peer_config("peer-1", vec!["Alpha".into()])],
+            cert_file,
+            key_file,
+            ca_file,
+            replay_buffer_dir: Some(tmp.path().join("replay")),
+            ..test_config()
+        });
+        manager
+            .start(Arc::new(|_cn, _data, _trace| {}) as OnInbound)
+            .await
+            .expect("start");
+        (manager, tmp)
+    }
+
+    fn persisted_entries(manager: &FederationManager) -> usize {
+        let store = manager.replay_store.as_ref().expect("replay store");
+        store.load_all().expect("load").len()
+    }
+
+    /// Removing a peer deletes its persisted replay entries as well as its
+    /// buffer, so they do not come back after a restart.
+    #[tokio::test]
+    async fn removing_a_peer_deletes_its_persisted_replay_entries() {
+        let (mut manager, _tmp) = started_with_replay_store().await;
+        manager.buffer_for_replay(&Bytes::from("msg"), &["Alpha".into()], None);
+        assert_eq!(persisted_entries(&manager), 1);
+
+        assert!(manager.remove_peer(&PeerId::new("peer-1")).await);
+        assert_eq!(persisted_entries(&manager), 0);
+        manager.shutdown().await;
+    }
+
+    /// Shutting down keeps the persisted entries: replaying them after a
+    /// restart is what they are for.
+    #[tokio::test]
+    async fn shutdown_keeps_persisted_replay_entries() {
+        let (mut manager, _tmp) = started_with_replay_store().await;
+        manager.buffer_for_replay(&Bytes::from("msg"), &["Alpha".into()], None);
+        manager.shutdown().await;
+        assert_eq!(persisted_entries(&manager), 1);
+    }
+
+    /// A replaced peer keeps the messages waiting for it, in memory and on
+    /// disk, unless its pinned CN changed.
+    #[tokio::test]
+    async fn a_replaced_peer_keeps_its_replay_buffer_unless_repinned() {
+        let (mut manager, _tmp) = started_with_replay_store().await;
+        let id = PeerId::new("peer-1");
+        manager.buffer_for_replay(&Bytes::from("msg"), &["Alpha".into()], None);
+
+        let mut peer = test_peer_config("peer-1", vec!["Alpha".into()]);
+        peer.address = "127.0.0.1:9002".into();
+        manager.add_peer(peer.clone()).await.expect("replace");
+        assert!(manager.peer_status("peer-1").is_some(), "reconnecting");
+        assert_eq!(manager.replay_messages(&id, 0).len(), 1);
+        assert_eq!(persisted_entries(&manager), 1);
+
+        peer.trust_cert_cn = Some("someone-else".into());
+        manager.add_peer(peer).await.expect("repin");
+        assert!(manager.peer_status("peer-1").is_some(), "reconnecting");
+        assert!(manager.replay_messages(&id, 0).is_empty());
+        assert_eq!(persisted_entries(&manager), 0);
+        manager.shutdown().await;
     }
 
     #[tokio::test]

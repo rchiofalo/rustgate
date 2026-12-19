@@ -31,6 +31,10 @@ use crate::error::{FederationError, Result};
 
 const CLAIM_BUCKET: &str = "federation-claims";
 
+/// Attempts to delete a claim whose revision keeps moving (see
+/// [`ClaimManager::release`]).
+const MAX_RELEASE_ATTEMPTS: u32 = 3;
+
 rustgate_core::on_callback!(
     /// Callback invoked when a peer becomes available for adoption
     /// (its claim expired due to pod death).
@@ -248,18 +252,57 @@ impl ClaimManager {
     }
 
     /// Release a claim, allowing other pods to adopt the peer.
+    ///
+    /// Does nothing when another pod holds the claim, or none does. This is
+    /// called for every peer that is disconnected, including one whose claim
+    /// this pod has just lost; deleting the key then would take the claim
+    /// away from its new owner.
+    ///
+    /// # Errors
+    ///
+    /// Returns a storage error if the claim cannot be read or deleted.
     pub async fn release(&self, peer_id: &PeerId) -> Result<()> {
         let key = peer_id.as_str();
         let mut claims = self.claims.lock().await;
         let _ = claims.remove(key);
         drop(claims);
 
-        self.kv.delete(key).await.map_err(|e| {
-            FederationError::storage(format!("failed to delete claim from KV: {e}"))
-        })?;
-
-        info!(peer_id = %hash_cn(key), pod_id = %self.pod_id, "released peer claim");
+        if self.delete_own_claim(key).await? {
+            info!(peer_id = %hash_cn(key), pod_id = %self.pod_id, "released peer claim");
+        }
         Ok(())
+    }
+
+    /// Delete the claim on `key` if this pod holds it, and return whether it
+    /// did. The delete names the revision just read, so a claim that changes
+    /// hands in between is left alone; a refresh by this pod's own loop in
+    /// between moves the revision too, hence the retries.
+    async fn delete_own_claim(&self, key: &str) -> Result<bool> {
+        let mut attempt = 1;
+        loop {
+            let entry = self.kv.entry(key).await.map_err(|e| {
+                FederationError::storage(format!("failed to read claim from KV: {e}"))
+            })?;
+            let Some(entry) = entry.filter(|entry| {
+                entry.operation == async_nats::jetstream::kv::Operation::Put
+                    && entry.value == self.pod_id.as_bytes()
+            }) else {
+                return Ok(false);
+            };
+            match self
+                .kv
+                .delete_expect_revision(key, Some(entry.revision))
+                .await
+            {
+                Ok(()) => return Ok(true),
+                Err(e) if attempt >= MAX_RELEASE_ATTEMPTS => {
+                    return Err(FederationError::storage(format!(
+                        "failed to delete claim from KV: {e}"
+                    )));
+                }
+                Err(_) => attempt += 1,
+            }
+        }
     }
 
     /// Check if this pod owns the claim for a peer.
@@ -285,7 +328,7 @@ impl ClaimManager {
         drop(claims);
 
         for peer_id in &peer_ids {
-            if let Err(e) = self.kv.delete(peer_id).await {
+            if let Err(e) = self.delete_own_claim(peer_id).await {
                 warn!(peer_id = %peer_id, error = %e, "failed to release claim on shutdown");
             }
         }
