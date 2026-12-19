@@ -1382,11 +1382,12 @@ async fn peers_added_during_a_claim_store_outage_are_connected_after_it() {
             ha_peer("peer-1", 10),
             ha_peer("peer-2", 11),
             ha_peer("peer-3", 12),
-            // Not a valid claim key.
+            // Not valid claim keys.
             ha_peer("bad:id", 13),
+            ha_peer("a..b", 15),
         ])
         .await;
-    assert_eq!(diff.failed.len(), 3, "{diff:?}");
+    assert_eq!(diff.failed.len(), 4, "{diff:?}");
     assert!(manager.read().await.peer_status("peer-1").is_some());
     // One is made unusable and one changed before the store is back.
     let mut unusable = ha_peer("peer-2", 11);
@@ -1399,6 +1400,7 @@ async fn peers_added_during_a_claim_store_outage_are_connected_after_it() {
             unusable,
             ha_peer("peer-3", 14),
             ha_peer("bad:id", 13),
+            ha_peer("a..b", 15),
         ])
         .await;
 
@@ -1541,6 +1543,31 @@ async fn a_peer_claimed_again_by_a_reload_is_kept() {
         assert_eq!(claim_owner(&kv, "peer-1").await.as_deref(), Some("pod-a"));
     }
     manager.write().await.shutdown().await;
+}
+
+/// A peer id that can never be claimed is told apart from an outage, so it
+/// does not hold up the peers after it.
+#[tokio::test]
+async fn an_unclaimable_peer_id_is_not_an_outage() {
+    let nats = require_nats!();
+    let js = nats.jetstream().await;
+    let (mut manager, _tmp) = pod_a_manager(nats.url()).await;
+    let diff = manager
+        .swap_peers(vec![
+            ha_peer("peer-1", 9),
+            ha_peer("a..b", 10),
+            ha_peer("bad:id", 11),
+            ha_peer("peer-2", 12),
+        ])
+        .await;
+    let failed: Vec<&str> = diff.failed.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(failed, ["a..b", "bad:id"], "{diff:?}");
+    for (_, error) in &diff.failed {
+        assert!(error.contains("cannot be claimed"), "{error}");
+    }
+    let kv = js.get_key_value("federation-claims").await.expect("bucket");
+    assert_eq!(claim_owner(&kv, "peer-2").await.as_deref(), Some("pod-a"));
+    manager.shutdown().await;
 }
 
 /// A pod whose claim another pod has taken disconnects from the peer.

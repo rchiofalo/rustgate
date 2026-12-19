@@ -294,6 +294,17 @@ impl ClaimManager {
 
         let key = peer_id.as_str();
         let value = bytes::Bytes::from(self.pod_id.clone());
+        let invalid = || {
+            FederationError::other(
+                "peer id cannot be claimed in HA mode: use only letters, digits and - / _ = . \
+                 without empty parts between dots",
+            )
+        };
+        // The client lets these through, and no NATS subject matches them:
+        // the failure would look like an outage.
+        if key.split('.').any(str::is_empty) {
+            return Err(invalid());
+        }
 
         match self.kv.create(key, value).await {
             Ok(revision) => {
@@ -303,11 +314,7 @@ impl ClaimManager {
                 return Ok(Some(revision));
             }
             Err(e) if e.kind() == CreateErrorKind::AlreadyExists => {}
-            Err(e) if e.kind() == CreateErrorKind::InvalidKey => {
-                return Err(FederationError::other(
-                    "peer id cannot be claimed in HA mode: use only letters, digits and - / _ = .",
-                ));
-            }
+            Err(e) if e.kind() == CreateErrorKind::InvalidKey => return Err(invalid()),
             Err(e) => {
                 return Err(FederationError::storage(format!(
                     "failed to claim peer: {e}"

@@ -117,10 +117,20 @@ impl Takeover {
     async fn disconnect_unclaimed(&mut self, manager: &RwLock<FederationManager>) {
         let held = self.held().await;
         self.pending.retain(|id, _| held.contains(id.as_str()));
-        if manager.read().await.unclaimed_clients().await.is_empty() {
-            return;
+        // The lock is taken for each peer in turn: disconnecting one may wait
+        // for the disk, and there may be hundreds.
+        let unclaimed = manager.read().await.unclaimed_clients().await;
+        let mut disconnected = Vec::new();
+        for peer_id in unclaimed {
+            if manager
+                .write()
+                .await
+                .disconnect_if_unclaimed(&peer_id)
+                .await
+            {
+                disconnected.push(peer_id);
+            }
         }
-        let disconnected = manager.write().await.disconnect_unclaimed().await;
         for peer_id in &disconnected {
             if let Err(e) = self.events.registry.withdraw(peer_id).await {
                 debug!(error = %e, "registrations of lost peers left to expire");

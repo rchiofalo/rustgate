@@ -345,7 +345,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-636 functions in 50 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+637 functions in 50 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -739,7 +739,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>manager</code> (<code>src/manager.rs</code>): 66 functions</summary>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 67 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -796,7 +796,8 @@ No functions: this module only declares types, constants or child modules.
 | [`unconnected_peers`](src/manager.rs) | method | `FederationManager` | pub(crate) | Ids of the configured outbound peers this pod is not connected to. (`cfg(feature = "ha")`) |
 | [`can_take_over`](src/manager.rs) | method | `FederationManager` | pub(crate) | Whether `peer_id` is a peer this pod is not connected to but could be. (`cfg(feature = "ha")`) |
 | [`unclaimed_clients`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Ids of the peers this pod is connected to without holding their claim. (`cfg(feature = "ha")`) |
-| [`disconnect_unclaimed`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Disconnect `Self::unclaimed_clients` and return them. (`cfg(feature = "ha")`) |
+| [`disconnect_if_unclaimed`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Disconnect `peer_id` unless this pod holds its claim, and return whether it did. (`cfg(feature = "ha")`) |
+| [`forget_registration`](src/manager.rs) | async method | `FederationManager` | private | Stop refreshing `peer_id`'s entry in the HA connection registry, so that it expires. (`cfg(feature = "ha")`) |
 | [`connect_claimed`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Connect to a peer this pod claimed with `fencing_token` some time ago, if it still holds the claim and the peer is still wanted. (`cfg(feature = "ha")`) |
 | [`register_outbound`](src/manager.rs) | async method | `FederationManager` | private | Record this pod's outbound connection to `peer_id` in the HA connection registry, with the fencing token of its claim. (`cfg(feature = "ha")`) |
 | [`disconnect_peer`](src/manager.rs) | async method | `FederationManager` | pub | Disconnect a peer cleanly. |

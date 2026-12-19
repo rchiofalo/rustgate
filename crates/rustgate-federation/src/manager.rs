@@ -2251,20 +2251,28 @@ impl FederationManager {
             .collect()
     }
 
-    /// Disconnect [`Self::unclaimed_clients`] and return them. Does not wait
-    /// for NATS: the caller withdraws their registrations without the lock.
+    /// Disconnect `peer_id` unless this pod holds its claim, and return
+    /// whether it did. Does not wait for NATS: the caller withdraws the
+    /// registration without the lock.
     #[cfg(feature = "ha")]
-    pub(crate) async fn disconnect_unclaimed(&mut self) -> Vec<PeerId> {
-        let lost = self.unclaimed_clients().await;
-        for peer_id in &lost {
-            warn!(peer_id = %peer_id, "lost claim, disconnecting peer");
-            self.stop_peer_client(peer_id).await;
-            self.remove_replay_buffer(peer_id);
-            if let Some(ref cr) = self.connection_registry {
-                cr.forget(peer_id).await;
-            }
+    pub(crate) async fn disconnect_if_unclaimed(&mut self, peer_id: &PeerId) -> bool {
+        if !self.clients.contains_key(peer_id.as_str()) || self.holds_claim(peer_id).await {
+            return false;
         }
-        lost
+        warn!(peer_id = %peer_id, "lost claim, disconnecting peer");
+        self.stop_peer_client(peer_id).await;
+        self.remove_replay_buffer(peer_id);
+        self.forget_registration(peer_id).await;
+        true
+    }
+
+    /// Stop refreshing `peer_id`'s entry in the HA connection registry, so
+    /// that it expires.
+    #[cfg(feature = "ha")]
+    async fn forget_registration(&self, peer_id: &PeerId) {
+        if let Some(ref cr) = self.connection_registry {
+            cr.forget(peer_id).await;
+        }
     }
 
     /// Connect to a peer this pod claimed with `fencing_token` some time ago,
@@ -2478,7 +2486,11 @@ impl FederationManager {
             }
             // Nothing to clean up in a claim store that does not answer, and
             // each attempt would wait for it again.
-            Err(e) if e.is_claim_store_outage() => Err(e),
+            Err(e) if e.is_claim_store_outage() => {
+                #[cfg(feature = "ha")]
+                self.forget_registration(&id).await;
+                Err(e)
+            }
             Err(e) => {
                 self.disconnect_peer(&id).await;
                 Err(e)
