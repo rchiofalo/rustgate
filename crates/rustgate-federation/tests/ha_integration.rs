@@ -1663,12 +1663,22 @@ async fn peers_removed_during_a_claim_store_outage_are_released_after_it() {
     let _ = ClaimManager::new(js.clone(), "pod-b".into())
         .await
         .expect("recreate bucket");
-    // Longer than a refresh interval: a claim still held would be back.
+    // Longer than a refresh interval: a claim still held would be back, and
+    // stay.
     tokio::time::sleep(Duration::from_secs(12)).await;
+    // NATS before 2.12 does not answer requests for a bucket that is gone.
+    // The first release then takes so long to fail that a refresh may have
+    // brought its claim back, which is left to expire.
     let kv = js.get_key_value("federation-claims").await.expect("bucket");
-    for name in names {
-        assert_eq!(claim_owner(&kv, name).await, None, "{name}");
-    }
+    tokio::time::timeout(Duration::from_secs(40), async {
+        for name in names {
+            while claim_owner(&kv, name).await.is_some() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+    })
+    .await
+    .expect("claims kept");
     manager.write().await.shutdown().await;
 }
 
