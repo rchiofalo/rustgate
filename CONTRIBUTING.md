@@ -52,6 +52,34 @@ cargo nextest run -p rustgate-nats --test integration
 # cargo test also works but nextest is the CI runner
 ```
 
+### Concurrency models (Loom)
+
+A test that races real threads sees only the interleavings the machine happens
+to produce. [Loom](https://github.com/tokio-rs/loom) runs a small test again and
+again, under every interleaving of its threads and every value a relaxed load
+may return, within the limits its README lists. The circuit breaker
+(`rustgate-resilience`) has such models in `src/circuit/loom_tests.rs`:
+
+```bash
+RUSTFLAGS="--cfg loom" cargo test --release -p rustgate-resilience --lib loom_tests
+```
+
+Pass the `loom_tests` filter: with `--cfg loom`, other tests may not work. The
+flag recompiles every dependency, so use a separate `CARGO_TARGET_DIR` if you
+switch often. If a model fails, Loom's README shows how to replay and log the
+interleaving that failed.
+
+To model other code:
+
+- Take its atomics and locks from a module like `rustgate-resilience`'s
+  `src/sync.rs`, which is `std` in normal builds and Loom in the models. Loom
+  does not see anything else, so it would miss races there.
+- Use two threads, and as few operations as show the race. A third thread
+  usually needs a `preemption_bound`, which leaves interleavings out.
+- Break the code on purpose and check that the model fails.
+- A model cannot use tokio's runtime or sockets, so Loom suits small
+  synchronous types, not tasks that wait for the network.
+
 ## Code Quality
 
 CI runs as parallel jobs. All checks must pass before merging to `main` (enforced via branch protection):
@@ -63,6 +91,7 @@ CI runs as parallel jobs. All checks must pass before merging to `main` (enforce
 | `clippy` | `cargo clippy` + `cargo doc` with `FULL_FEATURES`, then again for `CRATE_FEATURES` |
 | `check-features` | `cargo hack` feature powerset (depth 2, excludes fips/jemalloc/post-quantum) |
 | `test` | `cargo nextest run` + doc tests with `FULL_FEATURES` (every `rustgate-server` feature except fips, jemalloc, post-quantum and the `*-real` partner backends), then again for `CRATE_FEATURES` (crate features no server feature enables) |
+| `loom` | Concurrency models of lock-free code, under every thread interleaving (see [Concurrency models](#concurrency-models-loom)) |
 | `coverage` | `cargo llvm-cov --nextest` code coverage |
 | `fips` | Clippy, build, and tests with `--features fips` |
 | `post-quantum` | MAVLink ML-KEM rekey (`mavlink-pq`), federation v2 clippy |

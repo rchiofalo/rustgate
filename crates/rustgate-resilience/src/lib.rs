@@ -46,6 +46,7 @@ pub mod conn_rate_limiter;
 pub mod reconnect;
 pub mod retry;
 pub mod sliding_window;
+mod sync;
 pub mod token_bucket;
 
 pub use sliding_window::SlidingWindowLimiter;

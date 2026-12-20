@@ -101,10 +101,9 @@
 
 use std::fmt;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
-use tokio::time::Instant;
+use crate::sync::{AtomicU32, AtomicU64, Instant, Mutex, MutexGuard, Ordering};
 
 /// Circuit breaker states represented as atomic values.
 pub const STATE_CLOSED: u8 = 0;
@@ -310,7 +309,7 @@ pub struct CircuitBreaker {
     /// When the current Open window or HalfOpen probe window started.
     /// Meaningless while Closed. The lock is also held while a new
     /// window is published; see `publish_open` and `start_probe_window`.
-    window_started_at: std::sync::Mutex<Option<Instant>>,
+    window_started_at: Mutex<Option<Instant>>,
     /// Maximum probes in flight in HalfOpen before further requests are
     /// rejected.
     max_half_open_probes: u32,
@@ -328,7 +327,7 @@ pub struct CircuitBreaker {
     next_transition: AtomicU64,
     /// Transitions waiting to be reported to `on_state_change`, so that
     /// observers see them in order; see `notify_state_change`.
-    notifications: std::sync::Mutex<Notifications>,
+    notifications: Mutex<Notifications>,
 }
 
 /// Transitions waiting to be reported to observers, in sequence order.
@@ -437,14 +436,14 @@ impl CircuitBreaker {
             consecutive_failures: AtomicU32::new(0),
             threshold,
             cooldown,
-            window_started_at: std::sync::Mutex::new(None),
+            window_started_at: Mutex::new(None),
             // The counters hold 12 bits; a limit above 4,095 probes in
             // flight or successes to close is not a limit in practice.
             max_half_open_probes: max_half_open_probes.clamp(1, COUNT_MAX),
             success_threshold: success_threshold.min(COUNT_MAX),
             on_state_change: OnceLock::new(),
             next_transition: AtomicU64::new(0),
-            notifications: std::sync::Mutex::new(Notifications::default()),
+            notifications: Mutex::new(Notifications::default()),
         }
     }
 
@@ -524,7 +523,7 @@ impl CircuitBreaker {
     /// Lock the notification queue. Nothing panics while it is held, so
     /// poisoning would only come from a panicking observer, which runs
     /// unlocked; recover the queue either way.
-    fn lock_notifications(&self) -> std::sync::MutexGuard<'_, Notifications> {
+    fn lock_notifications(&self) -> MutexGuard<'_, Notifications> {
         self.notifications
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1052,7 +1051,7 @@ impl CircuitBreaker {
     /// Nothing in the critical sections can panic, so the lock cannot
     /// really be poisoned; if it ever is, the timestamp is still a plain
     /// value that the next window start overwrites.
-    fn lock_window_start(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+    fn lock_window_start(&self) -> MutexGuard<'_, Option<Instant>> {
         self.window_started_at
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1198,6 +1197,13 @@ impl fmt::Debug for ProbePermit<'_> {
 }
 
 #[cfg(test)]
+#[cfg(loom)]
+mod loom_tests;
+
+// Loom's types work only inside `loom::model`, so builds that use them leave
+// the other tests out.
+#[cfg(test)]
+#[cfg(not(loom))]
 mod tests {
     #![allow(clippy::panic, clippy::unwrap_used, unused_results)]
 
