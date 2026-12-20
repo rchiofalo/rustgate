@@ -151,6 +151,9 @@ pub struct FederationManager {
     /// them.
     #[cfg(feature = "ha")]
     claim_events: Option<crate::ha::claims::ClaimEvents>,
+    /// What reloads leave for the HA takeover task to do.
+    #[cfg(feature = "ha")]
+    reloaded: Arc<crate::ha::claims::Reloaded>,
 
     // ── Mesh routing (issue #855) ────────────────────────────────────
     /// Optional mesh router for multi-hop forwarding between peers.
@@ -201,7 +204,9 @@ impl std::fmt::Debug for FederationManager {
 /// Summary of changes applied by [`FederationManager::swap_peers`].
 #[derive(Debug, Default, Clone)]
 pub struct PeerSwapDiff {
-    /// Peer IDs newly added.
+    /// Peer IDs newly added or changed. In HA mode the takeover task may
+    /// still have to claim them before connecting, and leaves those that
+    /// another pod holds.
     pub added: Vec<PeerId>,
     /// Peer IDs removed (and disconnected).
     pub removed: Vec<PeerId>,
@@ -447,6 +452,8 @@ impl FederationManager {
             connection_registry: None,
             #[cfg(feature = "ha")]
             claim_events: None,
+            #[cfg(feature = "ha")]
+            reloaded: Arc::default(),
             #[cfg(feature = "mesh-routing")]
             mesh: None,
         }
@@ -905,6 +912,7 @@ impl FederationManager {
                 registry: Arc::clone(&cr),
                 available: adopt_rx,
                 lost,
+                reloaded: Arc::clone(&self.reloaded),
             });
             self.claim_manager = Some(cm);
             self.connection_registry = Some(cr);
@@ -1930,14 +1938,19 @@ impl FederationManager {
     }
 
     /// Check that an outbound connection to `peer_config` can be started:
-    /// its address parses, this build supports its protocol version, and a V2
-    /// peer's pin verifier can be built.
+    /// its address parses, this build supports its protocol version, a V2
+    /// peer's pin verifier can be built and, in HA mode, its id can be
+    /// claimed.
     ///
     /// Called before claiming a peer in HA mode. A claim this pod cannot use
     /// keeps the peer from the others, and giving it up again sets every pod
     /// adopting, this one included.
     fn check_outbound(&self, peer_config: &crate::config::PeerConfig) -> Result<()> {
         let _ = parse_peer_address(peer_config)?;
+        #[cfg(feature = "ha")]
+        if self.ha_enabled() {
+            crate::ha::claims::check_claimable(&peer_config.id)?;
+        }
         match peer_config.protocol_version {
             1 => Ok(()),
             #[cfg(feature = "v2")]
@@ -2236,6 +2249,16 @@ impl FederationManager {
                 .any(|p| p.id == *peer_id && self.wants_client(p) && self.check_outbound(p).is_ok())
     }
 
+    /// Those of `claimed` that this pod is neither connected to nor could
+    /// connect to, so that their claims are of no use to it.
+    #[cfg(feature = "ha")]
+    pub(crate) fn unwanted_claims(&self, claimed: Vec<PeerId>) -> Vec<PeerId> {
+        claimed
+            .into_iter()
+            .filter(|id| !self.clients.contains_key(id.as_str()) && !self.can_take_over(id))
+            .collect()
+    }
+
     /// Ids of the peers this pod is connected to without holding their claim.
     #[cfg(feature = "ha")]
     pub(crate) async fn unclaimed_clients(&self) -> Vec<PeerId> {
@@ -2313,51 +2336,19 @@ impl FederationManager {
         Ok(ClaimUse::Connected)
     }
 
-    /// Record this pod's outbound connection to `peer_id` in the HA
-    /// connection registry, with the fencing token of its claim.
-    #[cfg(feature = "ha")]
-    async fn register_outbound(&self, peer_id: &PeerId, fencing_token: u64) {
-        if let Some(ref cr) = self.connection_registry
-            && let Err(e) = cr
-                .register(
-                    peer_id,
-                    crate::ha::registry::Direction::Outbound,
-                    Some(fencing_token),
-                )
-                .await
-        {
-            warn!(
-                peer_id = %hash_cn(peer_id.as_str()),
-                error = %e,
-                "failed to register outbound connection in HA registry"
-            );
-        }
-    }
-
     /// Disconnect a peer cleanly.
     ///
     /// Stops the outbound client, removes the peer handle and the replay
-    /// buffer with its persisted entries. When HA is enabled, also
-    /// unregisters from the HA connection registry and releases the claim if
-    /// this pod still holds it.
+    /// buffer with its persisted entries. Does not wait for NATS: in HA mode
+    /// the takeover task (`ha::takeover::Takeover`) then releases the
+    /// claim, if the peer is no longer configured as an enabled outbound peer.
     pub async fn disconnect_peer(&mut self, peer_id: &PeerId) {
         self.stop_peer_client(peer_id).await;
         self.remove_replay_buffer(peer_id);
-
-        // Unregister from connection registry / release claim (HA only)
         #[cfg(feature = "ha")]
         {
-            if let Some(ref cr) = self.connection_registry
-                && let Err(e) = cr.unregister(peer_id).await
-            {
-                warn!(peer_id = %peer_id, error = %e, "failed to unregister connection");
-            }
-
-            if let Some(ref cm) = self.claim_manager
-                && let Err(e) = cm.release(peer_id).await
-            {
-                warn!(peer_id = %peer_id, error = %e, "failed to release claim");
-            }
+            self.forget_registration(peer_id).await;
+            self.reloaded.notify();
         }
     }
 
@@ -2404,38 +2395,28 @@ impl FederationManager {
     ///
     /// In HA mode only the pod holding the peer's claim connects to it. A
     /// replaced peer keeps its claim throughout, so no other pod adopts it
-    /// meanwhile. A peer another pod may be connected to is stored in config
-    /// and left to that pod, or to the HA takeover task if it is gone.
+    /// meanwhile. A new peer is stored in config, and the HA takeover task
+    /// (`ha::takeover::Takeover`) claims it and connects; this method
+    /// holds the lock forwarding needs, so it does not wait for NATS. A peer
+    /// another pod may be connected to is left to that pod, or to the
+    /// takeover task if it is gone.
     ///
     /// # Errors
     ///
     /// Returns an error if the peer cannot be connected to or, in HA mode, if
-    /// the claim store cannot be reached. The config is stored either way, and
-    /// in the latter case the takeover task connects the peer later.
+    /// its id cannot be claimed. The config is stored either way.
     pub async fn add_peer(&mut self, peer_config: crate::config::PeerConfig) -> Result<()> {
-        self.add_peer_claiming(peer_config, true).await
-    }
-
-    /// [`Self::add_peer`]; with `claims_reachable` false, a peer this pod
-    /// would have to claim fails at once instead of waiting for a claim store
-    /// already found to be unreachable.
-    async fn add_peer_claiming(
-        &mut self,
-        peer_config: crate::config::PeerConfig,
-        claims_reachable: bool,
-    ) -> Result<()> {
         let id = peer_config.id.clone();
         let replaces_client = self.clients.contains_key(id.as_str());
         // In HA mode, a peer this pod could have connected to before but did
-        // not is another pod's, or about to be taken over. One it has claimed
-        // without connecting is being taken over, whatever its config was.
-        let left_to_takeover =
-            !replaces_client
-                && self.ha_enabled()
-                && (self.holds_claim(&id).await
-                    || self.config.peers.iter().any(|p| {
-                        p.id == id && self.wants_client(p) && self.check_outbound(p).is_ok()
-                    }));
+        // not is another pod's, or about to be taken over.
+        let left_to_takeover = !replaces_client
+            && self.ha_enabled()
+            && self
+                .config
+                .peers
+                .iter()
+                .any(|p| p.id == id && self.wants_client(p) && self.check_outbound(p).is_ok());
 
         if replaces_client {
             if self.wants_client(&peer_config) {
@@ -2462,8 +2443,12 @@ impl FederationManager {
             return Ok(());
         }
 
+        if let Err(e) = self.check_outbound(&peer_config) {
+            self.disconnect_peer(&id).await;
+            return Err(e);
+        }
+
         if left_to_takeover {
-            self.check_outbound(&peer_config)?;
             info!(
                 peer_id = %hash_cn(id.as_str()),
                 "peer updated; not connected here, left to the pod holding its claim"
@@ -2471,71 +2456,22 @@ impl FederationManager {
             return Ok(());
         }
 
-        match self.claim_and_connect(&peer_config, claims_reachable).await {
-            Ok(true) => {
-                info!(peer_id = %hash_cn(id.as_str()), "peer added and outbound client started");
-                Ok(())
-            }
-            Ok(false) => {
-                info!(
-                    peer_id = %hash_cn(id.as_str()),
-                    "peer added; claimed by another pod, not connecting"
-                );
-                self.disconnect_peer(&id).await;
-                Ok(())
-            }
-            // Nothing to clean up in a claim store that does not answer, and
-            // each attempt would wait for it again.
-            Err(e) if e.is_claim_store_outage() => {
-                #[cfg(feature = "ha")]
-                self.forget_registration(&id).await;
-                Err(e)
-            }
-            Err(e) => {
-                self.disconnect_peer(&id).await;
-                Err(e)
-            }
-        }
-    }
-
-    /// Start `peer_config`'s outbound client, in HA mode only if this pod
-    /// holds the peer's claim or can take it. Returns `false` if another pod
-    /// holds it.
-    // justification: without the `ha` feature nothing here awaits and
-    // `claims_reachable` is unused; callers are the same in both builds.
-    #[cfg_attr(not(feature = "ha"), allow(clippy::unused_async, unused_variables))]
-    async fn claim_and_connect(
-        &mut self,
-        peer_config: &crate::config::PeerConfig,
-        claims_reachable: bool,
-    ) -> Result<bool> {
-        self.check_outbound(peer_config)?;
-
-        // A claim this pod already holds is that of a peer being replaced,
-        // which is still registered.
+        // A claim held for the replaced connection is still good; any other
+        // peer has to be claimed first.
         #[cfg(feature = "ha")]
-        let token_to_register = if let Some(ref cm) = self.claim_manager {
-            if cm.fencing_token(&peer_config.id).await.is_some() {
-                None
-            } else if !claims_reachable {
-                return Err(FederationError::storage("claim store is unreachable"));
-            } else {
-                let Some(token) = cm.claim(&peer_config.id).await? else {
-                    return Ok(false);
-                };
-                Some(token)
-            }
-        } else {
-            None
-        };
-
-        self.connect_outbound_peer(peer_config)?;
-
-        #[cfg(feature = "ha")]
-        if let Some(token) = token_to_register {
-            self.register_outbound(&peer_config.id, token).await;
+        if self.ha_enabled() && !(replaces_client && self.holds_claim(&id).await) {
+            self.forget_registration(&id).await;
+            info!(peer_id = %hash_cn(id.as_str()), "peer added; connecting once claimed");
+            self.reloaded.add(id);
+            return Ok(());
         }
-        Ok(true)
+
+        if let Err(e) = self.connect_outbound_peer(&peer_config) {
+            self.disconnect_peer(&id).await;
+            return Err(e);
+        }
+        info!(peer_id = %hash_cn(id.as_str()), "peer added and outbound client started");
+        Ok(())
     }
 
     /// Whether HA mode is on: only the pod holding a peer's claim connects.
@@ -2547,15 +2483,12 @@ impl FederationManager {
     }
 
     /// Whether this pod holds `peer_id`'s HA claim.
-    // justification: without the `ha` feature there are no claims, so nothing
-    // awaits and the id is unused; callers are the same in both builds.
-    #[cfg_attr(not(feature = "ha"), allow(clippy::unused_async, unused_variables))]
+    #[cfg(feature = "ha")]
     async fn holds_claim(&self, peer_id: &PeerId) -> bool {
-        #[cfg(feature = "ha")]
-        if let Some(ref cm) = self.claim_manager {
-            return cm.is_owner(peer_id).await;
+        match self.claim_manager {
+            Some(ref cm) => cm.is_owner(peer_id).await,
+            None => false,
         }
-        false
     }
 
     /// Remove a peer from the configuration and disconnect it cleanly.
@@ -2604,7 +2537,6 @@ impl FederationManager {
             }
         }
 
-        let mut claims_reachable = true;
         for mut peer in new_peers {
             let id = peer.id.clone();
             let existing = self.config.peers.iter().find(|p| p.id == id).cloned();
@@ -2625,12 +2557,9 @@ impl FederationManager {
                     peer.trust_cert_cn = pinned_peer_cn(self.require_peer_cn_match, &prev);
                 }
             }
-            match self.add_peer_claiming(peer, claims_reachable).await {
+            match self.add_peer(peer).await {
                 Ok(()) => diff.added.push(id),
                 Err(e) => {
-                    if e.is_claim_store_outage() {
-                        claims_reachable = false;
-                    }
                     let err_str = e.to_string();
                     warn!(peer_id = %id, error = %err_str, "failed to add peer during swap");
                     diff.failed.push((id, err_str));
