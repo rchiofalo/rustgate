@@ -138,6 +138,7 @@ flowchart LR
   c_m_20_lib_20_reconnect["reconnect"]
   c_m_20_lib_20_retry["retry"]
   c_m_20_lib_20_sliding__window["sliding_window"]
+  c_m_20_lib_20_sync["sync"]
   c_m_20_lib_20_token__bucket["token_bucket"]
   c_m_20_lib_20_ --> c_m_20_lib_20_backpressure
   c_m_20_lib_20_ --> c_m_20_lib_20_circuit
@@ -145,10 +146,12 @@ flowchart LR
   c_m_20_lib_20_ --> c_m_20_lib_20_reconnect
   c_m_20_lib_20_ --> c_m_20_lib_20_retry
   c_m_20_lib_20_ --> c_m_20_lib_20_sliding__window
+  c_m_20_lib_20_ --> c_m_20_lib_20_sync
   c_m_20_lib_20_ --> c_m_20_lib_20_token__bucket
   c_m_20_lib_20_ -.-> c_m_20_lib_20_sliding__window
+  c_m_20_lib_20_circuit -.-> c_m_20_lib_20_sync
   c_m_20_lib_20_conn__rate__limiter -.-> c_m_20_lib_20_sliding__window
-  class c_m_20_lib_20_,c_m_20_lib_20_backpressure,c_m_20_lib_20_circuit,c_m_20_lib_20_conn__rate__limiter,c_m_20_lib_20_reconnect,c_m_20_lib_20_retry,c_m_20_lib_20_sliding__window,c_m_20_lib_20_token__bucket foundation
+  class c_m_20_lib_20_,c_m_20_lib_20_backpressure,c_m_20_lib_20_circuit,c_m_20_lib_20_conn__rate__limiter,c_m_20_lib_20_reconnect,c_m_20_lib_20_retry,c_m_20_lib_20_sliding__window,c_m_20_lib_20_sync,c_m_20_lib_20_token__bucket foundation
   linkStyle default stroke:#8a939b,stroke-width:1px
 ```
 
@@ -156,7 +159,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-91 functions in 8 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+91 functions in 9 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -295,6 +298,13 @@ No functions: this module only declares types, constants or child modules.
 | [`fmt`](src/sliding_window.rs) | trait impl method | `Debug for SlidingWindowLimiter` | trait |  |
 | [`collapse_ipv6_64`](src/sliding_window.rs) | fn |  | private | Canonicalize an IPv6 address to its `/64` prefix; pass IPv4 through unchanged. |
 | [`format_peer`](src/sliding_window.rs) | fn |  | private | Format an `IpAddr` for the audit `peer` field. |
+
+</details>
+
+<details>
+<summary><code>sync</code> (<code>src/sync.rs</code>): 0 functions</summary>
+
+No functions: this module only declares types, constants or child modules.
 
 </details>
 

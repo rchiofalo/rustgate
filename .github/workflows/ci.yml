@@ -515,6 +515,40 @@ jobs:
       - name: Run doc tests (CRATE_FEATURES)
         run: cargo test --locked $CRATE_FEATURE_PACKAGES --doc --features "$CRATE_FEATURES"
 
+  loom:
+    # Runs the concurrency models under every interleaving of their threads;
+    # see "Concurrency models (Loom)" in CONTRIBUTING.md.
+    if: github.event.pull_request.draft == false || github.event_name == 'push'
+    needs: [lint, clippy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # action pin; toolchain set below
+        with:
+          toolchain: "1.100"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Run the Loom models
+        # `--release` because a model runs thousands of times. A filter that
+        # matches nothing would pass, so count the models first.
+        env:
+          RUSTFLAGS: -Dwarnings --cfg loom
+        run: |
+          cargo test --locked --release -p rustgate-resilience --lib loom_tests -- --list | tee models.txt
+          grep -q 'loom_tests::.*: test$' models.txt
+          cargo test --locked --release -p rustgate-resilience --lib loom_tests
+
   coverage:
     if: github.event.pull_request.draft == false || github.event_name == 'push'
     needs: [lint, clippy]
