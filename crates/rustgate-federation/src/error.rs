@@ -243,6 +243,7 @@ impl FederationError {
 
     /// Whether this means the HA claim store could not be reached, as opposed
     /// to something wrong with the peer.
+    #[cfg(feature = "ha")]
     pub(crate) fn is_claim_store_outage(&self) -> bool {
         matches!(self, Self::Storage(_) | Self::Timeout { .. })
     }

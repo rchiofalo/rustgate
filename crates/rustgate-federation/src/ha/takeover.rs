@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Roberto Chiofalo
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Takes over outbound peers that no pod holds the claim on.
+//! Claims the outbound peers this pod is to connect to while it runs.
 //!
 //! A pod that shuts down releases its claims, which the claim watch reports
 //! at once. A pod that crashes does not: its claims expire, and NATS sends no
@@ -9,7 +9,10 @@
 //! fixed interval, which of the peers this pod is not connected to have no
 //! claim.
 //!
-//! Claiming and waiting happen without the manager's lock, which every
+//! It also claims peers that a reload added, and releases the claims of peers
+//! that a reload removed or disabled.
+//!
+//! All of this waits for NATS without the manager's lock, which every
 //! forwarded message needs. The lock is taken only to look peers up and to
 //! start a connection.
 
@@ -40,7 +43,8 @@ struct Pending {
 }
 
 /// The HA takeover task: connects this pod to peers no pod holds the claim
-/// on, and disconnects it from peers whose claim it lost.
+/// on, disconnects it from peers whose claim it lost, and claims and releases
+/// peers after a reload.
 pub struct Takeover {
     events: ClaimEvents,
     sweep_interval: Duration,
@@ -48,8 +52,6 @@ pub struct Takeover {
     pending: HashMap<PeerId, Pending>,
     /// Peers the last sweep found unclaimed.
     unclaimed: HashSet<PeerId>,
-    /// Peers whose id can never be claimed, already warned about.
-    unclaimable: HashSet<PeerId>,
 }
 
 impl std::fmt::Debug for Takeover {
@@ -66,8 +68,9 @@ impl Takeover {
     /// The takeover task for `manager`.
     ///
     /// `None` outside HA mode, before `start()`, and on every call after the
-    /// first. The caller spawns [`Takeover::run`]; without it, a peer left
-    /// behind by another pod is never connected to.
+    /// first. The caller spawns [`Takeover::run`]; without it, a peer added
+    /// by a reload or left behind by another pod is never connected to, and
+    /// the claims of removed peers are kept.
     pub fn for_manager(manager: &mut FederationManager) -> Option<Self> {
         Some(Self {
             events: manager.take_claim_events()?,
@@ -75,7 +78,6 @@ impl Takeover {
             settle: Duration::from_secs(ADOPT_DELAY_SECS),
             pending: HashMap::new(),
             unclaimed: HashSet::new(),
-            unclaimable: HashSet::new(),
         })
     }
 
@@ -100,13 +102,81 @@ impl Takeover {
                     return;
                 }
                 () = self.events.lost.notified() => self.disconnect_unclaimed(&manager).await,
+                () = self.events.reloaded.changed() => self.after_reload(&manager).await,
                 Some(peer_id) = self.events.available.recv() => {
-                    let _ = self.claim(&manager, peer_id).await;
+                    let _ = self.claim(&manager, peer_id, self.settling_time()).await;
                 }
                 _ = sweep.tick() => self.sweep(&manager).await,
                 () = sleep_until(next_ready) => self.connect_ready(&manager).await,
             }
         }
+    }
+
+    /// Release the claims a reload left unneeded, and claim and connect to
+    /// the peers it added.
+    ///
+    /// No pod was to connect to a new peer before, so there is no stale
+    /// connection to wait for. If NATS cannot be reached that may change
+    /// meanwhile, so the peer is then left to the sweeps.
+    async fn after_reload(&mut self, manager: &RwLock<FederationManager>) {
+        let new_peers = self.events.reloaded.take_new_peers();
+        if !self.release_unwanted(manager).await {
+            return;
+        }
+        for peer_id in new_peers {
+            if !self.claim(manager, peer_id, Duration::ZERO).await {
+                return;
+            }
+        }
+    }
+
+    /// Release the claims on peers this pod is neither connected to nor could
+    /// connect to. Returns `false` if NATS could not be reached.
+    async fn release_unwanted(&self, manager: &RwLock<FederationManager>) -> bool {
+        // A peer that is settling is decided on when that is over: enabled
+        // again before then, it must still wait.
+        let claimed: Vec<PeerId> = self
+            .held()
+            .await
+            .into_iter()
+            .map(PeerId::new)
+            .filter(|id| !self.pending.contains_key(id))
+            .collect();
+        if claimed.is_empty() {
+            return true;
+        }
+        let unwanted = manager.read().await.unwanted_claims(claimed);
+        self.release(&unwanted).await
+    }
+
+    /// Release the claims on `peers` and delete their registrations. Returns
+    /// `false` if a claim could not be released.
+    ///
+    /// Both stop at the first failure, because every further request might
+    /// wait for NATS again. The next sweep releases the other claims, and the
+    /// other registrations expire.
+    async fn release(&self, peers: &[PeerId]) -> bool {
+        let mut released = peers.len();
+        for (n, peer_id) in peers.iter().enumerate() {
+            if let Err(e) = self.events.claims.release(peer_id).await {
+                warn!(peer_id = %peer_id, error = %e, "failed to release claim");
+                released = n;
+                break;
+            }
+        }
+        for peer_id in &peers[..released] {
+            if let Err(e) = self.events.registry.withdraw(peer_id).await {
+                debug!(error = %e, "registrations of released peers left to expire");
+                break;
+            }
+        }
+        released == peers.len()
+    }
+
+    /// Time to wait between claiming a peer another pod may have been
+    /// connected to and connecting to it.
+    fn settling_time(&self) -> Duration {
+        self.settle + ClaimManager::adoption_jitter().min(self.settle / 4)
     }
 
     /// Disconnect every peer whose claim this pod does not hold.
@@ -152,6 +222,10 @@ impl Takeover {
     /// Claim the peers that this sweep and the last one found unclaimed.
     async fn sweep(&mut self, manager: &RwLock<FederationManager>) {
         self.disconnect_unclaimed(manager).await;
+        if !self.release_unwanted(manager).await {
+            self.unclaimed.clear();
+            return;
+        }
 
         let mut unclaimed: HashSet<PeerId> = manager
             .read()
@@ -175,35 +249,41 @@ impl Takeover {
             let held = self.held().await;
             unclaimed.retain(|id| !claimed.contains(id.as_str()) || held.contains(id.as_str()));
         }
-        self.unclaimable.retain(|id| unclaimed.contains(id));
         let twice: Vec<PeerId> = unclaimed.intersection(&self.unclaimed).cloned().collect();
         self.unclaimed = unclaimed;
         for peer_id in twice {
-            if !self.claim(manager, peer_id).await {
+            if !self.claim(manager, peer_id, self.settling_time()).await {
                 self.unclaimed.clear();
                 return;
             }
         }
     }
 
-    /// Claim `peer_id` if this pod could connect to it, and connect once the
-    /// settling time has passed. Returns `false` if the claim store could not
-    /// be reached.
-    async fn claim(&mut self, manager: &RwLock<FederationManager>, peer_id: PeerId) -> bool {
-        if self.pending.contains_key(&peer_id)
-            || self.unclaimable.contains(&peer_id)
-            || !manager.read().await.can_take_over(&peer_id)
-        {
+    /// Claim `peer_id` if this pod could connect to it, and connect once
+    /// `wait` has passed. Returns `false` if the claim store could not be
+    /// reached.
+    async fn claim(
+        &mut self,
+        manager: &RwLock<FederationManager>,
+        peer_id: PeerId,
+        wait: Duration,
+    ) -> bool {
+        if self.pending.contains_key(&peer_id) || !manager.read().await.can_take_over(&peer_id) {
+            return true;
+        }
+        // A reload has just added it, which `after_reload` is about to handle.
+        // This may be the event of this pod's own release of a peer that was
+        // disabled and is enabled again, which needs no settling time.
+        if !wait.is_zero() && self.events.reloaded.is_new(&peer_id) {
             return true;
         }
         match self.events.claims.claim(&peer_id).await {
             Ok(Some(fencing_token)) => {
-                let wait = self.settle + ClaimManager::adoption_jitter().min(self.settle / 4);
                 info!(
                     peer_id = %hash_cn(peer_id.as_str()),
                     fence = fencing_token,
                     wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),
-                    "claimed an unclaimed peer, connecting after the settling time"
+                    "claimed a peer to connect to"
                 );
                 let ready = Instant::now() + wait;
                 let _ = self.pending.insert(
@@ -221,7 +301,6 @@ impl Takeover {
             }
             Err(e) => {
                 warn!(peer_id = %peer_id, error = %e, "peer can never be claimed");
-                let _ = self.unclaimable.insert(peer_id);
             }
         }
         true
@@ -242,7 +321,7 @@ impl Takeover {
                 .await;
             match used {
                 Ok(ClaimUse::Connected) => {
-                    info!(peer_id = %hash_cn(peer_id.as_str()), "peer taken over");
+                    info!(peer_id = %hash_cn(peer_id.as_str()), "connected to claimed peer");
                     connected.push(peer_id);
                 }
                 Ok(ClaimUse::Lost) => info!(
@@ -258,10 +337,8 @@ impl Takeover {
         }
         // NATS may be slow to answer, so only now, when every peer that is
         // ready is connected, and without the lock.
-        for peer_id in &unused {
-            if let Err(e) = self.events.claims.release(peer_id).await {
-                warn!(peer_id = %peer_id, error = %e, "failed to release claim");
-            }
+        if !self.release(&unused).await {
+            return;
         }
         for peer_id in &connected {
             if let Err(e) = self.events.registry.publish(peer_id).await {

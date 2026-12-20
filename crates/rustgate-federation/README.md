@@ -345,7 +345,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-637 functions in 50 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+645 functions in 50 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -492,7 +492,7 @@ No functions: this module only declares types, constants or child modules.
 | [`pem`](src/error.rs) | method | `FederationError` | pub | Build a `Pem` variant from a `RustgateError`. |
 | [`lock`](src/error.rs) | method | `FederationError` | pub | Build a `Lock` variant from a context string and a rendering of the underlying `PoisonError`. |
 | [`discovery`](src/error.rs) | method | `FederationError` | pub | Build a `Discovery` variant. |
-| [`is_claim_store_outage`](src/error.rs) | method | `FederationError` | pub(crate) | Whether this means the HA claim store could not be reached, as opposed to something wrong with the peer. |
+| [`is_claim_store_outage`](src/error.rs) | method | `FederationError` | pub(crate) | Whether this means the HA claim store could not be reached, as opposed to something wrong with the peer. (`cfg(feature = "ha")`) |
 | [`storage`](src/error.rs) | method | `FederationError` | pub | Build a `Storage` variant. |
 | [`serde`](src/error.rs) | method | `FederationError` | pub | Build a `Serde` variant. |
 | [`other`](src/error.rs) | method | `FederationError` | pub | Build an `Other` variant from any `Display` value. |
@@ -507,10 +507,16 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 23 functions</summary>
+<summary><code>ha::claims</code> (<code>src/ha/claims.rs</code>, <code>cfg(feature = "ha")</code>): 29 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
+| [`add`](src/ha/claims.rs) | method | `Reloaded` | pub(crate) | Have `peer_id`, which this pod was not to connect to before, claimed and connected to. |
+| [`notify`](src/ha/claims.rs) | method | `Reloaded` | pub(crate) | Have the claims this pod no longer needs released. |
+| [`changed`](src/ha/claims.rs) | async method | `Reloaded` | pub(crate) | Wait until there is something to do. |
+| [`is_new`](src/ha/claims.rs) | method | `Reloaded` | pub(crate) | Whether `peer_id` was given to `Self::add` and not taken yet. |
+| [`take_new_peers`](src/ha/claims.rs) | method | `Reloaded` | pub(crate) | Take the peers given to `Self::add`. |
+| [`check_claimable`](src/ha/claims.rs) | fn |  | pub(crate) | Check that `peer_id` can be claimed, which takes a valid NATS KV key. |
 | [`fmt`](src/ha/claims.rs) | trait impl method | `Debug for ClaimManager` | trait |  |
 | [`new`](src/ha/claims.rs) | async method | `ClaimManager` | pub | Create a new claim manager. |
 | [`with_client`](src/ha/claims.rs) | method | `ClaimManager` | pub | Give the claim manager its NATS connection, so that `ClaimManager::claim` fails at once while it is down instead of waiting for a timeout. |
@@ -570,7 +576,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>ha::takeover</code> (<code>src/ha/takeover.rs</code>, <code>cfg(feature = "ha")</code>): 10 functions</summary>
+<summary><code>ha::takeover</code> (<code>src/ha/takeover.rs</code>, <code>cfg(feature = "ha")</code>): 14 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -578,10 +584,14 @@ No functions: this module only declares types, constants or child modules.
 | [`for_manager`](src/ha/takeover.rs) | method | `Takeover` | pub | The takeover task for `manager`. |
 | [`with_timing`](src/ha/takeover.rs) | method | `Takeover` | pub | Change the time between sweeps and the time between claiming a peer and connecting to it. |
 | [`run`](src/ha/takeover.rs) | async method | `Takeover` | pub | Run until the claim manager stops. |
+| [`after_reload`](src/ha/takeover.rs) | async method | `Takeover` | private | Release the claims a reload left unneeded, and claim and connect to the peers it added. |
+| [`release_unwanted`](src/ha/takeover.rs) | async method | `Takeover` | private | Release the claims on peers this pod is neither connected to nor could connect to. |
+| [`release`](src/ha/takeover.rs) | async method | `Takeover` | private | Release the claims on `peers` and delete their registrations. |
+| [`settling_time`](src/ha/takeover.rs) | method | `Takeover` | private | Time to wait between claiming a peer another pod may have been connected to and connecting to it. |
 | [`disconnect_unclaimed`](src/ha/takeover.rs) | async method | `Takeover` | private | Disconnect every peer whose claim this pod does not hold. |
 | [`held`](src/ha/takeover.rs) | async method | `Takeover` | private | Ids of the peers whose claim this pod holds. |
 | [`sweep`](src/ha/takeover.rs) | async method | `Takeover` | private | Claim the peers that this sweep and the last one found unclaimed. |
-| [`claim`](src/ha/takeover.rs) | async method | `Takeover` | private | Claim `peer_id` if this pod could connect to it, and connect once the settling time has passed. |
+| [`claim`](src/ha/takeover.rs) | async method | `Takeover` | private | Claim `peer_id` if this pod could connect to it, and connect once `wait` has passed. |
 | [`connect_ready`](src/ha/takeover.rs) | async method | `Takeover` | private | Connect to the claimed peers whose settling time has passed. |
 | [`sleep_until`](src/ha/takeover.rs) | async fn |  | private | Sleep until `deadline`, or forever without one. |
 
@@ -739,7 +749,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>manager</code> (<code>src/manager.rs</code>): 67 functions</summary>
+<summary><code>manager</code> (<code>src/manager.rs</code>): 65 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -788,25 +798,23 @@ No functions: this module only declares types, constants or child modules.
 | [`drain_replay`](src/manager.rs) | method | `FederationManager` | private | Take `peer_id`'s buffered messages, deduped, and clear its buffer, keeping only those `config` admits (`PeerConfig::admits_message`). |
 | [`build_v2_pin_verifier`](src/manager.rs) | method | `FederationManager` | private | SEC-1: build the CN-pinning server-certificate verifier for a V2 (gRPC) peer, or `None` when the peer is not pinned. (`cfg(feature = "v2")`) |
 | [`v2_pin_verifier_for`](src/manager.rs) | method | `FederationManager` | private | The V2 server-certificate verifier that pins `peer_config` to `expected_cn`. (`cfg(feature = "v2")`) |
-| [`check_outbound`](src/manager.rs) | method | `FederationManager` | private | Check that an outbound connection to `peer_config` can be started: its address parses, this build supports its protocol version, and a V2 peer's pin verifier can be built. |
+| [`check_outbound`](src/manager.rs) | method | `FederationManager` | private | Check that an outbound connection to `peer_config` can be started: its address parses, this build supports its protocol version, a V2 peer's pin verifier can be built and, in HA mode, its id can be claimed. |
 | [`create_v1_dedup_callback`](src/manager.rs) | method | `FederationManager` | private | Create a V1 dedup-wrapping message callback. |
 | [`create_v2_event_handler`](src/manager.rs) | method | `FederationManager` | private | Create a V2 event handler callback. (`cfg(feature = "v2")`) |
 | [`connect_outbound_peer`](src/manager.rs) | method | `FederationManager` | pub | Connect a single outbound peer, creating its client and PeerHandle. |
 | [`wants_client`](src/manager.rs) | method | `FederationManager` | private | Whether this pod should be connected to `peer` if it held its claim. |
 | [`unconnected_peers`](src/manager.rs) | method | `FederationManager` | pub(crate) | Ids of the configured outbound peers this pod is not connected to. (`cfg(feature = "ha")`) |
 | [`can_take_over`](src/manager.rs) | method | `FederationManager` | pub(crate) | Whether `peer_id` is a peer this pod is not connected to but could be. (`cfg(feature = "ha")`) |
+| [`unwanted_claims`](src/manager.rs) | method | `FederationManager` | pub(crate) | Those of `claimed` that this pod is neither connected to nor could connect to, so that their claims are of no use to it. (`cfg(feature = "ha")`) |
 | [`unclaimed_clients`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Ids of the peers this pod is connected to without holding their claim. (`cfg(feature = "ha")`) |
 | [`disconnect_if_unclaimed`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Disconnect `peer_id` unless this pod holds its claim, and return whether it did. (`cfg(feature = "ha")`) |
 | [`forget_registration`](src/manager.rs) | async method | `FederationManager` | private | Stop refreshing `peer_id`'s entry in the HA connection registry, so that it expires. (`cfg(feature = "ha")`) |
 | [`connect_claimed`](src/manager.rs) | async method | `FederationManager` | pub(crate) | Connect to a peer this pod claimed with `fencing_token` some time ago, if it still holds the claim and the peer is still wanted. (`cfg(feature = "ha")`) |
-| [`register_outbound`](src/manager.rs) | async method | `FederationManager` | private | Record this pod's outbound connection to `peer_id` in the HA connection registry, with the fencing token of its claim. (`cfg(feature = "ha")`) |
 | [`disconnect_peer`](src/manager.rs) | async method | `FederationManager` | pub | Disconnect a peer cleanly. |
 | [`stop_peer_client`](src/manager.rs) | async method | `FederationManager` | private | Stop a peer's outbound client and drop its handle, keeping its replay buffer and, in HA mode, its claim and registration. |
 | [`add_peer`](src/manager.rs) | async method | `FederationManager` | pub | Add (or replace) a single outbound peer at runtime. |
-| [`add_peer_claiming`](src/manager.rs) | async method | `FederationManager` | private | `Self::add_peer`; with `claims_reachable` false, a peer this pod would have to claim fails at once instead of waiting for a claim store already found to be unreachable. |
-| [`claim_and_connect`](src/manager.rs) | async method | `FederationManager` | private | Start `peer_config`'s outbound client, in HA mode only if this pod holds the peer's claim or can take it. |
 | [`ha_enabled`](src/manager.rs) | method | `FederationManager` | private | Whether HA mode is on: only the pod holding a peer's claim connects. |
-| [`holds_claim`](src/manager.rs) | async method | `FederationManager` | private | Whether this pod holds `peer_id`'s HA claim. |
+| [`holds_claim`](src/manager.rs) | async method | `FederationManager` | private | Whether this pod holds `peer_id`'s HA claim. (`cfg(feature = "ha")`) |
 | [`remove_peer`](src/manager.rs) | async method | `FederationManager` | pub | Remove a peer from the configuration and disconnect it cleanly. |
 | [`swap_peers`](src/manager.rs) | async method | `FederationManager` | pub | Atomically reconcile the configured peer set against `new_peers`. |
 | [`take_claim_events`](src/manager.rs) | method | `FederationManager` | pub(crate) | Take the claim events, for the HA takeover task. (`cfg(feature = "ha")`) |

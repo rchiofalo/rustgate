@@ -231,11 +231,17 @@ A crashed pod's peers are therefore connected again after about 65 to 95 seconds
 A pod connects only to peers whose claim it holds, including after a peers-file
 reload or a discovery change. Replacing a peer keeps its claim, so no other pod
 adopts it while this one reconnects. A pod that has lost a claim leaves the new
-owner's claim alone. If NATS cannot be reached during a reload, peers the pod
-would have to claim are reported as failed, and are connected about a minute
-after NATS is back. A peer `id` used in HA mode may contain only
-letters, digits and `-`, `/`, `_`, `=` and `.`, with no dot at either end and no two in a row,
-because it is a NATS KV key.
+owner's claim alone.
+
+A reload does not wait for NATS, so forwarding continues while it runs. The pod
+claims new peers and connects to them, and releases the claims of removed
+peers, just after the reload. A peer reported as added may therefore still be
+waiting for its claim, or be left to the pod that holds it. If NATS cannot be
+reached, new peers are connected about a minute after it is back.
+
+A peer `id` used in HA mode may contain only letters, digits and `-`, `/`, `_`,
+`=` and `.`, with no dot at either end and no two in a row, because it is a NATS
+KV key.
 
 A pod that cannot reach NATS keeps its connections, so that losing NATS does
 not cut off every federation peer. If only that pod is cut off, the others see

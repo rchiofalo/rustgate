@@ -34,8 +34,7 @@ use crate::error::{FederationError, Result};
 
 const CLAIM_BUCKET: &str = "federation-claims";
 
-/// Longest [`ClaimManager::claim`] waits for the claim store. A reload claims
-/// while holding the manager's lock, which stops forwarding.
+/// Longest [`ClaimManager::claim`] waits for the claim store.
 pub const CLAIM_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Attempts to delete a claim whose revision keeps moving (see
@@ -99,6 +98,63 @@ pub(crate) struct ClaimEvents {
     pub(crate) available: mpsc::Receiver<PeerId>,
     /// Notified when this pod lost a claim.
     pub(crate) lost: Arc<Notify>,
+    /// What reloads left to do.
+    pub(crate) reloaded: Arc<Reloaded>,
+}
+
+/// What peer reloads leave for the takeover task, because a reload holds the
+/// manager's lock and so must not wait for NATS.
+#[derive(Debug, Default)]
+pub(crate) struct Reloaded {
+    new_peers: parking_lot::Mutex<HashSet<PeerId>>,
+    changed: Notify,
+}
+
+impl Reloaded {
+    /// Have `peer_id`, which this pod was not to connect to before, claimed
+    /// and connected to.
+    pub(crate) fn add(&self, peer_id: PeerId) {
+        let _ = self.new_peers.lock().insert(peer_id);
+        self.notify();
+    }
+
+    /// Have the claims this pod no longer needs released.
+    pub(crate) fn notify(&self) {
+        self.changed.notify_one();
+    }
+
+    /// Wait until there is something to do.
+    pub(crate) async fn changed(&self) {
+        self.changed.notified().await;
+    }
+
+    /// Whether `peer_id` was given to [`Self::add`] and not taken yet.
+    pub(crate) fn is_new(&self, peer_id: &PeerId) -> bool {
+        self.new_peers.lock().contains(peer_id)
+    }
+
+    /// Take the peers given to [`Self::add`].
+    pub(crate) fn take_new_peers(&self) -> HashSet<PeerId> {
+        std::mem::take(&mut *self.new_peers.lock())
+    }
+}
+
+/// Check that `peer_id` can be claimed, which takes a valid NATS KV key.
+pub(crate) fn check_claimable(peer_id: &PeerId) -> Result<()> {
+    let valid = |c: char| c.is_ascii_alphanumeric() || "-/_=".contains(c);
+    // The client lets empty parts between dots through, and no NATS subject
+    // matches them: the failure would look like an outage.
+    if peer_id
+        .as_str()
+        .split('.')
+        .all(|part| !part.is_empty() && part.chars().all(valid))
+    {
+        return Ok(());
+    }
+    Err(FederationError::other(
+        "peer id cannot be claimed in HA mode: use only letters, digits and - / _ = . \
+         without empty parts between dots",
+    ))
 }
 
 impl std::fmt::Debug for ClaimManager {
@@ -292,19 +348,9 @@ impl ClaimManager {
     async fn claim_unbounded(&self, peer_id: &PeerId) -> Result<Option<u64>> {
         use async_nats::jetstream::kv::{CreateErrorKind, Operation};
 
+        check_claimable(peer_id)?;
         let key = peer_id.as_str();
         let value = bytes::Bytes::from(self.pod_id.clone());
-        let invalid = || {
-            FederationError::other(
-                "peer id cannot be claimed in HA mode: use only letters, digits and - / _ = . \
-                 without empty parts between dots",
-            )
-        };
-        // The client lets these through, and no NATS subject matches them:
-        // the failure would look like an outage.
-        if key.split('.').any(str::is_empty) {
-            return Err(invalid());
-        }
 
         match self.kv.create(key, value).await {
             Ok(revision) => {
@@ -314,7 +360,6 @@ impl ClaimManager {
                 return Ok(Some(revision));
             }
             Err(e) if e.kind() == CreateErrorKind::AlreadyExists => {}
-            Err(e) if e.kind() == CreateErrorKind::InvalidKey => return Err(invalid()),
             Err(e) => {
                 return Err(FederationError::storage(format!(
                     "failed to claim peer: {e}"
@@ -400,8 +445,8 @@ impl ClaimManager {
     /// then expires.
     pub async fn release(&self, peer_id: &PeerId) -> Result<()> {
         let key = peer_id.as_str();
-        // Forgotten only once deleted: until then a reload must not find the
-        // peer unclaimed here, claim it again and have that claim deleted.
+        // Forgotten only once deleted: until then nobody must find the peer
+        // unclaimed here, claim it again and have that claim deleted.
         let deleted = self.delete_own_claim(key).await;
         let _ = self.claims.lock().await.remove(key);
 
