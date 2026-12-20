@@ -2340,7 +2340,7 @@ impl FederationManager {
     ///
     /// Stops the outbound client, removes the peer handle and the replay
     /// buffer with its persisted entries. Does not wait for NATS: in HA mode
-    /// the takeover task ([`crate::ha::takeover::Takeover`]) then releases the
+    /// the takeover task (`ha::takeover::Takeover`) then releases the
     /// claim, if the peer is no longer configured as an enabled outbound peer.
     pub async fn disconnect_peer(&mut self, peer_id: &PeerId) {
         self.stop_peer_client(peer_id).await;
@@ -2396,7 +2396,7 @@ impl FederationManager {
     /// In HA mode only the pod holding the peer's claim connects to it. A
     /// replaced peer keeps its claim throughout, so no other pod adopts it
     /// meanwhile. A new peer is stored in config, and the HA takeover task
-    /// ([`crate::ha::takeover::Takeover`]) claims it and connects; this method
+    /// (`ha::takeover::Takeover`) claims it and connects; this method
     /// holds the lock forwarding needs, so it does not wait for NATS. A peer
     /// another pod may be connected to is left to that pod, or to the
     /// takeover task if it is gone.
