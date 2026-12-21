@@ -95,7 +95,7 @@ RUN cargo build --release --features nats,enrollment,proto,full-detail,metrics,f
 # read-only filesystem compatibility, so the hardening commands below
 # become no-ops (safe to leave in for portability). The default
 # `alpine:3.23` base below is what CI publishes today.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 LABEL org.opencontainers.image.source="https://github.com/rchiofalo/rustgate" \
       org.opencontainers.image.description="Secure tactical message router with mTLS and NATS bridge" \
