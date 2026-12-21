@@ -74,8 +74,9 @@ repository = "https://github.com/rchiofalo/rustgate"
 unsafe_code = "forbid"
 unused_results = "warn"
 missing_debug_implementations = "warn"
-# `--cfg loom` builds the concurrency models; see CONTRIBUTING.md.
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+# `--cfg loom` builds the concurrency models and `cfg(kani)` the Kani
+# proofs; see CONTRIBUTING.md.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)', 'cfg(kani)'] }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

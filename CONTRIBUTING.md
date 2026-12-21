@@ -80,6 +80,33 @@ To model other code:
 - A model cannot use tokio's runtime or sockets, so Loom suits small
   synchronous types, not tasks that wait for the network.
 
+### Proofs (Kani)
+
+Unit tests and fuzz targets try some inputs. [Kani](https://github.com/model-checking/kani)
+checks a property for all of them, up to a size the proof sets, and fails on any
+panic, overflow or out-of-bounds access on the way. The framing codecs in
+`rustgate-transport` have such proofs in `src/codec/kani_proofs.rs`:
+
+```bash
+cargo install --locked kani-verifier --version 0.68.0
+cargo kani setup    # downloads the verifier and its own nightly toolchain
+cargo kani -p rustgate-transport --lib -Z stubbing --jobs 4 --output-format terse
+```
+
+Add `--harness <name>` to run one proof. If a proof fails, run it with
+`-Z concrete-playback --concrete-playback=print` to get a unit test with the
+input that breaks it.
+
+To prove something about other code:
+
+- Choose small, synchronous code that does arithmetic on untrusted input. Hashing,
+  nested loops over the input and async code are too costly.
+- Start with inputs of a few bytes and grow them while the proof still takes about
+  a minute.
+- Replace costly calls that do not affect the result, such as error formatting,
+  with a stub, and say what the proof loses.
+- Break the code on purpose and check that the proof fails.
+
 ## Code Quality
 
 CI runs as parallel jobs. All checks must pass before merging to `main` (enforced via branch protection):
@@ -92,6 +119,7 @@ CI runs as parallel jobs. All checks must pass before merging to `main` (enforce
 | `check-features` | `cargo hack` feature powerset (depth 2, excludes fips/jemalloc/post-quantum) |
 | `test` | `cargo nextest run` + doc tests with `FULL_FEATURES` (every `rustgate-server` feature except fips, jemalloc, post-quantum and the `*-real` partner backends), then again for `CRATE_FEATURES` (crate features no server feature enables) |
 | `loom` | Concurrency models of lock-free code, under every thread interleaving (see [Concurrency models](#concurrency-models-loom)) |
+| `kani` | Proofs about the framing codecs, for every small input (see [Proofs](#proofs-kani)) |
 | `coverage` | `cargo llvm-cov --nextest` code coverage |
 | `fips` | Clippy, build, and tests with `--features fips` |
 | `post-quantum` | MAVLink ML-KEM rekey (`mavlink-pq`), federation v2 clippy |

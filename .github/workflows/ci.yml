@@ -549,6 +549,45 @@ jobs:
           grep -q 'loom_tests::.*: test$' models.txt
           cargo test --locked --release -p rustgate-resilience --lib loom_tests
 
+  kani:
+    # Proves properties of the framing codecs for every small input; see
+    # "Proofs (Kani)" in CONTRIBUTING.md.
+    if: github.event.pull_request.draft == false || github.event_name == 'push'
+    needs: [lint, clippy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # action pin; toolchain set below
+        with:
+          toolchain: "1.100"
+
+      - name: Install Kani
+        # `setup` fetches the verifier and the nightly toolchain it needs.
+        run: |
+          cargo install --locked kani-verifier --version 0.68.0
+          cargo kani setup
+
+      - name: Check the proofs
+        # `cargo kani` has no `--locked`, and passes if it finds no proof.
+        # Its own nightly can warn about code the pinned toolchain accepts,
+        # so -Dwarnings is off. It fails if RUSTFLAGS is set but empty.
+        shell: bash
+        run: |
+          unset RUSTFLAGS
+          cargo kani -p rustgate-transport --lib -Z stubbing --jobs 4 --output-format terse | tee kani.txt
+          grep -E '^Complete - [1-9][0-9]* successfully verified harnesses, 0 failures' kani.txt
+          git diff --exit-code Cargo.lock
+
   coverage:
     if: github.event.pull_request.draft == false || github.event_name == 'push'
     needs: [lint, clippy]
