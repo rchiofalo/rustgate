@@ -267,8 +267,8 @@ impl Encoder<BytesMut> for LengthPrefixedCodec {
 ///
 /// The decoded length is bounded **before** any buffer reservation: a
 /// length-prefix above `max_frame_size` is rejected with `InvalidData`
-/// rather than allocated, and a varint that does not terminate within 10
-/// bytes (the maximum for a 64-bit value) is rejected — so a hostile peer
+/// rather than allocated, and a varint that does not fit in 64 bits (at
+/// most 10 bytes) is rejected — so a hostile peer
 /// cannot drive an unbounded allocation or an unbounded prefix scan.
 #[derive(Debug)]
 pub struct VarintDelimitedCodec {
@@ -316,14 +316,17 @@ impl Decoder for VarintDelimitedCodec {
                 // Varint not fully arrived yet — wait for more bytes.
                 return Ok(None);
             }
-            if header >= Self::MAX_VARINT_BYTES {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "varint length prefix exceeds 10 bytes (malformed)",
-                ));
-            }
             let byte = src[header];
             header += 1;
+            // Nine bytes carry 63 bits, so the tenth may only add the top
+            // one and must end the varint. Shifting a larger value would
+            // drop its high bits and misread the length.
+            if header == Self::MAX_VARINT_BYTES && byte > 1 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "varint length prefix does not fit in 64 bits (malformed)",
+                ));
+            }
             payload_len |= u64::from(byte & 0x7F) << shift;
             if byte & 0x80 == 0 {
                 break;
@@ -758,6 +761,9 @@ impl Encoder<BytesMut> for LineDelimitedCodec {
     }
 }
 
+#[cfg(kani)]
+mod kani_proofs;
+
 #[cfg(test)]
 #[allow(clippy::panic, clippy::unwrap_used)]
 mod tests {
@@ -849,13 +855,35 @@ mod tests {
     }
 
     #[test]
+    fn varint_rejects_a_length_over_64_bits() {
+        // The tenth byte adds 2^64, which used to be dropped: the prefix
+        // read as a length of 1.
+        let mut buf = BytesMut::from(&[0x81u8, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80][..]);
+        buf.extend_from_slice(&[0x02, b'x']);
+        let err = VarintDelimitedCodec::new().decode(&mut buf).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn varint_accepts_a_padded_ten_byte_prefix() {
+        // Longer than needed, but it does say 1.
+        let mut buf = BytesMut::from(&[0x81u8, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80][..]);
+        buf.extend_from_slice(&[0x00, b'x']);
+        let frame = VarintDelimitedCodec::new().decode(&mut buf).unwrap();
+        assert_eq!(frame.as_deref(), Some(&b"x"[..]));
+    }
+
+    #[test]
     fn varint_encode_decode_round_trip() {
         let mut codec = VarintDelimitedCodec::new();
-        let mut wire = BytesMut::new();
-        let payload = BytesMut::from(&b"round-trip-payload"[..]);
-        codec.encode(payload.clone(), &mut wire).unwrap();
-        let decoded = codec.decode(&mut wire).unwrap().unwrap();
-        assert_eq!(decoded, payload);
+        // Either side of where the prefix grows to two and three bytes.
+        for len in [0, 18, 127, 128, 300, 16_383, 16_384] {
+            let mut wire = BytesMut::new();
+            let payload = BytesMut::from(&vec![0xA5; len][..]);
+            codec.encode(payload.clone(), &mut wire).unwrap();
+            assert_eq!(codec.decode(&mut wire).unwrap().unwrap(), payload);
+            assert!(wire.is_empty());
+        }
     }
 
     // ── HeaderLengthCodec (Link 16 JREAP-C shape: 16B header, u32 @ 12) ──

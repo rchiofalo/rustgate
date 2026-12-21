@@ -13,7 +13,8 @@
 //! bodies.
 //!
 //! Test code is left out: anything behind a `cfg` that requires `test`
-//! (`cfg(test)`, `cfg(all(test, ...))`), and functions marked `#[test]`,
+//! (`cfg(test)`, `cfg(all(test, ...))`) or `kani`, which only the Kani
+//! verifier sets for its proofs, and functions marked `#[test]`,
 //! `#[tokio::test]` or similar. Code a build script generates or another
 //! crate's macro expands to is not seen, since only this crate's source
 //! files are read.
@@ -684,7 +685,7 @@ pub(crate) fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {
     }
 }
 
-/// Test-only code: a `cfg` that requires `test`, or a test attribute such
+/// Test-only code: a `cfg` that requires `test` or `kani`, or a test attribute such
 /// as `#[test]`, `#[tokio::test]` or `#[rstest]`.
 pub(crate) fn is_test(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|a| meta_is_test(&a.meta))
@@ -709,10 +710,10 @@ fn meta_is_test(meta: &syn::Meta) -> bool {
     }
 }
 
-/// Whether a `cfg` predicate can only hold under `test`.
+/// Whether a `cfg` predicate can only hold under `test` or `kani`.
 fn requires_test(meta: &syn::Meta) -> bool {
     match meta {
-        syn::Meta::Path(p) => p.is_ident("test"),
+        syn::Meta::Path(p) => p.is_ident("test") || p.is_ident("kani"),
         syn::Meta::List(list) => {
             let args = list.parse_args_with(
                 syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
@@ -1377,6 +1378,8 @@ mod tests {
             fn helper() {}
             #[cfg(all(test, feature = "x"))]
             fn helper_with_feature() {}
+            #[cfg(kani)]
+            fn a_proof() {}
             #[cfg(not(test))]
             fn production_only() {}
             #[cfg(any(test, feature = "x"))]
