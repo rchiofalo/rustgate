@@ -216,10 +216,8 @@ impl WireEvent {
     pub fn from_cot(cot: &rustgate_cot::CotEvent) -> Self {
         let now = SystemTime::now();
         let now_str = format_rfc3339(now);
-        let stale = match cot.ttl {
-            Some(ttl) => format_rfc3339(now + ttl),
-            None => format_rfc3339(now + Duration::from_secs(300)),
-        };
+        let ttl = cot.ttl.unwrap_or(Duration::from_secs(300));
+        let stale = format_rfc3339(now.checked_add(ttl).unwrap_or(now));
 
         // Carry the sender's ce/le so `is_position_unknown` can see the
         // unknown-position sentinel. When a report omits them, keep the
@@ -445,16 +443,42 @@ fn map_event_type(cot_type: &str) -> MessageType {
     }
 }
 
+/// The last second `time` can represent without its `large-dates` feature:
+/// 9999-12-31T23:59:59Z.
+const MAX_UNIX_SECS: i64 = 253_402_300_799;
+
 /// Format a SystemTime as an RFC 3339 timestamp (whole seconds, UTC).
+///
+/// Times after year 9999 are clamped to its last second. A stale time comes
+/// from the sender, and `OffsetDateTime::from(SystemTime)` panics on one
+/// that far out.
 fn format_rfc3339(t: SystemTime) -> String {
-    let dt = OffsetDateTime::from(t);
-    let dt = dt.replace_nanosecond(0).unwrap_or(dt);
-    dt.format(&Rfc3339).unwrap_or_default()
+    let secs = t
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .min(MAX_UNIX_SECS);
+    OffsetDateTime::from_unix_timestamp(secs)
+        .ok()
+        .and_then(|dt| dt.format(&Rfc3339).ok())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stale time thousands of years out must be clamped, not panic.
+    #[test]
+    fn far_future_stale_time_is_clamped() {
+        assert_eq!(
+            format_rfc3339(SystemTime::UNIX_EPOCH + Duration::from_secs(400_000_000_000)),
+            "9999-12-31T23:59:59Z"
+        );
+        assert_eq!(
+            format_rfc3339(SystemTime::UNIX_EPOCH),
+            "1970-01-01T00:00:00Z"
+        );
+    }
 
     #[test]
     fn round_trip_json() {

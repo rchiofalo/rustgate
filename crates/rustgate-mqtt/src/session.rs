@@ -14,7 +14,7 @@ use std::time::SystemTime;
 
 use bytes::{Bytes, BytesMut};
 use parking_lot::Mutex;
-use rustgate_core::constants::WRITE_TIMEOUT;
+use rustgate_core::constants::{HANDSHAKE_TIMEOUT, WRITE_TIMEOUT};
 use rustgate_core::identity::Identity;
 use rustgate_core::masking::hash_cn;
 use rustgate_core::message::{Destination, MessageType, Metadata, RoutableMessage};
@@ -212,18 +212,28 @@ pub(crate) async fn handle_mqtt_session(
     );
 
     // --- CONNECT handshake ---
-    let outcome = match connect_handshake(
-        &mut codec,
-        &identity,
-        topic_prefix.as_deref(),
-        &session_store,
-        max_session_expiry_secs,
+    // Bounded: this task already holds a connection permit, and a client
+    // that never sends CONNECT (or never reads the CONNACK) is not yet
+    // registered, so neither keep-alive nor revocation would end it.
+    let outcome = match tokio::time::timeout(
+        HANDSHAKE_TIMEOUT,
+        connect_handshake(
+            &mut codec,
+            &identity,
+            topic_prefix.as_deref(),
+            &session_store,
+            max_session_expiry_secs,
+        ),
     )
     .await
     {
-        Ok(result) => result,
-        Err(e) => {
+        Ok(Ok(result)) => result,
+        Ok(Err(e)) => {
             debug!(cn = %hash_cn(&cn), peer = %peer_addr, error = %e, "CONNECT handshake failed");
+            return;
+        }
+        Err(_) => {
+            debug!(cn = %hash_cn(&cn), peer = %peer_addr, "CONNECT handshake timed out");
             return;
         }
     };
@@ -659,12 +669,7 @@ async fn publish_will_message(
     // The will fires at most once per session per spec — clone the
     // payload so the underlying `Bytes` refcount survives if the
     // session struct itself is dropped before routing completes.
-    let outcome = retain_store.publish(
-        &will.topic,
-        &will.payload,
-        mqttbytes::QoS::AtMostOnce,
-        will.retain,
-    );
+    let outcome = retain_store.publish(&will.topic, &will.payload, will.retain);
     if outcome != RetainOutcome::Passthrough {
         debug!(
             cn = %hash_cn(&identity.cn),
@@ -1728,12 +1733,7 @@ async fn handle_publish_v5_inner(
     }
 
     // QoS 0 / 1 — deliver and ack immediately.
-    let outcome = retain_store.publish(
-        &publish.topic,
-        &publish.payload,
-        publish.qos,
-        publish.retain,
-    );
+    let outcome = retain_store.publish(&publish.topic, &publish.payload, publish.retain);
     if outcome != RetainOutcome::Passthrough {
         debug!(
             cn = %hash_cn(&identity.cn),
@@ -1918,12 +1918,7 @@ async fn handle_pubrel_v5(
     // part of that deferred delivery. A client that PUBLISHes
     // retain=1 at QoS 2 and then never sends PUBREL must NOT poison
     // the retain store.
-    let outcome = retain_store.publish(
-        &publish.topic,
-        &publish.payload,
-        publish.qos,
-        publish.retain,
-    );
+    let outcome = retain_store.publish(&publish.topic, &publish.payload, publish.retain);
     if outcome != RetainOutcome::Passthrough {
         debug!(
             cn = %hash_cn(&identity.cn),
@@ -2109,12 +2104,7 @@ async fn handle_publish_v4_inner(
     // for the rationale — retain semantics are identical across MQTT
     // 3.1.1 and 5.0 and live above the routing layer so even router-
     // dropped messages update the store.
-    let outcome = retain_store.publish(
-        &publish.topic,
-        &publish.payload,
-        publish.qos,
-        publish.retain,
-    );
+    let outcome = retain_store.publish(&publish.topic, &publish.payload, publish.retain);
     if outcome != RetainOutcome::Passthrough {
         debug!(
             cn = %hash_cn(&identity.cn),
@@ -2224,12 +2214,7 @@ async fn handle_pubrel_v4(
     let publish = inflight.publish;
     let group = inflight.group;
 
-    let outcome = retain_store.publish(
-        &publish.topic,
-        &publish.payload,
-        publish.qos,
-        publish.retain,
-    );
+    let outcome = retain_store.publish(&publish.topic, &publish.payload, publish.retain);
     if outcome != RetainOutcome::Passthrough {
         debug!(
             cn = %hash_cn(&identity.cn),
@@ -2438,15 +2423,13 @@ async fn handle_subscribe_v5(
     // Deliver retained messages AFTER SUBACK. Each PUBLISH carries
     // `retain=true` on the wire per MQTT 5.0 §3.3.1.3 so the client
     // can distinguish a fresh publication from a retained replay.
-    for (topic, retained, subscriber_qos, sub_id) in retained_to_send {
-        // Downgrade publisher's QoS to min(publisher_qos,
-        // subscriber_qos) per MQTT 5.0 §3.8.4 ("the QoS of Payload
-        // messages sent in response to a Subscription MUST be the
-        // minimum of the QoS of the originally published message and
-        // the Maximum QoS granted by the Server").
-        let effective_qos = min_qos(retained.qos, subscriber_qos);
+    for (topic, retained, _subscriber_qos, sub_id) in retained_to_send {
+        // Replayed at QoS 0, as every routed message is delivered to MQTT
+        // subscribers. A QoS 1 or 2 PUBLISH needs a packet id, and this
+        // server neither allocates outbound ids nor tracks their acks;
+        // serializing one with id 0 fails and would end the session.
         let mut publish =
-            mqttbytes::v5::Publish::from_bytes(topic, effective_qos, retained.payload);
+            mqttbytes::v5::Publish::from_bytes(topic, mqttbytes::QoS::AtMostOnce, retained.payload);
         publish.retain = true;
         // MQTT 5.0 §3.3.4.8: retained messages delivered as a result
         // of THIS SUBSCRIBE carry THIS SUBSCRIBE's identifier (when
@@ -2464,13 +2447,6 @@ async fn handle_subscribe_v5(
             props.subscription_identifiers.push(id_usize);
             publish.properties = Some(props);
         }
-        // Pkid 0 is correct for QoS 0 retained PUBLISHes; for QoS 1
-        // we currently rely on the receiver tolerating pkid 0 on a
-        // retained replay (the spec allows this when the broker has
-        // not allocated a packet id, which is our case since we do
-        // not track per-subscriber retained-PUBLISH acks). The full
-        // QoS 1 retained-replay round-trip lands with the broader
-        // session-persistence work tracked under #880.
         send_response(
             resp_tx,
             serialize_v5(&mqttbytes::v5::Packet::Publish(publish))?,
@@ -2589,10 +2565,10 @@ async fn handle_subscribe_v4(
     // tuple shape is unified with the v5 path so a future v3.1.1
     // extension (e.g. via a vendor User Property) doesn't have to
     // touch the buffer type.
-    for (topic, retained, subscriber_qos, _sub_id) in retained_to_send {
-        let effective_qos = min_qos(retained.qos, subscriber_qos);
+    for (topic, retained, _subscriber_qos, _sub_id) in retained_to_send {
+        // QoS 0 for the reason given in `handle_subscribe_v5`.
         let mut publish =
-            mqttbytes::v4::Publish::from_bytes(topic, effective_qos, retained.payload);
+            mqttbytes::v4::Publish::from_bytes(topic, mqttbytes::QoS::AtMostOnce, retained.payload);
         publish.retain = true;
         send_response(
             resp_tx,
@@ -2677,22 +2653,6 @@ async fn try_join_filter(
         )));
     }
     Ok(())
-}
-
-/// Pick the lower of two `QoS` values per MQTT spec semantics
-/// (downgrade to `min(publisher_qos, subscriber_qos)`).
-///
-/// `mqttbytes::QoS` does not implement `Ord` because the spec
-/// distinguishes 0/1/2 by behaviour, not by ordering on the wire.
-/// We define our own `min` here to keep the QoS-downgrade logic
-/// readable at the retained-PUBLISH call sites.
-fn min_qos(a: mqttbytes::QoS, b: mqttbytes::QoS) -> mqttbytes::QoS {
-    let rank = |q| match q {
-        mqttbytes::QoS::AtMostOnce => 0u8,
-        mqttbytes::QoS::AtLeastOnce => 1u8,
-        mqttbytes::QoS::ExactlyOnce => 2u8,
-    };
-    if rank(a) <= rank(b) { a } else { b }
 }
 
 /// Look up retained messages whose topic matches `filter` AND whose

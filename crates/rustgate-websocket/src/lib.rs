@@ -57,6 +57,8 @@ pub use server::{
     OnWsAcceptFn, OnWsRejectFn, WebSocketServer, WsServerConfig, WsSessionHooks,
 };
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
@@ -169,8 +171,9 @@ pub const DEFAULT_CONN_RATE_WINDOW: Duration = Duration::from_secs(10);
 /// Default maximum WebSocket frame size: 16 MiB.
 pub const DEFAULT_MAX_FRAME_SIZE: usize = 16 * 1024 * 1024;
 
-/// Default maximum WebSocket message size: 64 MiB.
-pub const DEFAULT_MAX_MESSAGE_SIZE: usize = 64 * 1024 * 1024;
+/// Default maximum WebSocket message size: 16 MiB, the frame limit of the
+/// other transports, so a message accepted here can reach their clients.
+pub const DEFAULT_MAX_MESSAGE_SIZE: usize = 16 * 1024 * 1024;
 
 /// WebSocket listener with mandatory mTLS.
 ///
@@ -216,6 +219,12 @@ pub struct WsListener {
     /// indirection on the hot path.
     compression: CompressionConfig,
     on_connection_rejected: Option<OnWsRejectFn>,
+    /// Limits the handshakes in progress. A permit is taken before a TCP
+    /// connection is accepted and held until its handshake and upgrade end.
+    handshake_semaphore: Arc<Semaphore>,
+    /// Handshakes in progress. Kept on the listener so a caller that drops
+    /// an `accept` future does not abort handshakes already under way.
+    in_flight: Mutex<JoinSet<Option<WsSession>>>,
 }
 
 impl std::fmt::Debug for WsListener {
@@ -378,6 +387,8 @@ impl WsListener {
             subprotocol_strict: config.subprotocol_strict,
             compression: config.compression,
             on_connection_rejected: config.on_connection_rejected,
+            handshake_semaphore: Arc::new(Semaphore::new(rustgate_tls::DEFAULT_MAX_HANDSHAKES)),
+            in_flight: Mutex::new(JoinSet::new()),
         })
     }
 
@@ -397,68 +408,132 @@ impl WsListener {
 
     /// Accept a new WebSocket connection with mTLS authentication.
     ///
-    /// Loops internally on TCP, TLS, and WebSocket handshake failures.
-    /// Returns only when a fully authenticated session is ready, or
-    /// when identity extraction fails (which is a configuration error).
+    /// Returns the next fully authenticated session. TCP accept errors and
+    /// failed TLS handshakes, identity checks and upgrades are reported and
+    /// skipped.
     ///
-    /// Connections are subject to per-IP rate limiting before the TLS
-    /// handshake to mitigate slow-handshake denial-of-service attacks.
-    // justification: the handshake callback returns
-    // `Result<Response, Response<Option<String>>>` — a shape dictated by
-    // tungstenite's `Callback` trait, whose `Err` variant is a full HTTP
-    // response (~136 bytes). We cannot box or shrink it without breaking
-    // the trait-required signature, and the callback fires once per
-    // handshake, so the occasional stack-copy cost is irrelevant.
-    #[allow(clippy::result_large_err)]
+    /// Each connection's TLS handshake and WebSocket upgrade run in their
+    /// own task, at most [`rustgate_tls::DEFAULT_MAX_HANDSHAKES`] at once,
+    /// and each step is bounded by [`HANDSHAKE_TIMEOUT`]. A client that
+    /// connects and then sends nothing therefore holds one slot for at most
+    /// that long and does not hold up anyone else. A permit is taken before
+    /// each TCP accept, so while every slot is busy new connections wait in
+    /// the kernel backlog. Connections are rate-limited per IP before their
+    /// handshake starts. Dropping the returned future (for example in a
+    /// `select!` with a shutdown signal) leaves handshakes in progress to
+    /// finish; the next call returns them.
     pub async fn accept(&self) -> Result<WsSession> {
+        let mut in_flight = self.in_flight.lock().await;
         loop {
-            let (tcp_stream, peer_addr) = match self.tcp.accept().await {
-                Ok(conn) => conn,
-                Err(e) => {
-                    warn!(error = %e, "TCP accept failed");
-                    self.fire_rejected();
-                    continue;
+            tokio::select! {
+                biased;
+                Some(joined) = in_flight.join_next() => match joined {
+                    Ok(Some(session)) => return Ok(session),
+                    Ok(None) => {}
+                    Err(e) => warn!(error = %e, "WebSocket handshake task ended abnormally"),
+                },
+                (permit, conn) = rustgate_tls::accept_with_permit(&self.handshake_semaphore, &self.tcp) => {
+                    let Some(permit) = permit else {
+                        // Semaphore closed: the listener is shutting down.
+                        return Err(
+                            TransportError::Other("handshake semaphore closed".to_string()).into(),
+                        );
+                    };
+                    let (tcp_stream, peer_addr) = match conn {
+                        Ok(conn) => conn,
+                        Err(e) => {
+                            warn!(error = %e, "TCP accept failed");
+                            self.fire_rejected();
+                            continue;
+                        }
+                    };
+
+                    // Per-IP connection rate limiting to mitigate slow-handshake DoS.
+                    if self.conn_rate.is_limited(peer_addr.ip()) {
+                        warn!(
+                            peer_addr = %peer_addr,
+                            "connection rejected: rate limit exceeded for IP"
+                        );
+                        // Closes #1500: the reject must leave a structured audit
+                        // record, not only a `warn!` line, so the security trail
+                        // captures per-IP rate-limit rejections.
+                        audit::rate_limit_triggered(
+                            &peer_addr.to_string(),
+                            "websocket/connect",
+                            self.conn_rate.max(),
+                        );
+                        drop(tcp_stream);
+                        drop(permit);
+                        self.fire_rejected();
+                        continue;
+                    }
+
+                    let _ = in_flight.spawn(self.handshake(tcp_stream, peer_addr, permit));
+                }
+            }
+        }
+    }
+
+    /// Run one connection's TLS handshake, identity check and WebSocket
+    /// upgrade, holding `permit` until they finish. Returns `None` once a
+    /// failure has been reported.
+    // justification: the upgrade callback returns
+    // `Result<Response, Response<Option<String>>>`, a shape dictated by
+    // tungstenite's `Callback` trait whose `Err` variant is a full HTTP
+    // response (~136 bytes). It cannot be boxed or shrunk without breaking
+    // the trait-required signature, and it runs once per handshake.
+    #[allow(clippy::result_large_err)]
+    fn handshake(
+        &self,
+        tcp_stream: TcpStream,
+        peer_addr: SocketAddr,
+        permit: OwnedSemaphorePermit,
+    ) -> impl std::future::Future<Output = Option<WsSession>> + Send + 'static {
+        let tls = self.tls.clone();
+        let max_frame_size = self.max_frame_size;
+        let max_message_size = self.max_message_size;
+        let supported_subprotocols = Arc::clone(&self.supported_subprotocols);
+        let subprotocol_strict = self.subprotocol_strict;
+        let compression = self.compression.clone();
+        let on_connection_rejected = self.on_connection_rejected.clone();
+        async move {
+            let _permit = permit;
+            let rejected = || {
+                if let Some(cb) = on_connection_rejected.as_ref() {
+                    cb();
                 }
             };
-
-            // Per-IP connection rate limiting to mitigate slow-handshake DoS.
-            if self.conn_rate.is_limited(peer_addr.ip()) {
-                warn!(
-                    peer_addr = %peer_addr,
-                    "connection rejected: rate limit exceeded for IP"
-                );
-                // Closes #1500: the reject must leave a structured audit
-                // record, not only a `warn!` line, so the security trail
-                // captures per-IP rate-limit rejections.
-                audit::rate_limit_triggered(
-                    &peer_addr.to_string(),
-                    "websocket/connect",
-                    self.conn_rate.max(),
-                );
-                drop(tcp_stream);
-                self.fire_rejected();
-                continue;
-            }
 
             configure_tactical_socket(&tcp_stream);
             debug!(peer_addr = %peer_addr, "TCP connection accepted");
 
-            let tls_stream = match self.tls.accept(tcp_stream).await {
-                Ok(stream) => stream,
-                Err(e) => {
-                    warn!(peer_addr = %peer_addr, error = %e, "TLS handshake failed");
-                    // Closes #1500: surface the TLS-accept failure on the
-                    // audit channel. `stage` distinguishes this from a
-                    // later WebSocket-upgrade failure on the same peer.
-                    audit::tls_handshake_failed(
-                        &peer_addr.to_string(),
-                        &e.to_string(),
-                        "ws_tls_accept",
-                    );
-                    self.fire_rejected();
-                    continue;
-                }
-            };
+            let tls_stream =
+                match tokio::time::timeout(HANDSHAKE_TIMEOUT, tls.accept(tcp_stream)).await {
+                    Ok(Ok(stream)) => stream,
+                    Ok(Err(e)) => {
+                        warn!(peer_addr = %peer_addr, error = %e, "TLS handshake failed");
+                        // Closes #1500: surface the TLS-accept failure on the
+                        // audit channel. `stage` distinguishes this from a
+                        // later WebSocket-upgrade failure on the same peer.
+                        audit::tls_handshake_failed(
+                            &peer_addr.to_string(),
+                            &e.to_string(),
+                            "ws_tls_accept",
+                        );
+                        rejected();
+                        return None;
+                    }
+                    Err(_) => {
+                        warn!(peer_addr = %peer_addr, "TLS handshake timed out");
+                        audit::tls_handshake_failed(
+                            &peer_addr.to_string(),
+                            "handshake timed out",
+                            "ws_tls_accept_timeout",
+                        );
+                        rejected();
+                        return None;
+                    }
+                };
 
             let conn = tls_stream.get_ref().1;
             let kx_group = conn.negotiated_key_exchange_group().map(|g| g.name());
@@ -478,8 +553,8 @@ impl WsListener {
                     // handshake but yielded no usable identity is a rejected
                     // connection — record it on the audit channel.
                     audit::connection_rejected(peer_addr, "identity extraction failed");
-                    self.fire_rejected();
-                    continue;
+                    rejected();
+                    return None;
                 }
             };
 
@@ -492,8 +567,8 @@ impl WsListener {
 
             let mut ws_config =
                 tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default();
-            ws_config.max_frame_size = Some(self.max_frame_size);
-            ws_config.max_message_size = Some(self.max_message_size);
+            ws_config.max_frame_size = Some(max_frame_size);
+            ws_config.max_message_size = Some(max_message_size);
 
             // Capture the subprotocol and compression-extension outcomes
             // inside the handshake callback. The tungstenite `Callback`
@@ -509,9 +584,8 @@ impl WsListener {
             let selected_compression =
                 Arc::new(parking_lot::Mutex::new(None::<NegotiatedExtension>));
             let selected_compression_cb = Arc::clone(&selected_compression);
-            let server_protocols = Arc::clone(&self.supported_subprotocols);
-            let subprotocol_strict = self.subprotocol_strict;
-            let compression_cfg = self.compression.clone();
+            let server_protocols = Arc::clone(&supported_subprotocols);
+            let compression_cfg = compression;
 
             let ws_stream = match tokio::time::timeout(
                 HANDSHAKE_TIMEOUT,
@@ -583,8 +657,8 @@ impl WsListener {
                     // but the HTTP/WebSocket upgrade itself failed — still a
                     // rejected connection from the audit trail's perspective.
                     audit::connection_rejected(peer_addr, "websocket upgrade failed");
-                    self.fire_rejected();
-                    continue;
+                    rejected();
+                    return None;
                 }
                 Err(_) => {
                     warn!(peer_addr = %peer_addr, "WebSocket upgrade timed out");
@@ -592,8 +666,8 @@ impl WsListener {
                     // upgrade past `HANDSHAKE_TIMEOUT` is rejected; record the
                     // distinct timeout reason for slow-loris forensics.
                     audit::connection_rejected(peer_addr, "websocket upgrade timed out");
-                    self.fire_rejected();
-                    continue;
+                    rejected();
+                    return None;
                 }
             };
 
@@ -608,13 +682,13 @@ impl WsListener {
                 "WebSocket session established"
             );
 
-            return Ok(WsSession {
+            Some(WsSession {
                 identity: Arc::new(identity),
                 stream: ws_stream,
                 peer_addr,
                 negotiated_subprotocol,
                 negotiated_compression,
-            });
+            })
         }
     }
 }

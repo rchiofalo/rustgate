@@ -266,7 +266,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-203 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+204 functions in 14 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -377,13 +377,14 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>listener</code> (<code>src/listener.rs</code>): 17 functions</summary>
+<summary><code>listener</code> (<code>src/listener.rs</code>): 18 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`source_key`](src/listener.rs) | fn |  | private | The address handshakes are counted against. |
 | [`try_reserve`](src/listener.rs) | method | `PerSourceHandshakes` | private | Count one more handshake for `source`. |
 | [`drop`](src/listener.rs) | trait impl method | `Drop for SourceSlot` | trait |  |
+| [`accept_with_permit`](src/listener.rs) | async fn |  | pub | Wait for a permit from `slots`, then for the next TCP connection on `listener`. |
 | [`fmt`](src/listener.rs) | trait impl method | `Debug for TlsListener` | trait |  |
 | [`bind`](src/listener.rs) | async method | `TlsListener` | pub | Bind a TLS listener with the default handshake concurrency limit. |
 | [`bind_with_handshake_limit`](src/listener.rs) | async method | `TlsListener` | pub | Bind a TLS listener with a configurable handshake concurrency limit. |

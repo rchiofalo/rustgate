@@ -159,6 +159,32 @@ enum HandshakeOutcome {
     Done(Box<Result<AuthenticatedSession>>),
 }
 
+/// Wait for a permit from `slots`, then for the next TCP connection on
+/// `listener`.
+///
+/// Listeners that run each handshake in its own task call this so a
+/// permit is held before a connection is taken: while every slot is busy,
+/// new connections wait in the kernel backlog. The permit is `None` only if
+/// the semaphore was closed.
+///
+/// Cancel-safe: dropping it before a connection arrives frees the slot,
+/// and `TcpListener::accept` loses no connection when cancelled.
+pub async fn accept_with_permit(
+    slots: &Arc<Semaphore>,
+    listener: &TcpListener,
+) -> (
+    Option<OwnedSemaphorePermit>,
+    std::io::Result<(tokio::net::TcpStream, SocketAddr)>,
+) {
+    let Ok(permit) = Arc::clone(slots).acquire_owned().await else {
+        return (
+            None,
+            Err(std::io::Error::other("handshake semaphore closed")),
+        );
+    };
+    (Some(permit), listener.accept().await)
+}
+
 /// Accepts TCP connections and completes their mTLS handshakes.
 ///
 /// Handshakes run concurrently, up to the configured limit, each bounded by
@@ -429,13 +455,7 @@ impl TlsListener {
         Option<OwnedSemaphorePermit>,
         std::io::Result<(tokio::net::TcpStream, SocketAddr)>,
     ) {
-        let Ok(permit) = Arc::clone(&self.handshake_semaphore).acquire_owned().await else {
-            return (
-                None,
-                Err(std::io::Error::other("handshake semaphore closed")),
-            );
-        };
-        (Some(permit), self.tcp_listener.accept().await)
+        accept_with_permit(&self.handshake_semaphore, &self.tcp_listener).await
     }
 
     /// Run one connection's TLS handshake and identity extraction, holding

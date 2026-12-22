@@ -881,10 +881,12 @@ pub(crate) struct WebsocketArgs {
     )]
     pub(crate) ws_max_frame_size: usize,
 
-    /// Maximum WebSocket message size in bytes (default: 64 MiB).
+    /// Maximum WebSocket message size in bytes (default and maximum: 16 MiB,
+    /// the frame limit of the other transports, so every message accepted
+    /// here can be delivered to TLS and plaintext clients).
     #[arg(
         long,
-        default_value_t = 64 * 1024 * 1024,
+        default_value_t = 16 * 1024 * 1024,
         env = "RUSTGATE_WS_MAX_MESSAGE_SIZE"
     )]
     pub(crate) ws_max_message_size: usize,
@@ -1000,7 +1002,8 @@ pub(crate) struct MqttArgs {
     #[arg(long, env = "RUSTGATE_MQTT_TOPIC_PREFIX")]
     pub(crate) mqtt_topic_prefix: Option<String>,
 
-    /// Maximum MQTT packet size in bytes (default: 16 MiB).
+    /// Maximum MQTT packet size in bytes (default and maximum: 16 MiB, the
+    /// frame limit of the other transports).
     #[arg(
         long,
         default_value_t = 16 * 1024 * 1024,
@@ -3385,6 +3388,21 @@ impl Cli {
             }
         }
 
+        if self.websocket.ws_max_message_size > rustgate_core::constants::MAX_FRAME_SIZE {
+            anyhow::bail!(
+                "--ws-max-message-size must not exceed {} bytes (16 MiB): larger messages \
+                 cannot be delivered to TLS or plaintext clients",
+                rustgate_core::constants::MAX_FRAME_SIZE
+            );
+        }
+        if self.mqtt.mqtt_max_packet_size > rustgate_core::constants::MAX_FRAME_SIZE {
+            anyhow::bail!(
+                "--mqtt-max-packet-size must not exceed {} bytes (16 MiB): larger messages \
+                 cannot be delivered to TLS or plaintext clients",
+                rustgate_core::constants::MAX_FRAME_SIZE
+            );
+        }
+
         // Federation requires an explicit identity.
         let federation_enabled = self.federation.federation_v1_bind.is_some()
             || self.federation.federation_v2_bind.is_some()
@@ -4971,6 +4989,41 @@ mod tests {
             err.to_string()
                 .contains("--federation-id is required when federation is enabled"),
             "expected federation-id error, got: {err}"
+        );
+    }
+
+    /// WebSocket messages larger than the 16 MiB frame limit could not be
+    /// delivered to TLS or plaintext clients, so they are refused at startup.
+    #[test]
+    fn validate_caps_the_websocket_message_size_at_the_frame_limit() {
+        let dir = tempfile::tempdir().expect("tmpdir");
+        let mut cli = cli_with_temp_tls(&dir);
+        cli.websocket.ws_max_message_size = rustgate_core::constants::MAX_FRAME_SIZE;
+        cli.validate().expect("16 MiB is allowed");
+
+        cli.websocket.ws_max_message_size = rustgate_core::constants::MAX_FRAME_SIZE + 1;
+        let err = cli.validate().unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("--ws-max-message-size must not exceed"),
+            "expected a message-size error, got: {err}"
+        );
+    }
+
+    /// The same cap applies to MQTT packets.
+    #[test]
+    fn validate_caps_the_mqtt_packet_size_at_the_frame_limit() {
+        let dir = tempfile::tempdir().expect("tmpdir");
+        let mut cli = cli_with_temp_tls(&dir);
+        cli.mqtt.mqtt_max_packet_size = rustgate_core::constants::MAX_FRAME_SIZE;
+        cli.validate().expect("16 MiB is allowed");
+
+        cli.mqtt.mqtt_max_packet_size = rustgate_core::constants::MAX_FRAME_SIZE + 1;
+        let err = cli.validate().unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("--mqtt-max-packet-size must not exceed"),
+            "expected a packet-size error, got: {err}"
         );
     }
 

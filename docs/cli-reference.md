@@ -135,7 +135,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--ws-max-violations` | `RUSTGATE_WS_MAX_VIOLATIONS` | `10` | — | Consecutive WebSocket rate limit violations before disconnecting client. |
 | `--ws-max-write-buffer-bytes` | `RUSTGATE_WS_MAX_WRITE_BUFFER_BYTES` | `4194304` | — | Maximum pending write bytes per WebSocket connection before disconnecting a slow consumer. |
 | `--ws-max-frame-size` | `RUSTGATE_WS_MAX_FRAME_SIZE` | `16777216` | — | Maximum WebSocket frame size in bytes (default: 16 MiB). |
-| `--ws-max-message-size` | `RUSTGATE_WS_MAX_MESSAGE_SIZE` | `67108864` | — | Maximum WebSocket message size in bytes (default: 64 MiB). |
+| `--ws-max-message-size` | `RUSTGATE_WS_MAX_MESSAGE_SIZE` | `16777216` | — | Maximum WebSocket message size in bytes (default and maximum: 16 MiB, the frame limit of the other transports, so every message accepted here can be delivered to TLS and plaintext clients). |
 | `--ws-rate-limit-max`, `--ws-conn-rate-limit` | `RUSTGATE_WS_RATE_LIMIT_MAX` | `10` | — | WebSocket per-IP connection rate limit: max accepted connections per sliding window before further connections from the same peer IP are rejected before TLS. |
 | `--ws-rate-limit-window-secs`, `--ws-conn-rate-window-secs` | `RUSTGATE_WS_RATE_LIMIT_WINDOW_SECS` | `10` | — | WebSocket per-IP connection rate-limit window in seconds. |
 | `--ws-subprotocols` | `RUSTGATE_WS_SUBPROTOCOLS` | — | — | Comma-separated list of WebSocket subprotocol tokens the server advertises during the upgrade handshake, in server-preference order. |
@@ -150,7 +150,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 |---|---|---|---|---|
 | `--mqtt-bind` | `RUSTGATE_MQTT_BIND` | — | — | Bind address for the MQTT (mqtts://) listener (e.g. 0.0.0.0:8883). |
 | `--mqtt-topic-prefix` | `RUSTGATE_MQTT_TOPIC_PREFIX` | — | — | Optional topic prefix to strip from MQTT topics before mapping to groups. |
-| `--mqtt-max-packet-size` | `RUSTGATE_MQTT_MAX_PACKET_SIZE` | `16777216` | — | Maximum MQTT packet size in bytes (default: 16 MiB). |
+| `--mqtt-max-packet-size` | `RUSTGATE_MQTT_MAX_PACKET_SIZE` | `16777216` | — | Maximum MQTT packet size in bytes (default and maximum: 16 MiB, the frame limit of the other transports). |
 | `--mqtt-receive-max` | `RUSTGATE_MQTT_RECEIVE_MAX` | `32` | — | MQTT 5.0 Receive Maximum advertised in CONNACK (default: 32). |
 | `--mqtt-topic-alias-max` | `RUSTGATE_MQTT_TOPIC_ALIAS_MAX` | `0` | — | MQTT 5.0 Topic Alias Maximum advertised in CONNACK (default: 0 = topic aliases disabled). |
 | `--mqtt-max-session-expiry-secs` | `RUSTGATE_MQTT_MAX_SESSION_EXPIRY_SECS` | `0` | — | Maximum MQTT 5.0 `Session Expiry Interval` (seconds) the broker will honor for retained sessions (default: 0 = retention OFF). |

@@ -314,3 +314,57 @@ async fn ws_accept_multiple_clients() {
     assert_eq!(&*cn2, "bob");
     assert!(groups2.contains("bravo"));
 }
+
+/// A client that opens a TCP connection and never sends a ClientHello, or
+/// one that finishes TLS and never sends the upgrade request, must not stop
+/// a later client from being accepted.
+#[tokio::test]
+async fn a_stalled_connection_does_not_block_a_real_client() {
+    let ca = TestCa::new("Test CA");
+    let server_cert = ca.issue_server_cert("localhost", &["localhost"]);
+    let stalled_cert = ca.issue_client_cert("stalled", &["alpha"]);
+    let alice_cert = ca.issue_client_cert("alice", &["alpha"]);
+
+    let tls_config = TlsConfig::from_pem(&server_cert.cert_pem, &server_cert.key_pem, &ca.cert_pem)
+        .expect("tls config");
+    let listener =
+        WsListener::bind("127.0.0.1:0".parse().expect("addr"), &tls_config).expect("bind");
+    let bound_addr = listener.local_addr().expect("local addr");
+
+    // One connection that sends nothing at all.
+    let _idle_tcp = tokio::net::TcpStream::connect(bound_addr)
+        .await
+        .expect("tcp connect");
+    // One that completes TLS and then never sends the HTTP upgrade. Its
+    // handshake only runs while `accept` is polled, so it runs in a task.
+    let stalled_tls =
+        build_client_tls_config(&stalled_cert.cert_pem, &stalled_cert.key_pem, &ca.cert_pem);
+    let stalled = tokio::spawn(async move {
+        let tcp = tokio::net::TcpStream::connect(bound_addr)
+            .await
+            .expect("tcp connect");
+        let _tls = tokio_rustls::TlsConnector::from(Arc::new(stalled_tls))
+            .connect("localhost".try_into().expect("server name"), tcp)
+            .await
+            .expect("tls connect");
+        std::future::pending::<()>().await;
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    let alice_tls =
+        build_client_tls_config(&alice_cert.cert_pem, &alice_cert.key_pem, &ca.cert_pem);
+    let client = tokio::spawn(async move {
+        // Start after the stalled client has reached the upgrade step.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let _ws = ws_connect(bound_addr, &alice_tls).await;
+        std::future::pending::<()>().await;
+    });
+
+    let session = tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+        .await
+        .expect("a stalled connection held up accept()")
+        .expect("accept");
+    assert_eq!(&*session.identity().cn, "alice");
+    client.abort();
+    stalled.abort();
+}

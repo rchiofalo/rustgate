@@ -10,8 +10,8 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use bytes::Bytes;
-use futures::{SinkExt, StreamExt};
+use bytes::{Bytes, BytesMut};
+use futures::StreamExt;
 use rustgate_archive as archive;
 use rustgate_core::codec::Codec;
 use rustgate_core::constants::{READ_TIMEOUT, WRITE_TIMEOUT};
@@ -26,7 +26,7 @@ use rustgate_router::{RecipientClass, ReplayFilter, Router, SessionHandle, Throt
 use rustgate_tls::AuthenticatedSession;
 use rustgate_transport::FramedCodec;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
-use tokio_util::codec::{FramedRead, FramedWrite};
+use tokio_util::codec::{Encoder, FramedRead};
 
 use crate::cli::Framing;
 #[cfg(feature = "metrics")]
@@ -681,14 +681,14 @@ async fn read_loop(
 /// Uses biased `tokio::select!` to always drain the priority channel
 /// (Position and Alert messages) before processing normal messages.
 async fn write_loop(
-    writer: rustgate_tls::SessionWriter,
+    mut writer: impl tokio::io::AsyncWrite + Unpin,
     mut priority_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
     mut normal_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
     codec: &dyn Codec,
     mut delta_encoder: Option<DeltaEncoder>,
     #[cfg(feature = "metrics")] bucket: String,
 ) -> std::io::Result<()> {
-    let mut framed = FramedWrite::new(writer, FramedCodec::try_from_strategy(&codec.framing())?);
+    let mut framer = FramedCodec::try_from_strategy(&codec.framing())?;
 
     let mut priority_open = true;
     let mut normal_open = true;
@@ -714,7 +714,19 @@ async fn write_loop(
             },
         };
 
-        let encoded = codec.encode_payload(&msg)?;
+        // A message this session's codec cannot represent (for example
+        // non-CoT bytes on a protobuf session) is skipped: ending the
+        // session would let one such message disconnect every recipient.
+        let encoded = match codec.encode_payload(&msg) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                tracing::debug!(
+                    error = %e,
+                    "outbound message cannot be encoded for this session; skipped"
+                );
+                continue;
+            }
+        };
         let wire_bytes = match delta_encoder.as_mut() {
             Some(enc) => match apply_delta(enc, &encoded) {
                 DeltaDispatch::Send(bytes) => bytes,
@@ -722,25 +734,61 @@ async fn write_loop(
             },
             None => encoded,
         };
+        let Some(frame) = frame_payload(&mut framer, &wire_bytes) else {
+            continue;
+        };
         #[cfg(feature = "metrics")]
         if let Some(c) = metrics::per_identity_bytes_sent() {
             c.with_label_values(&[bucket.as_str()])
                 .inc_by(wire_bytes.len() as u64);
         }
-        let send_fut = framed.send(tokio_util::bytes::BytesMut::from(wire_bytes.as_ref()));
-
-        match tokio::time::timeout(WRITE_TIMEOUT, send_fut).await {
-            Ok(result) => result?,
-            Err(_) => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "write timeout: slow consumer",
-                ));
-            }
-        }
+        write_frame(&mut writer, &frame).await?;
     }
 
     Ok(())
+}
+
+/// Frame `payload` for the wire, or `None` when this session's framing
+/// cannot carry it: a payload over the length prefix's cap, or bytes the
+/// MAVLink framer refuses, such as CoT routed to a MAVLink client.
+///
+/// Skipped rather than fatal, like a payload the codec cannot encode: one
+/// such message would otherwise disconnect every recipient using this
+/// framing. Each frame goes into a fresh buffer, so a refused message
+/// leaves nothing behind to be written.
+fn frame_payload(framer: &mut FramedCodec, payload: &[u8]) -> Option<BytesMut> {
+    let mut frame = BytesMut::new();
+    match framer.encode(BytesMut::from(payload), &mut frame) {
+        Ok(()) => Some(frame),
+        Err(e) => {
+            tracing::debug!(
+                error = %e,
+                "outbound message cannot be framed for this session; skipped"
+            );
+            None
+        }
+    }
+}
+
+/// Write one frame and flush it, failing after [`WRITE_TIMEOUT`] so a
+/// client that stops reading is disconnected as a slow consumer.
+async fn write_frame(
+    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
+    frame: &[u8],
+) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+
+    let write = async {
+        writer.write_all(frame).await?;
+        writer.flush().await
+    };
+    match tokio::time::timeout(WRITE_TIMEOUT, write).await {
+        Ok(result) => result,
+        Err(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "write timeout: slow consumer",
+        )),
+    }
 }
 
 /// Outcome of feeding an outbound payload through the delta encoder.
@@ -1073,8 +1121,8 @@ async fn run_plaintext_session_loops<P: NatsPublish>(
         msg_builder = msg_builder.with_default_classification(default.clone());
     }
 
-    let write_framed_codec = FramedCodec::try_from_strategy(&codec.framing())?;
-    let mut framed_write = FramedWrite::new(writer, write_framed_codec);
+    let mut write_framer = FramedCodec::try_from_strategy(&codec.framing())?;
+    let mut writer = writer;
 
     tokio::select! {
         r = async {
@@ -1196,7 +1244,17 @@ async fn run_plaintext_session_loops<P: NatsPublish>(
                         }
                     },
                 };
-                let encoded = codec.encode_payload(&msg)?;
+                // Skipped rather than fatal, as in the TLS write loop.
+                let encoded = match codec.encode_payload(&msg) {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        tracing::debug!(
+                            error = %e,
+                            "outbound message cannot be encoded for this session; skipped"
+                        );
+                        continue;
+                    }
+                };
                 let wire_bytes = match plaintext_delta_encoder.as_mut() {
                     Some(enc) => match apply_delta(enc, &encoded) {
                         DeltaDispatch::Send(b) => b,
@@ -1204,16 +1262,10 @@ async fn run_plaintext_session_loops<P: NatsPublish>(
                     },
                     None => encoded,
                 };
-                let send_fut = framed_write.send(tokio_util::bytes::BytesMut::from(wire_bytes.as_ref()));
-                match tokio::time::timeout(WRITE_TIMEOUT, send_fut).await {
-                    Ok(result) => result?,
-                    Err(_) => {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
-                            "write timeout: slow consumer",
-                        ));
-                    }
-                }
+                let Some(frame) = frame_payload(&mut write_framer, &wire_bytes) else {
+                    continue;
+                };
+                write_frame(&mut writer, &frame).await?;
             }
             Ok(())
         } => r,
@@ -1310,6 +1362,132 @@ mod tests {
             !codec_is_xml(&codec),
             "RawLengthPrefixedCodec is not XML — delta encoder must skip"
         );
+    }
+
+    // -----------------------------------------------------------------
+    // write_loop
+    // -----------------------------------------------------------------
+
+    /// Passes payloads through, but refuses any starting with `bad`, as a
+    /// protobuf codec refuses payloads that are not CoT. Frames with the
+    /// given strategy.
+    #[derive(Debug)]
+    struct PickyCodec(rustgate_core::protocol::FramingStrategy);
+
+    impl Codec for PickyCodec {
+        fn protocol_id(&self) -> &str {
+            "picky"
+        }
+
+        fn framing(&self) -> rustgate_core::protocol::FramingStrategy {
+            self.0.clone()
+        }
+
+        fn decode_payload(&self, frame: bytes::BytesMut) -> std::io::Result<Bytes> {
+            Ok(frame.freeze())
+        }
+
+        fn encode_payload(&self, msg: &RoutableMessage) -> std::io::Result<Bytes> {
+            if msg.payload.starts_with(b"bad") {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "not representable",
+                ));
+            }
+            Ok(msg.payload.clone())
+        }
+
+        fn detect(&self, _prefix: &[u8]) -> f32 {
+            0.0
+        }
+    }
+
+    fn routed(payload: &'static [u8]) -> rustgate_router::RoutedMessage {
+        let source = Identity::new(
+            "sender".into(),
+            "fp".into(),
+            std::collections::BTreeSet::new(),
+        )
+        .unwrap();
+        rustgate_router::RoutedMessage::new(Arc::new(RoutableMessage {
+            source,
+            destination: rustgate_core::message::Destination::Broadcast,
+            payload: Bytes::from_static(payload),
+            metadata: rustgate_core::message::Metadata::new(
+                std::time::SystemTime::now(),
+                "test".into(),
+                rustgate_core::message::MessageType::Other("test".into()),
+            ),
+            entity: None,
+        }))
+    }
+
+    /// A message the session's codec cannot encode is skipped and later
+    /// messages still go out; it used to end the session, so one such
+    /// message disconnected every recipient using that codec.
+    #[tokio::test]
+    async fn write_loop_skips_a_message_its_codec_cannot_encode() {
+        use tokio::io::AsyncReadExt;
+
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (priority_tx, priority_rx) = mpsc::channel(4);
+        let (normal_tx, normal_rx) = mpsc::channel(4);
+        normal_tx.send(routed(b"bad payload")).await.unwrap();
+        normal_tx.send(routed(b"good payload")).await.unwrap();
+        drop(normal_tx);
+        drop(priority_tx);
+
+        write_loop(
+            server,
+            priority_rx,
+            normal_rx,
+            &PickyCodec(rustgate_core::protocol::FramingStrategy::LineDelimited),
+            None,
+            #[cfg(feature = "metrics")]
+            String::new(),
+        )
+        .await
+        .expect("an unencodable message must not end the session");
+
+        let mut out = Vec::new();
+        let mut client = client;
+        client.read_to_end(&mut out).await.unwrap();
+        assert_eq!(out, b"good payload\n");
+    }
+
+    /// Likewise for a message the session's framing cannot carry: here one
+    /// longer than a one-byte length prefix allows.
+    #[tokio::test]
+    async fn write_loop_skips_a_message_its_framing_cannot_carry() {
+        use tokio::io::AsyncReadExt;
+
+        static LONG: [u8; 300] = [b'x'; 300];
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (priority_tx, priority_rx) = mpsc::channel(4);
+        let (normal_tx, normal_rx) = mpsc::channel(4);
+        normal_tx.send(routed(&LONG)).await.unwrap();
+        normal_tx.send(routed(b"ok")).await.unwrap();
+        drop(normal_tx);
+        drop(priority_tx);
+
+        write_loop(
+            server,
+            priority_rx,
+            normal_rx,
+            &PickyCodec(rustgate_core::protocol::FramingStrategy::LengthPrefixed {
+                header_size: rustgate_core::protocol::HeaderSize::One,
+            }),
+            None,
+            #[cfg(feature = "metrics")]
+            String::new(),
+        )
+        .await
+        .expect("an unframeable message must not end the session");
+
+        let mut out = Vec::new();
+        let mut client = client;
+        client.read_to_end(&mut out).await.unwrap();
+        assert_eq!(out, [&[2u8][..], b"ok"].concat());
     }
 
     // -----------------------------------------------------------------

@@ -64,7 +64,7 @@ pub use extract::{
 };
 pub use listener::{
     DEFAULT_MAX_HANDSHAKES, DEFAULT_MAX_HANDSHAKES_PER_IP, OnHandshakeError, OnHandshakeRefused,
-    TlsListener,
+    TlsListener, accept_with_permit,
 };
 pub use plaintext::{PlaintextIdentityConfig, PlaintextListener, PlaintextSession};
 pub use session::{AuthenticatedSession, SessionReader, SessionWriter};
