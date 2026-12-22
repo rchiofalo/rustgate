@@ -34,6 +34,7 @@ pub mod egress;
 pub mod filter;
 pub mod interceptor;
 pub mod obligations;
+pub mod outbox;
 pub mod quota;
 pub mod repeater;
 pub mod replay;
@@ -52,6 +53,7 @@ pub use dedup::{
 pub use egress::{EgressEnvelope, EgressError, RecipientClass};
 pub use filter::{GeoBounds, MessageFilter};
 pub use interceptor::{InterceptorContext, InterceptorVerdict, MessageInterceptor};
+pub use outbox::{LIVE_BUFFER_DURING_BACKLOG, Outgoing, SessionBacklog, SessionOutbox};
 pub use quota::{
     DEFAULT_TENANT_KEY, OnTenantThroughputConsumed, OnTenantThroughputRejection, QuotaConfig,
     TenantQuota, TenantQuotaTracker, TenantThroughputRejection,

@@ -204,6 +204,7 @@ flowchart LR
   c_m_20_lib_20_filter["filter"]
   c_m_20_lib_20_interceptor["interceptor"]
   c_m_20_lib_20_obligations["obligations"]
+  c_m_20_lib_20_outbox["outbox"]
   c_m_20_lib_20_quota["quota"]
   c_m_20_lib_20_repeater["repeater"]
   c_m_20_lib_20_replay["replay"]
@@ -219,6 +220,7 @@ flowchart LR
   c_m_20_lib_20_ --> c_m_20_lib_20_filter
   c_m_20_lib_20_ --> c_m_20_lib_20_interceptor
   c_m_20_lib_20_ --> c_m_20_lib_20_obligations
+  c_m_20_lib_20_ --> c_m_20_lib_20_outbox
   c_m_20_lib_20_ --> c_m_20_lib_20_quota
   c_m_20_lib_20_ --> c_m_20_lib_20_repeater
   c_m_20_lib_20_ --> c_m_20_lib_20_replay
@@ -233,6 +235,7 @@ flowchart LR
   c_m_20_lib_20_ -.-> c_m_20_lib_20_egress
   c_m_20_lib_20_ -.-> c_m_20_lib_20_filter
   c_m_20_lib_20_ -.-> c_m_20_lib_20_interceptor
+  c_m_20_lib_20_ -.-> c_m_20_lib_20_outbox
   c_m_20_lib_20_ -.-> c_m_20_lib_20_quota
   c_m_20_lib_20_ -.-> c_m_20_lib_20_repeater
   c_m_20_lib_20_ -.-> c_m_20_lib_20_replay
@@ -241,6 +244,7 @@ flowchart LR
   c_m_20_lib_20_ -.-> c_m_20_lib_20_throttle
   c_m_20_lib_20_dedup -.-> c_m_20_lib_20_replay
   c_m_20_lib_20_egress -.-> c_m_20_lib_20_obligations
+  c_m_20_lib_20_outbox -.-> c_m_20_lib_20_router
   c_m_20_lib_20_revocation__sweep -.-> c_m_20_lib_20_router
   c_m_20_lib_20_router -.-> c_m_20_lib_20_acl
   c_m_20_lib_20_router -.-> c_m_20_lib_20_cache
@@ -251,7 +255,7 @@ flowchart LR
   c_m_20_lib_20_router -.-> c_m_20_lib_20_obligations
   c_m_20_lib_20_router -.-> c_m_20_lib_20_quota
   c_m_20_lib_20_router -.-> c_m_20_lib_20_store__forward
-  class c_m_20_lib_20_,c_m_20_lib_20_acl,c_m_20_lib_20_cache,c_m_20_lib_20_dedup,c_m_20_lib_20_egress,c_m_20_lib_20_filter,c_m_20_lib_20_interceptor,c_m_20_lib_20_obligations,c_m_20_lib_20_quota,c_m_20_lib_20_repeater,c_m_20_lib_20_replay,c_m_20_lib_20_revocation__sweep,c_m_20_lib_20_router,c_m_20_lib_20_store__forward,c_m_20_lib_20_throttle,c_m_20_lib_20_cjadc2 routing
+  class c_m_20_lib_20_,c_m_20_lib_20_acl,c_m_20_lib_20_cache,c_m_20_lib_20_dedup,c_m_20_lib_20_egress,c_m_20_lib_20_filter,c_m_20_lib_20_interceptor,c_m_20_lib_20_obligations,c_m_20_lib_20_outbox,c_m_20_lib_20_quota,c_m_20_lib_20_repeater,c_m_20_lib_20_replay,c_m_20_lib_20_revocation__sweep,c_m_20_lib_20_router,c_m_20_lib_20_store__forward,c_m_20_lib_20_throttle,c_m_20_lib_20_cjadc2 routing
   class c_m_20_lib_20_cjadc2 gated
   linkStyle default stroke:#8a939b,stroke-width:1px
 ```
@@ -260,7 +264,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-336 functions in 16 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+358 functions in 17 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -434,6 +438,30 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
+<summary><code>outbox</code> (<code>src/outbox.rs</code>): 16 functions</summary>
+
+| Function | Kind | Belongs to | Visibility | Description |
+|---|---|---|---|---|
+| [`from_deliveries`](src/outbox.rs) | method | `SessionBacklog` | pub | A backlog of already-filtered deliveries, treated as queued messages. |
+| [`len`](src/outbox.rs) | method | `SessionBacklog` | pub | Number of messages in the backlog. |
+| [`is_empty`](src/outbox.rs) | method | `SessionBacklog` | pub | Whether the backlog is empty. |
+| [`messages`](src/outbox.rs) | method | `SessionBacklog` | pub | The messages in the order they will be written. |
+| [`message`](src/outbox.rs) | method | `Outgoing` | pub | The message to write. |
+| [`delivered`](src/outbox.rs) | method | `Outgoing` | pub | Record that the message was written. |
+| [`fmt`](src/outbox.rs) | trait impl method | `Debug for SessionOutbox` | trait |  |
+| [`new`](src/outbox.rs) | method | `SessionOutbox` | pub | An outbox over `backlog` and the receiving ends of the session's channels. |
+| [`next`](src/outbox.rs) | async method | `SessionOutbox` | pub | The next message to write, or `None` once both channels are closed and everything buffered has been handed out. |
+| [`close`](src/outbox.rs) | method | `SessionOutbox` | pub | Stop accepting live messages, for a final flush. |
+| [`try_next_live`](src/outbox.rs) | method | `SessionOutbox` | pub | A live message that is already waiting, if any. |
+| [`live_message`](src/outbox.rs) | method | `SessionOutbox` | private |  |
+| [`buffer_live`](src/outbox.rs) | method | `SessionOutbox` | private | Move waiting live messages into the buffer, priority first, up to `LIVE_BUFFER_DURING_BACKLOG`. |
+| [`try_take`](src/outbox.rs) | method | `SessionOutbox` | private |  |
+| [`discard_backlog`](src/outbox.rs) | method | `SessionOutbox` | private | Drop what is left of the backlog, logging how many queued messages that loses. |
+| [`drop`](src/outbox.rs) | trait impl method | `Drop for SessionOutbox` | trait |  |
+
+</details>
+
+<details>
 <summary><code>quota</code> (<code>src/quota.rs</code>): 25 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
@@ -523,7 +551,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>router</code> (<code>src/router.rs</code>): 133 functions</summary>
+<summary><code>router</code> (<code>src/router.rs</code>): 136 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -543,6 +571,7 @@ No functions: this module only declares types, constants or child modules.
 | [`from`](src/router.rs) | trait impl method | `From<Arc<RoutableMessage>> for RoutedMessage` | trait |  |
 | [`message`](src/router.rs) | method | `PendingDelivery` | pub | Borrow the underlying `RoutableMessage` without consuming. |
 | [`into_parts`](src/router.rs) | method | `PendingDelivery` | pub | Consume the pending delivery, returning the envelope and a deferred-audit handle. |
+| [`none`](src/router.rs) | method | `PendingAudit` | pub(crate) | A handle that emits nothing. |
 | [`emit_on_delivered`](src/router.rs) | method | `PendingAudit` | pub | Emit the `authz.classified_delivery` audit record. |
 | [`fmt`](src/router.rs) | trait impl method | `Debug for ClassifiedAuditCtx` | trait |  |
 | [`new`](src/router.rs) | method | `SessionHandle` | pub | Create a new session handle with dual priority channels. |
@@ -644,11 +673,13 @@ No functions: this module only declares types, constants or child modules.
 | [`prepare_egress_envelope_for_sink`](src/router.rs) | method | `Router` | pub | Render the per-sink egress envelope for an already-routed message. |
 | [`plan_cjadc2_routing`](src/router.rs) | method | `Router` | pub | CJADC2 multi-domain routing fan-out (closes #853). (`cfg(feature = "cjadc2")`) |
 | [`route_inner`](src/router.rs) | async method | `Router` | private | Inner routing logic, separated so `Self::route_for_egress` can attach a `#[tracing::instrument]` span at the entry boundary without bloating `route_inner`'s already-large body. |
-| [`drain_offline_messages`](src/router.rs) | async method | `Router` | pub | Drain any messages persisted for this CN while it was disconnected. |
+| [`drain_offline_messages`](src/router.rs) | async method | `Router` | pub | Drain every message persisted for this CN while it was disconnected, whatever tenant queued it. |
 | [`drain_offline_messages_for_identity`](src/router.rs) | async method | `Router` | pub | Tenant-aware drain (closes #859): drain only entries whose stored tenant tag matches the connecting client's tenant. |
 | [`drain_offline_messages_for_tenant`](src/router.rs) | async method | `Router` | private |  |
 | [`filter_offline_messages`](src/router.rs) | method | `Router` | pub | Filter drained offline messages through the current ACL and authz policies, re-checking authorization at delivery time to prevent stale permissions from the time of storage. |
-| [`replay_positions`](src/router.rs) | async method | `Router` | pub | Replay cached positions to a newly connected session. |
+| [`session_backlog`](src/router.rs) | async method | `Router` | pub | Collect everything a newly registered session must receive before live traffic: its offline queue, then the cached positions it may see. |
+| [`replay_positions`](src/router.rs) | method | `Router` | pub | Replay cached positions to a session by sending them on its channels. |
+| [`position_replay`](src/router.rs) | method | `Router` | private | Cached positions a newly connected session may receive. |
 | [`session_count`](src/router.rs) | async method | `Router` | pub | Returns the number of currently registered sessions. |
 | [`disconnect_client`](src/router.rs) | async method | `Router` | pub | Force-disconnect a single client by CN. |
 | [`close_all_session_senders`](src/router.rs) | async method | `Router` | pub | Close all outbound session channels so writer tasks observe `None` after draining whatever is already queued. |
@@ -664,7 +695,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>store_forward</code> (<code>src/store_forward.rs</code>): 37 functions</summary>
+<summary><code>store_forward</code> (<code>src/store_forward.rs</code>): 40 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -696,6 +727,9 @@ No functions: this module only declares types, constants or child modules.
 | [`get_str`](src/store_forward.rs) | fn |  | private |  |
 | [`put_identity`](src/store_forward.rs) | fn |  | private |  |
 | [`get_identity`](src/store_forward.rs) | fn |  | private |  |
+| [`put_bytes32`](src/store_forward.rs) | fn |  | private | Write `bytes` with a u32 length prefix. |
+| [`get_bytes32`](src/store_forward.rs) | fn |  | private | Read a field written by `put_bytes32`. |
+| [`get_opt_str`](src/store_forward.rs) | fn |  | private | Read a string field in which empty means none. |
 | [`encode`](src/store_forward.rs) | fn |  | pub | Encode a `RoutableMessage` together with its admission timestamp to the on-disk envelope format. |
 | [`decode`](src/store_forward.rs) | fn |  | pub | Decode an envelope produced by `encode`. |
 | [`unix_now_ms`](src/store_forward.rs) | fn |  | private | Current Unix milliseconds (saturating to 0 on clocks before the epoch). |

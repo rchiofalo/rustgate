@@ -4275,3 +4275,174 @@ async fn mqtt_publish_does_not_loop_back_to_mqtt_subscriber_via_nats() {
 
     server.shutdown();
 }
+
+// ---------------------------------------------------------------------------
+// Store-and-forward queue
+// ---------------------------------------------------------------------------
+
+/// Queue `payload` for the offline callsign `to`, the way a CoT
+/// `<dest callsign>` message is routed.
+async fn queue_for(router: &Router, tenant: Option<&str>, to: &str, payload: String) {
+    use rustgate_core::identity::Identity;
+    use rustgate_core::message::{Destination, MessageType, Metadata, RoutableMessage};
+
+    let from = Identity::plaintext("alice".into(), Default::default()).unwrap();
+    let from = match tenant {
+        Some(t) => from.with_tenant(t),
+        None => from,
+    };
+    router
+        .route(RoutableMessage {
+            source: from,
+            destination: Destination::Direct(
+                Identity::plaintext(to.into(), Default::default()).unwrap(),
+            ),
+            payload: bytes::Bytes::from(payload),
+            metadata: Metadata::new(
+                std::time::SystemTime::now(),
+                "cot".into(),
+                MessageType::Chat,
+            ),
+            entity: None,
+        })
+        .await;
+}
+
+async fn wait_for_depth(queue: &rustgate_router::ClientQueue, cn: &str, depth: u64) {
+    for _ in 0..500 {
+        if queue.stats(cn).depth == depth {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("queue for {cn} never reached {depth}");
+}
+
+/// Connect with `cert` and return the stream after a successful CONNACK.
+async fn connect_v5(
+    server: &TestServer,
+    ca: &TestCa,
+    cert: &rustgate_test_utils::certs::TestCert,
+    buf: &mut BytesMut,
+) -> tokio_rustls::client::TlsStream<tokio::net::TcpStream> {
+    let tls = build_client_tls_config(&cert.cert_pem, &cert.key_pem, &ca.cert_pem);
+    let mut stream = mqtt_connect(server.addr, &tls).await;
+    let connect = mqttbytes::v5::Connect::new("bob-client");
+    write_v5_packet(&mut stream, &mqttbytes::v5::Packet::Connect(connect)).await;
+    match read_v5_packet(&mut stream, buf).await {
+        mqttbytes::v5::Packet::ConnAck(ack) => {
+            assert_eq!(ack.code, mqttbytes::v5::ConnectReturnCode::Success);
+        }
+        other => panic!("expected CONNACK, got {other:?}"),
+    }
+    stream
+}
+
+async fn next_publish_payload(
+    stream: &mut tokio_rustls::client::TlsStream<tokio::net::TcpStream>,
+    buf: &mut BytesMut,
+) -> Vec<u8> {
+    let packet = tokio::time::timeout(Duration::from_secs(5), read_v5_packet(stream, buf))
+        .await
+        .expect("timed out waiting for a PUBLISH");
+    match packet {
+        mqttbytes::v5::Packet::Publish(p) => p.payload.to_vec(),
+        other => panic!("expected PUBLISH, got {other:?}"),
+    }
+}
+
+fn router_with_queue() -> (
+    Arc<Router>,
+    Arc<rustgate_router::ClientQueue>,
+    tempfile::TempDir,
+) {
+    let dir = tempfile::TempDir::new().unwrap();
+    let queue =
+        Arc::new(rustgate_router::ClientQueue::open_with_wipe(dir.path(), 16 << 20).unwrap());
+    let router = Arc::new(Router::new().with_client_queue(Arc::clone(&queue)));
+    (router, queue, dir)
+}
+
+/// A client that reconnects to more queued messages than its session
+/// channels hold receives all of them, in order.
+#[tokio::test]
+async fn reconnect_delivers_a_long_offline_queue() {
+    let ca = TestCa::new("MQTT Test CA");
+    let (router, queue, _dir) = router_with_queue();
+    for i in 0..100 {
+        queue_for(&router, None, "bob", format!("m{i}")).await;
+    }
+    wait_for_depth(&queue, "bob", 100).await;
+    let server = TestServer::new(&ca, router, None);
+
+    let mut buf = BytesMut::new();
+    let cert = ca.issue_client_cert("bob", &["alpha"]);
+    let mut stream = connect_v5(&server, &ca, &cert, &mut buf).await;
+    for i in 0..100 {
+        assert_eq!(
+            next_publish_payload(&mut stream, &mut buf).await,
+            format!("m{i}").into_bytes()
+        );
+    }
+    server.shutdown();
+}
+
+/// A client only receives queued messages sent from its own tenant.
+#[tokio::test]
+async fn reconnect_skips_other_tenants_queued_messages() {
+    let ca = TestCa::new("MQTT Test CA");
+    let (router, queue, _dir) = router_with_queue();
+    queue_for(&router, Some("globex"), "bob", "globex".into()).await;
+    queue_for(&router, Some("acme"), "bob", "acme".into()).await;
+    wait_for_depth(&queue, "bob", 2).await;
+    let server = TestServer::new(&ca, router, None);
+
+    let mut buf = BytesMut::new();
+    let cert =
+        ca.issue_client_cert_with_attrs("bob", &["alpha"], None, Some("acme"), None, &[], &[]);
+    let mut stream = connect_v5(&server, &ca, &cert, &mut buf).await;
+    assert_eq!(next_publish_payload(&mut stream, &mut buf).await, b"acme");
+    assert_no_packet(&mut stream, &mut buf, Duration::from_secs(1)).await;
+    assert_eq!(queue.stats("bob").depth, 1);
+    server.shutdown();
+}
+
+/// Response packets are not held behind a long backlog: a PINGREQ sent
+/// while the backlog is still being written is answered before it ends.
+#[tokio::test]
+async fn pingresp_is_not_held_behind_the_backlog() {
+    let ca = TestCa::new("MQTT Test CA");
+    let (router, queue, _dir) = router_with_queue();
+    // About 3 MB, more than the socket buffers hold, so the backlog
+    // cannot finish before the client starts reading.
+    let filler = "x".repeat(10_000);
+    for i in 0..300 {
+        queue_for(&router, None, "bob", format!("{i:04}{filler}")).await;
+    }
+    wait_for_depth(&queue, "bob", 300).await;
+    let server = TestServer::new(&ca, router, None);
+
+    let mut buf = BytesMut::new();
+    let cert = ca.issue_client_cert("bob", &["alpha"]);
+    let mut stream = connect_v5(&server, &ca, &cert, &mut buf).await;
+    write_v5_packet(&mut stream, &mqttbytes::v5::Packet::PingReq).await;
+
+    let mut publishes = 0;
+    let mut pingresp_after = None;
+    while publishes < 300 {
+        let packet = tokio::time::timeout(
+            Duration::from_secs(10),
+            read_v5_packet(&mut stream, &mut buf),
+        )
+        .await
+        .expect("timed out reading the backlog");
+        match packet {
+            mqttbytes::v5::Packet::Publish(_) => publishes += 1,
+            mqttbytes::v5::Packet::PingResp => pingresp_after = Some(publishes),
+            other => panic!("unexpected packet {other:?}"),
+        }
+    }
+    let after = pingresp_after.expect("no PINGRESP during the backlog");
+    assert!(after < 300, "PINGRESP waited for the whole backlog");
+    server.shutdown();
+}

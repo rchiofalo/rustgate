@@ -739,7 +739,7 @@ async fn position_cache_replay() {
     let (aptx, antx, _aprx, _anrx) = make_channels(16);
     let alice_handle = SessionHandle::new(alice.clone(), aptx, antx);
     let _ = router.register(alice_handle.clone()).await;
-    router.replay_positions(&alice_handle).await;
+    router.replay_positions(&alice_handle);
 
     // Alice sends a position message (broadcast)
     let position_msg = RoutableMessage {
@@ -758,7 +758,7 @@ async fn position_cache_replay() {
     let (bptx, bntx, mut bprx, _bnrx) = make_channels(16);
     let bob_handle = SessionHandle::new(bob.clone(), bptx, bntx);
     let _ = router.register(bob_handle.clone()).await;
-    router.replay_positions(&bob_handle).await;
+    router.replay_positions(&bob_handle);
 
     // Bob should receive Alice's cached position on priority channel
     let got = bprx.try_recv().expect("bob should receive cached position");
@@ -830,7 +830,7 @@ async fn position_cache_replaces_old() {
     let (bptx, bntx, mut bprx, _bnrx) = make_channels(16);
     let bob_handle = SessionHandle::new(bob.clone(), bptx, bntx);
     let _ = router.register(bob_handle.clone()).await;
-    router.replay_positions(&bob_handle).await;
+    router.replay_positions(&bob_handle);
 
     let got = bprx.try_recv().expect("bob should receive cached position");
     assert_eq!(got.payload.as_ref(), b"pos2");

@@ -109,14 +109,14 @@ fn replay_positions_emits_audit_on_rate_limit() {
         let (ptx, prx) = mpsc::channel(16);
         let (ntx, nrx) = mpsc::channel(16);
         let handle = SessionHandle::new(bob.clone(), ptx, ntx);
-        router.replay_positions(&handle).await; // consumes the only token
+        router.replay_positions(&handle); // consumes the only token
         drop(prx);
         drop(nrx);
 
         let (ptx2, prx2) = mpsc::channel(16);
         let (ntx2, nrx2) = mpsc::channel(16);
         let handle2 = SessionHandle::new(bob.clone(), ptx2, ntx2);
-        router.replay_positions(&handle2).await; // shed → audited
+        router.replay_positions(&handle2); // shed → audited
         drop(prx2);
         drop(nrx2);
     });

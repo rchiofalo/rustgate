@@ -620,7 +620,7 @@ async fn position_replay_applies_mask_point_obligation() {
     ));
     let (ptx_b, ntx_b, mut prx_b, _nb) = channels();
     let bob_handle = SessionHandle::new(bob.clone(), ptx_b, ntx_b);
-    router.replay_positions(&bob_handle).await;
+    router.replay_positions(&bob_handle);
 
     let got = prx_b.try_recv().expect("bob should receive replay");
     let s = std::str::from_utf8(&got.payload).expect("masked payload is valid UTF-8");

@@ -1873,8 +1873,8 @@ pub fn store_forward_drained(
 /// is the number actually replayed (zero when the bucket was empty,
 /// non-zero when a partial replay was permitted before exhaustion).
 ///
-/// Emitted on the deny path of `Router::replay_positions` so a SIEM can
-/// see clients that are flap-looping and driving the authz engine via
+/// Emitted when the router's position replay on connect is refused, so a
+/// SIEM can see clients that are flap-looping and driving the authz engine via
 /// uncapped reconnect-driven re-evaluation. The bucket key is the CN —
 /// per-CN isolation means one noisy client cannot starve replay for
 /// others.

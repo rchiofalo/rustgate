@@ -22,7 +22,9 @@ use rustgate_core::message::Destination;
 use rustgate_core::message::RoutableMessage;
 use rustgate_cot::MessageBuilder;
 use rustgate_cot::delta::{DeltaEncoder, DeltaOutput};
-use rustgate_router::{RecipientClass, ReplayFilter, Router, SessionHandle, ThrottleConfig};
+use rustgate_router::{
+    RecipientClass, ReplayFilter, Router, SessionHandle, SessionOutbox, ThrottleConfig,
+};
 use rustgate_tls::AuthenticatedSession;
 use rustgate_transport::FramedCodec;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
@@ -195,32 +197,6 @@ pub(crate) async fn handle_session<P: NatsPublish + Send + Sync + 'static>(
 
     tracing::info!(cn = %hash_cn(&cn), peer = %peer_addr, session_id = session_id, "connected");
     crate::audit::client_connected(&cn, peer_addr, &identity.fingerprint, session_id);
-    // Drain any messages persisted while this CN was offline BEFORE
-    // registering the handle — otherwise live traffic routed between
-    // `register` and the drain would slip ahead of the queued
-    // messages, breaking FIFO across the reconnect boundary.
-    // Tenant-aware drain (closes #859): only entries whose stored
-    // tenant matches this connecting client's tenant are returned.
-    // Cross-tenant queue entries remain in storage for the rightful
-    // owner's reconnect, preventing data leakage across tenant
-    // boundaries.
-    let buffered_offline = deps
-        .router
-        .drain_offline_messages_for_identity(&identity)
-        .await;
-    let before = buffered_offline.len();
-    let buffered_offline = deps
-        .router
-        .filter_offline_messages(&identity, buffered_offline);
-    let filtered = before - buffered_offline.len();
-    if filtered > 0 {
-        tracing::info!(
-            cn = %hash_cn(&cn),
-            filtered,
-            delivered = buffered_offline.len(),
-            "filtered offline messages through current ACL/authz policy"
-        );
-    }
     if !deps.router.register(handle.clone()).await {
         #[cfg(feature = "metrics")]
         if let Some(ref tenant) = identity.tenant {
@@ -232,35 +208,6 @@ pub(crate) async fn handle_session<P: NatsPublish + Send + Sync + 'static>(
         crate::audit::connection_rejected(peer_addr, "tenant quota exceeded");
         return;
     }
-    for pending in buffered_offline {
-        let (msg, audit) = pending.into_parts();
-        if handle.send(Arc::new(msg)).await.is_err() {
-            // Send failed — drop `audit` without emitting so the
-            // drain-path `authz.classified_delivery` count matches
-            // on-the-wire deliveries exactly.
-            break;
-        }
-        audit.emit_on_delivered();
-    }
-    // Re-drain to close the drain→register race (#1509). A `Direct` message
-    // routed to this CN *after* the first drain but *before* `register`
-    // completed was persisted to the offline queue with no live session to
-    // receive it, so it would otherwise sit until the next reconnect. Now
-    // that the session is registered, a second drain delivers it in order
-    // before the session loop starts. Empty (cheap) under normal operation.
-    let regap = deps
-        .router
-        .drain_offline_messages_for_identity(&identity)
-        .await;
-    let regap = deps.router.filter_offline_messages(&identity, regap);
-    for pending in regap {
-        let (msg, audit) = pending.into_parts();
-        if handle.send(Arc::new(msg)).await.is_err() {
-            break;
-        }
-        audit.emit_on_delivered();
-    }
-    deps.router.replay_positions(&handle).await;
 
     // justification: both halves need `mut` only when the `proto` feature is
     // on (protocol negotiation reads+writes the first handshake frames).
@@ -312,6 +259,15 @@ pub(crate) async fn handle_session<P: NatsPublish + Send + Sync + 'static>(
         _ => (deps.codec.clone(), tokio_util::bytes::BytesMut::new()),
     };
 
+    // Queued messages and replayed positions, written before any live
+    // message. Drained only once negotiation has succeeded, so a failed
+    // negotiation leaves the queue in place.
+    let outbox = SessionOutbox::new(
+        deps.router.session_backlog(&handle).await,
+        priority_rx,
+        normal_rx,
+    );
+
     let throttle = deps.throttle_config.map(|tc| tc.build());
     #[cfg(feature = "metrics")]
     let session_started = std::time::Instant::now();
@@ -333,17 +289,7 @@ pub(crate) async fn handle_session<P: NatsPublish + Send + Sync + 'static>(
         default_classification: &deps.default_classification,
     };
 
-    let result = run_session_loops(
-        reader,
-        writer,
-        priority_rx,
-        normal_rx,
-        &ctx,
-        read_buf,
-        #[cfg(feature = "metrics")]
-        &cn,
-    )
-    .await;
+    let result = run_session_loops(reader, writer, outbox, &ctx, read_buf).await;
 
     match result {
         // The revocation sweep already emitted `session.evicted` with the reason.
@@ -467,14 +413,12 @@ async fn negotiate_tak_protocol(
 async fn run_session_loops(
     reader: rustgate_tls::SessionReader,
     writer: rustgate_tls::SessionWriter,
-    priority_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
-    normal_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
+    outbox: SessionOutbox,
     ctx: &SessionContext<'_, impl NatsPublish>,
     read_buf: tokio_util::bytes::BytesMut,
-    #[cfg(feature = "metrics")] cn: &str,
 ) -> std::io::Result<()> {
     #[cfg(feature = "metrics")]
-    let bucket = ctx.metrics_identity.bucket(cn).to_string();
+    let bucket = ctx.metrics_identity.bucket(&ctx.identity.cn).to_string();
     let delta_encoder = if codec_is_xml(ctx.codec) {
         ctx.delta_config.build_encoder()
     } else {
@@ -487,8 +431,7 @@ async fn run_session_loops(
         r = read_loop(reader, ctx, read_buf) => r,
         r = write_loop(
             writer,
-            priority_rx,
-            normal_rx,
+            outbox,
             ctx.codec,
             delta_encoder,
             #[cfg(feature = "metrics")]
@@ -678,74 +621,80 @@ async fn read_loop(
 
 /// Encode outbound messages and send to the client with a write timeout.
 ///
-/// Uses biased `tokio::select!` to always drain the priority channel
-/// (Position and Alert messages) before processing normal messages.
+/// Writes the session's messages in the order [`SessionOutbox`] hands
+/// them out: its backlog (queued messages and replayed positions), then
+/// its channels, priority (Position and Alert) before normal.
 async fn write_loop(
     mut writer: impl tokio::io::AsyncWrite + Unpin,
-    mut priority_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
-    mut normal_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
+    mut outbox: SessionOutbox,
     codec: &dyn Codec,
     mut delta_encoder: Option<DeltaEncoder>,
     #[cfg(feature = "metrics")] bucket: String,
 ) -> std::io::Result<()> {
     let mut framer = FramedCodec::try_from_strategy(&codec.framing())?;
-
-    let mut priority_open = true;
-    let mut normal_open = true;
-    loop {
-        if !priority_open && !normal_open {
-            break;
+    let mut out = Outbound {
+        codec,
+        framer: &mut framer,
+        delta_encoder: delta_encoder.as_mut(),
+        #[cfg(feature = "metrics")]
+        bucket: &bucket,
+    };
+    while let Some(next) = outbox.next().await {
+        if out.write(&mut writer, next.message()).await? {
+            next.delivered();
         }
-        let msg = tokio::select! {
-            biased;
-            msg = priority_rx.recv(), if priority_open => match msg {
-                Some(m) => m,
-                None => {
-                    priority_open = false;
-                    continue;
-                }
-            },
-            msg = normal_rx.recv(), if normal_open => match msg {
-                Some(m) => m,
-                None => {
-                    normal_open = false;
-                    continue;
-                }
-            },
-        };
+    }
+    Ok(())
+}
 
+/// Per-session state for turning outbound messages into frames.
+struct Outbound<'a> {
+    codec: &'a dyn Codec,
+    framer: &'a mut FramedCodec,
+    delta_encoder: Option<&'a mut DeltaEncoder>,
+    #[cfg(feature = "metrics")]
+    bucket: &'a str,
+}
+
+impl Outbound<'_> {
+    /// Encode, frame and write one message. Returns `Ok(false)` when the
+    /// message was skipped rather than written.
+    async fn write(
+        &mut self,
+        writer: &mut (impl tokio::io::AsyncWrite + Unpin),
+        msg: &RoutableMessage,
+    ) -> std::io::Result<bool> {
         // A message this session's codec cannot represent (for example
         // non-CoT bytes on a protobuf session) is skipped: ending the
         // session would let one such message disconnect every recipient.
-        let encoded = match codec.encode_payload(&msg) {
+        let encoded = match self.codec.encode_payload(msg) {
             Ok(bytes) => bytes,
             Err(e) => {
                 tracing::debug!(
                     error = %e,
                     "outbound message cannot be encoded for this session; skipped"
                 );
-                continue;
+                return Ok(false);
             }
         };
-        let wire_bytes = match delta_encoder.as_mut() {
+        let wire_bytes = match self.delta_encoder.as_deref_mut() {
             Some(enc) => match apply_delta(enc, &encoded) {
                 DeltaDispatch::Send(bytes) => bytes,
-                DeltaDispatch::Skip => continue,
+                DeltaDispatch::Skip => return Ok(false),
             },
             None => encoded,
         };
-        let Some(frame) = frame_payload(&mut framer, &wire_bytes) else {
-            continue;
+        let Some(frame) = frame_payload(self.framer, &wire_bytes) else {
+            return Ok(false);
         };
         #[cfg(feature = "metrics")]
         if let Some(c) = metrics::per_identity_bytes_sent() {
-            c.with_label_values(&[bucket.as_str()])
+            c.with_label_values(&[self.bucket])
                 .inc_by(wire_bytes.len() as u64);
         }
-        write_frame(&mut writer, &frame).await?;
+        write_frame(writer, &frame).await?;
+        Ok(true)
     }
-
-    Ok(())
 }
 
 /// Frame `payload` for the wire, or `None` when this session's framing
@@ -933,58 +882,6 @@ pub(crate) async fn run_plaintext_tcp<P: NatsPublish + Send + Sync + 'static>(
                             SessionHandle::with_drop_threshold(Arc::clone(&identity), priority_tx, normal_tx, u32::MAX)
                         };
                         let session_id = handle.id;
-                        // Drain offline queue BEFORE register so live
-                        // traffic cannot race ahead of queued entries.
-                        // Tenant-aware (closes #859): only this
-                        // connecting client's tenant entries drain.
-                        let buffered_offline =
-                            router.drain_offline_messages_for_identity(&identity).await;
-                        let before = buffered_offline.len();
-                        let buffered_offline = router.filter_offline_messages(&identity, buffered_offline);
-                        let filtered = before - buffered_offline.len();
-                        if filtered > 0 {
-                            tracing::info!(
-                                cn = %hash_cn(&cn),
-                                filtered,
-                                delivered = buffered_offline.len(),
-                                "filtered offline messages through current ACL/authz policy"
-                            );
-                        }
-                        if !router.register(handle.clone()).await {
-                            tracing::warn!(cn = %hash_cn(&cn), "connection rejected: tenant quota exceeded");
-                            crate::audit::connection_rejected(
-                                peer_addr,
-                                "tenant quota exceeded",
-                            );
-                            continue;
-                        }
-                        for pending in buffered_offline {
-                            let (msg, audit) = pending.into_parts();
-                            if handle.send(Arc::new(msg)).await.is_err() {
-                                // Drop `audit` without emitting: the
-                                // drain-path classified_delivery record
-                                // fires only on actual delivery.
-                                break;
-                            }
-                            audit.emit_on_delivered();
-                        }
-                        // Re-drain to close the drain→register race (#1509):
-                        // a Direct message persisted in the drain→register gap
-                        // would otherwise wait for the next reconnect. Empty
-                        // (cheap) under normal operation.
-                        let regap = router
-                            .drain_offline_messages_for_identity(&identity)
-                            .await;
-                        let regap = router.filter_offline_messages(&identity, regap);
-                        for pending in regap {
-                            let (msg, audit) = pending.into_parts();
-                            if handle.send(Arc::new(msg)).await.is_err() {
-                                break;
-                            }
-                            audit.emit_on_delivered();
-                        }
-                        router.replay_positions(&handle).await;
-
                         let (reader, writer) = session.into_split();
 
                         let session_router = Arc::clone(&router);
@@ -1009,11 +906,26 @@ pub(crate) async fn run_plaintext_tcp<P: NatsPublish + Send + Sync + 'static>(
                         rustgate_core::tasks::spawn_background("plaintext-tcp-session", async move {
                             let _permit = permit;
 
+                            // Registered here rather than in the accept loop so
+                            // a slow queue drain holds up only this session.
+                            if !session_router.register(handle.clone()).await {
+                                tracing::warn!(cn = %hash_cn(&cn), "connection rejected: tenant quota exceeded");
+                                crate::audit::connection_rejected(
+                                    peer_addr,
+                                    "tenant quota exceeded",
+                                );
+                                return;
+                            }
+                            let outbox = SessionOutbox::new(
+                                session_router.session_backlog(&handle).await,
+                                priority_rx,
+                                normal_rx,
+                            );
+
                             let result = run_plaintext_session_loops(PlaintextSessionContext {
                                 reader,
                                 writer,
-                                priority_rx,
-                                normal_rx,
+                                outbox,
                                 identity: &identity,
                                 router: &session_router,
                                 codec: session_codec.as_ref(),
@@ -1055,8 +967,8 @@ pub(crate) async fn run_plaintext_tcp<P: NatsPublish + Send + Sync + 'static>(
 struct PlaintextSessionContext<'a, P: NatsPublish> {
     reader: tokio::io::ReadHalf<tokio::net::TcpStream>,
     writer: tokio::io::WriteHalf<tokio::net::TcpStream>,
-    priority_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
-    normal_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
+    /// The session's backlog and channels.
+    outbox: SessionOutbox,
     identity: &'a Identity,
     router: &'a Router,
     codec: &'a dyn Codec,
@@ -1085,8 +997,7 @@ async fn run_plaintext_session_loops<P: NatsPublish>(
     let PlaintextSessionContext {
         reader,
         writer,
-        mut priority_rx,
-        mut normal_rx,
+        outbox,
         identity,
         router,
         codec,
@@ -1102,7 +1013,7 @@ async fn run_plaintext_session_loops<P: NatsPublish>(
         metrics_identity,
         default_classification,
     } = ctx;
-    let mut plaintext_delta_encoder = if codec_is_xml(codec) {
+    let plaintext_delta_encoder = if codec_is_xml(codec) {
         delta_config.build_encoder()
     } else {
         None
@@ -1121,8 +1032,8 @@ async fn run_plaintext_session_loops<P: NatsPublish>(
         msg_builder = msg_builder.with_default_classification(default.clone());
     }
 
-    let mut write_framer = FramedCodec::try_from_strategy(&codec.framing())?;
-    let mut writer = writer;
+    #[cfg(feature = "metrics")]
+    let bucket = metrics_identity.bucket(&identity.cn).to_string();
 
     tokio::select! {
         r = async {
@@ -1220,55 +1131,14 @@ async fn run_plaintext_session_loops<P: NatsPublish>(
             }
             Ok(())
         } => r,
-        r = async {
-            let mut priority_open = true;
-            let mut normal_open = true;
-            loop {
-                if !priority_open && !normal_open {
-                    break;
-                }
-                let msg = tokio::select! {
-                    biased;
-                    msg = priority_rx.recv(), if priority_open => match msg {
-                        Some(m) => m,
-                        None => {
-                            priority_open = false;
-                            continue;
-                        }
-                    },
-                    msg = normal_rx.recv(), if normal_open => match msg {
-                        Some(m) => m,
-                        None => {
-                            normal_open = false;
-                            continue;
-                        }
-                    },
-                };
-                // Skipped rather than fatal, as in the TLS write loop.
-                let encoded = match codec.encode_payload(&msg) {
-                    Ok(bytes) => bytes,
-                    Err(e) => {
-                        tracing::debug!(
-                            error = %e,
-                            "outbound message cannot be encoded for this session; skipped"
-                        );
-                        continue;
-                    }
-                };
-                let wire_bytes = match plaintext_delta_encoder.as_mut() {
-                    Some(enc) => match apply_delta(enc, &encoded) {
-                        DeltaDispatch::Send(b) => b,
-                        DeltaDispatch::Skip => continue,
-                    },
-                    None => encoded,
-                };
-                let Some(frame) = frame_payload(&mut write_framer, &wire_bytes) else {
-                    continue;
-                };
-                write_frame(&mut writer, &frame).await?;
-            }
-            Ok(())
-        } => r,
+        r = write_loop(
+            writer,
+            outbox,
+            codec,
+            plaintext_delta_encoder,
+            #[cfg(feature = "metrics")]
+            bucket,
+        ) => r,
     }
 }
 
@@ -1439,8 +1309,7 @@ mod tests {
 
         write_loop(
             server,
-            priority_rx,
-            normal_rx,
+            SessionOutbox::new(Default::default(), priority_rx, normal_rx),
             &PickyCodec(rustgate_core::protocol::FramingStrategy::LineDelimited),
             None,
             #[cfg(feature = "metrics")]
@@ -1472,8 +1341,7 @@ mod tests {
 
         write_loop(
             server,
-            priority_rx,
-            normal_rx,
+            SessionOutbox::new(Default::default(), priority_rx, normal_rx),
             &PickyCodec(rustgate_core::protocol::FramingStrategy::LengthPrefixed {
                 header_size: rustgate_core::protocol::HeaderSize::One,
             }),
@@ -1488,6 +1356,61 @@ mod tests {
         let mut client = client;
         client.read_to_end(&mut out).await.unwrap();
         assert_eq!(out, [&[2u8][..], b"ok"].concat());
+    }
+
+    /// The backlog handed to the write loop goes out before any live
+    /// message, however much larger than a session channel it is.
+    #[tokio::test]
+    async fn write_loop_writes_the_backlog_before_live_messages() {
+        use tokio::io::AsyncBufReadExt;
+
+        let router = Router::new();
+        let recipient = Identity::new(
+            "recipient".into(),
+            "fp".into(),
+            std::collections::BTreeSet::new(),
+        )
+        .unwrap();
+        let queued: Vec<RoutableMessage> = (0..200)
+            .map(|i| {
+                let mut msg = (*routed(b"")).clone();
+                msg.payload = Bytes::from(format!("queued {i}"));
+                msg
+            })
+            .collect();
+        let backlog = rustgate_router::SessionBacklog::from_deliveries(
+            router.filter_offline_messages(&recipient, queued),
+        );
+        assert_eq!(backlog.len(), 200);
+
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (priority_tx, priority_rx) = mpsc::channel(4);
+        let (normal_tx, normal_rx) = mpsc::channel(4);
+        normal_tx.send(routed(b"live")).await.unwrap();
+
+        let writer = tokio::spawn(async move {
+            write_loop(
+                server,
+                SessionOutbox::new(backlog, priority_rx, normal_rx),
+                &PickyCodec(rustgate_core::protocol::FramingStrategy::LineDelimited),
+                None,
+                #[cfg(feature = "metrics")]
+                String::new(),
+            )
+            .await
+        });
+
+        let mut lines = tokio::io::BufReader::new(client).lines();
+        let mut got = Vec::new();
+        while got.len() < 201 {
+            got.push(lines.next_line().await.unwrap().unwrap());
+        }
+        let mut expected: Vec<String> = (0..200).map(|i| format!("queued {i}")).collect();
+        expected.push("live".into());
+        assert_eq!(got, expected);
+
+        drop((priority_tx, normal_tx));
+        writer.await.unwrap().unwrap();
     }
 
     // -----------------------------------------------------------------

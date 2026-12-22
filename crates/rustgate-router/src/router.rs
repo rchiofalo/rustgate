@@ -410,7 +410,7 @@ use rustgate_core::message::{Destination, MessageType, RoutableMessage};
 use rustgate_resilience::backpressure::{BackpressureGate, BackpressurePermit};
 use rustgate_resilience::token_bucket::TokenBucket;
 use tokio::sync::{Notify, RwLock, mpsc};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use crate::acl::GroupAclPolicy;
 use crate::cache::PositionCache;
@@ -732,6 +732,11 @@ pub struct PendingAudit {
 }
 
 impl PendingAudit {
+    /// A handle that emits nothing.
+    pub(crate) fn none() -> Self {
+        Self { ctx: None }
+    }
+
     /// Emit the `authz.classified_delivery` audit record. Must be
     /// called exactly once after a successful send to the recipient
     /// channel; otherwise drop without calling.
@@ -3753,26 +3758,17 @@ impl Router {
         Some(arc_msg)
     }
 
-    /// Drain any messages persisted for this CN while it was
-    /// disconnected. The caller MUST invoke this BEFORE
-    /// [`Self::register`] so that no live traffic can be delivered to
-    /// the session until the returned buffered messages have been
-    /// flushed to the session writer. This preserves strict FIFO across
-    /// the reconnect boundary.
+    /// Drain every message persisted for this CN while it was
+    /// disconnected, whatever tenant queued it.
     ///
-    /// **Important:** callers should pass the returned messages through
-    /// [`Self::filter_offline_messages`] before delivery to re-check
-    /// ACL and authz policies that may have changed since the messages
-    /// were originally stored.
+    /// Sessions must not use this: it returns other tenants' messages
+    /// for the same CN. They call [`Self::session_backlog`], which drains
+    /// by identity and filters the result. This remains for tests and
+    /// tools that inspect a queue directly.
     ///
     /// Returns an empty vec if no client queue is attached or the
-    /// drain fails — the caller should proceed with registration
-    /// either way.
+    /// drain fails.
     pub async fn drain_offline_messages(&self, cn: &str) -> Vec<RoutableMessage> {
-        // Backward-compatible thin wrapper: drains every entry queued
-        // for `cn`, regardless of tenant. Production callers should
-        // prefer [`Self::drain_offline_messages_for_identity`] which
-        // applies the connecting client's tenant filter.
         self.drain_offline_messages_for_tenant(cn, None).await
     }
 
@@ -3841,12 +3837,11 @@ impl Router {
     /// recipient is no longer authorized to receive, are dropped with a
     /// debug log.
     ///
-    /// Callers should invoke this on the output of
-    /// [`Self::drain_offline_messages`] and iterate the returned
-    /// [`PendingDelivery`] values: for each, call
-    /// [`PendingDelivery::into_parts`], attempt delivery via the session
-    /// handle, and only on success invoke
-    /// [`PendingAudit::emit_on_delivered`]. Emitting audit inline here
+    /// Callers should invoke this on the output of a drain and iterate
+    /// the returned [`PendingDelivery`] values: for each, call
+    /// [`PendingDelivery::into_parts`], attempt delivery, and only on
+    /// success invoke [`PendingAudit::emit_on_delivered`]. Emitting audit
+    /// inline here
     /// would misrepresent drops under backpressure as tagged deliveries.
     pub fn filter_offline_messages(
         &self,
@@ -4083,7 +4078,92 @@ impl Router {
         delivered
     }
 
-    /// Replay cached positions to a newly connected session.
+    /// Collect everything a newly registered session must receive before
+    /// live traffic: its offline queue, then the cached positions it may
+    /// see.
+    ///
+    /// Call this after [`Self::register`] succeeds and hand the result to
+    /// the session's write loop through a [`crate::SessionOutbox`], which
+    /// writes it before the session's channels. The backlog never goes
+    /// through those channels, so it cannot fill them before the writer
+    /// runs, and replayed positions do not count against the
+    /// slow-consumer breaker.
+    ///
+    /// Draining after registration means a session refused by
+    /// [`Self::register`] (tenant quota) leaves its queue in place, and
+    /// live messages routed from then on are held until the backlog is
+    /// written. A message persisted just before registration can still
+    /// reach the queue after this drain, since the queue writes in the
+    /// background; it waits for the next reconnect.
+    ///
+    /// Nothing is drained, and the backlog is empty, if `handle` is no
+    /// longer the registered session for its CN (a newer connection
+    /// replaced it, so the queue goes to the replacement) or its breaker
+    /// has already tripped.
+    ///
+    /// The drain is tenant-aware and runs the current ACL and authz policy
+    /// over every queued message (see [`Self::filter_offline_messages`]).
+    /// Drained messages leave the queue at once; any the session does not
+    /// get to write are lost.
+    pub async fn session_backlog(&self, handle: &SessionHandle) -> crate::SessionBacklog {
+        let identity = &handle.identity;
+        let current = self
+            .state
+            .read()
+            .await
+            .sessions
+            .get(&identity.cn)
+            .is_some_and(|h| h.id == handle.id);
+        if !current || !handle.is_alive() {
+            return crate::SessionBacklog::default();
+        }
+        let drained = self.drain_offline_messages_for_identity(identity).await;
+        let before = drained.len();
+        let queued = self.filter_offline_messages(identity, drained);
+        let filtered = before - queued.len();
+        if filtered > 0 {
+            info!(
+                cn = %hash_cn(&identity.cn),
+                filtered,
+                delivered = queued.len(),
+                "filtered offline messages through current ACL/authz policy"
+            );
+        }
+        crate::SessionBacklog {
+            queued,
+            positions: self.position_replay(handle),
+            cn: Some(Arc::clone(&identity.cn)),
+        }
+    }
+
+    /// Replay cached positions to a session by sending them on its
+    /// channels. A position that does not fit is dropped. Sessions use
+    /// [`Self::session_backlog`] instead, which hands the same positions
+    /// to the write loop; this remains for callers that drive a
+    /// [`SessionHandle`] without a write loop.
+    pub fn replay_positions(&self, handle: &SessionHandle) {
+        let pending = self.position_replay(handle);
+        let total = pending.len();
+        let mut dropped = 0usize;
+        for delivery in pending {
+            let (msg, audit) = delivery.into_parts();
+            if handle.try_send(Arc::new(msg)) {
+                audit.emit_on_delivered();
+            } else {
+                dropped += 1;
+            }
+        }
+        if dropped > 0 {
+            warn!(
+                session = %hash_cn(&handle.identity.cn),
+                dropped = dropped,
+                total = total,
+                "messages dropped during position replay: channel full or disconnected"
+            );
+        }
+    }
+
+    /// Cached positions a newly connected session may receive.
     /// Only replays positions from clients that share at least one group
     /// with the connecting session to enforce group-level isolation.
     ///
@@ -4100,7 +4180,7 @@ impl Router {
         skip_all,
         fields(session_cn = %hash_cn(&handle.identity.cn)),
     )]
-    pub async fn replay_positions(&self, handle: &SessionHandle) {
+    fn position_replay(&self, handle: &SessionHandle) -> Vec<PendingDelivery> {
         // Per-CN admission via the shared TokenBucket primitive. The
         // bucket is keyed by the reconnecting client's CN so a noisy
         // client cannot starve replay for its neighbours; per-CN
@@ -4125,14 +4205,13 @@ impl Router {
             // narrow without panicking.
             let attempted_u32 = u32::try_from(attempted).unwrap_or(u32::MAX);
             audit::position_replay_rate_limited(&session_hash, attempted_u32, 0);
-            return;
+            return Vec::new();
         }
         let acl_guard = self.acl.load();
         let acl_ref: &Option<GroupAclPolicy> = &acl_guard;
         let authz_guard = self.authz.load();
         let authz: Option<&Arc<dyn PolicyEngine>> = (**authz_guard).as_ref();
-        let mut dropped = 0u32;
-        let mut total = 0u32;
+        let mut out = Vec::new();
         for mut msg in self.cache.get_all() {
             let shared = msg
                 .source
@@ -4166,11 +4245,10 @@ impl Router {
             // (MaskPayload over MaskPoint = empty body; either order works
             // since the dispatcher is idempotent).
             //
-            // The audit event is deferred until after a successful
-            // `try_send` so the record reflects an actual delivery, not
-            // just a policy decision for a message that got dropped on a
-            // full channel.
-            let (recv_obligations, recv_rule_id, engine_for_audit) = if let Some(engine) = authz {
+            // The audit event is deferred until the position is written,
+            // so the record reflects an actual delivery, not just a policy
+            // decision for a message that was then dropped.
+            let audit = if let Some(engine) = authz {
                 let sender_subject = AuthzSubject::from_identity(&msg.source);
                 let resource = AuthzResource::Broadcast;
                 // Refs #849: forward the replayed message's marking
@@ -4239,37 +4317,28 @@ impl Router {
                     );
                     continue;
                 }
-                (recv_outcome.obligations, recv_outcome.rule_id, Some(engine))
+                recv_outcome
+                    .obligations
+                    .iter()
+                    .any(|o| matches!(o, Obligation::TagClassified))
+                    .then(|| ClassifiedAuditCtx {
+                        engine: Arc::clone(engine),
+                        sender_cn: msg.source.cn.clone(),
+                        recipient_cn: handle.identity.cn.clone(),
+                        resource_kind: "broadcast",
+                        resource_id: String::new(),
+                        rule_id: recv_outcome.rule_id.clone(),
+                    })
             } else {
-                (Vec::new(), None, None)
+                None
             };
 
-            total += 1;
-            let sender_cn = msg.source.cn.clone();
-            if handle.try_send(Arc::new(msg)) {
-                if let Some(engine) = engine_for_audit {
-                    self.audit_classified_receive(
-                        &recv_obligations,
-                        engine,
-                        &sender_cn,
-                        &handle.identity.cn,
-                        "broadcast",
-                        "",
-                        recv_rule_id.as_deref(),
-                    );
-                }
-            } else {
-                dropped += 1;
-            }
+            out.push(PendingDelivery {
+                message: msg,
+                audit,
+            });
         }
-        if dropped > 0 {
-            warn!(
-                session = %hash_cn(&handle.identity.cn),
-                dropped = dropped,
-                total = total,
-                "messages dropped during position replay: channel full or disconnected"
-            );
-        }
+        out
     }
 
     /// Returns the number of currently registered sessions.
@@ -5431,7 +5500,7 @@ mod tests {
         // bravo_user connects — should NOT receive alpha_user's position
         let (ptx, ntx, mut prx, _nrx) = make_channels(16, 16);
         let handle = SessionHandle::new(bravo_user.clone(), ptx, ntx);
-        router.replay_positions(&handle).await;
+        router.replay_positions(&handle);
 
         assert!(
             prx.try_recv().is_err(),
@@ -5454,7 +5523,7 @@ mod tests {
         // Position messages go to priority channel
         let (ptx, ntx, mut prx, _nrx) = make_channels(16, 16);
         let handle = SessionHandle::new(bob.clone(), ptx, ntx);
-        router.replay_positions(&handle).await;
+        router.replay_positions(&handle);
 
         assert!(
             prx.try_recv().is_ok(),
@@ -5484,7 +5553,7 @@ mod tests {
         for i in 0..4 {
             let (ptx, ntx, mut prx, _nrx) = make_channels(16, 16);
             let handle = SessionHandle::new(bob.clone(), ptx, ntx);
-            router.replay_positions(&handle).await;
+            router.replay_positions(&handle);
             assert!(
                 prx.try_recv().is_ok(),
                 "replay attempt {i} should succeed — burst=4 covers the first four"
@@ -5497,7 +5566,7 @@ mod tests {
         // the channel empty.
         let (ptx, ntx, mut prx, _nrx) = make_channels(16, 16);
         let handle = SessionHandle::new(bob.clone(), ptx, ntx);
-        router.replay_positions(&handle).await;
+        router.replay_positions(&handle);
         assert!(
             prx.try_recv().is_err(),
             "5th replay must be shed by the per-CN bucket"
@@ -5525,7 +5594,7 @@ mod tests {
         let handle = SessionHandle::new(bob.clone(), ptx, ntx);
 
         // First call drains the only token and delivers the position.
-        router.replay_positions(&handle).await;
+        router.replay_positions(&handle);
         assert!(
             prx.try_recv().is_ok(),
             "first replay must deliver alice's position"
@@ -5534,7 +5603,7 @@ mod tests {
         // Immediately re-attempt: no time has passed, no refill.
         let (ptx2, ntx2, mut prx2, _nrx2) = make_channels(16, 16);
         let handle2 = SessionHandle::new(bob.clone(), ptx2, ntx2);
-        router.replay_positions(&handle2).await;
+        router.replay_positions(&handle2);
         assert!(
             prx2.try_recv().is_err(),
             "second replay must be shed before any refill"
@@ -5546,7 +5615,7 @@ mod tests {
 
         let (ptx3, ntx3, mut prx3, _nrx3) = make_channels(16, 16);
         let handle3 = SessionHandle::new(bob.clone(), ptx3, ntx3);
-        router.replay_positions(&handle3).await;
+        router.replay_positions(&handle3);
         assert!(
             prx3.try_recv().is_ok(),
             "third replay must succeed after refill window"
@@ -5575,11 +5644,11 @@ mod tests {
         // Bob exhausts his bucket (burst=1, then the next call sheds).
         let (ptx, ntx, _prx, _nrx) = make_channels(16, 16);
         let handle_b1 = SessionHandle::new(bob.clone(), ptx, ntx);
-        router.replay_positions(&handle_b1).await;
+        router.replay_positions(&handle_b1);
 
         let (ptx, ntx, mut prx, _nrx) = make_channels(16, 16);
         let handle_b2 = SessionHandle::new(bob.clone(), ptx, ntx);
-        router.replay_positions(&handle_b2).await;
+        router.replay_positions(&handle_b2);
         assert!(
             prx.try_recv().is_err(),
             "bob's second replay must be shed (his bucket is empty)"
@@ -5589,7 +5658,7 @@ mod tests {
         // bob's exhaustion.
         let (ptx, ntx, mut prx, _nrx) = make_channels(16, 16);
         let handle_c = SessionHandle::new(charlie.clone(), ptx, ntx);
-        router.replay_positions(&handle_c).await;
+        router.replay_positions(&handle_c);
         assert!(
             prx.try_recv().is_ok(),
             "charlie's first replay must succeed — his bucket is independent of bob's"
@@ -5613,7 +5682,7 @@ mod tests {
         // shed the very first reconnect.
         let (ptx, ntx, mut prx, _nrx) = make_channels(16, 16);
         let handle = SessionHandle::new(bob.clone(), ptx, ntx);
-        router.replay_positions(&handle).await;
+        router.replay_positions(&handle);
         assert!(
             prx.try_recv().is_ok(),
             "default config must never shed the first reconnect — burst >= 1"
@@ -5651,12 +5720,10 @@ mod tests {
             let session_id = handle.id;
             assert!(router.register(handle).await);
             // Force a bucket entry to materialise.
-            router
-                .replay_positions(&{
-                    let (ptx, ntx, _prx, _nrx) = make_channels(16, 16);
-                    SessionHandle::new(id.clone(), ptx, ntx)
-                })
-                .await;
+            router.replay_positions(&{
+                let (ptx, ntx, _prx, _nrx) = make_channels(16, 16);
+                SessionHandle::new(id.clone(), ptx, ntx)
+            });
             // The bucket must exist *during* the session.
             assert!(
                 router.replay_bucket_map_len() >= 1,
@@ -6245,7 +6312,7 @@ mod tests {
         // Position messages go to priority channel
         let (ptx, ntx, mut prx, _nrx) = make_channels(16, 16);
         let handle = SessionHandle::new(bob.clone(), ptx, ntx);
-        router.replay_positions(&handle).await;
+        router.replay_positions(&handle);
 
         assert!(
             prx.try_recv().is_err(),
@@ -6384,7 +6451,7 @@ mod tests {
         // Bob should NOT receive the replayed position
         let (ptx, ntx, mut prx, _nrx) = make_channels(16, 16);
         let handle = SessionHandle::new(bob.clone(), ptx, ntx);
-        router.replay_positions(&handle).await;
+        router.replay_positions(&handle);
 
         assert!(
             prx.try_recv().is_err(),
