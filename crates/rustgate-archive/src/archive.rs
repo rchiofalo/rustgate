@@ -477,9 +477,11 @@ fn rolled_path(active: &std::path::Path) -> PathBuf {
     parent.join(new_name)
 }
 
-/// [`rolled_path`], with `-1`, `-2`, … after the stamp when a file of that
+/// [`rolled_path`], with `_1`, `_2`, … after the stamp when a file of that
 /// name already exists. `rename` replaces an existing target on Unix, so
 /// without this a second roll in the same second would delete the first.
+/// `_` sorts after `.`, so the names still sort in the order they were
+/// rolled.
 fn unused_rolled_path(active: &std::path::Path) -> PathBuf {
     let base = rolled_path(active);
     if !base.exists() {
@@ -493,7 +495,7 @@ fn unused_rolled_path(active: &std::path::Path) -> PathBuf {
     let (head, tail) = name.split_at(name.find(".jsonl").unwrap_or(name.len()));
     let parent = base.parent().unwrap_or_else(|| std::path::Path::new(""));
     (1..=u32::MAX)
-        .map(|n| parent.join(format!("{head}-{n}{tail}")))
+        .map(|n| parent.join(format!("{head}_{n}{tail}")))
         .find(|candidate| !candidate.exists())
         .unwrap_or(base)
 }
@@ -509,7 +511,8 @@ fn open_sink(
         // Today's file already exists when the process restarted during
         // the day. `create` would truncate it, and the encrypted format
         // cannot be appended to, so keep it under a rolled name first.
-        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+        // A symlink is left for `create` to refuse, as it always has.
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) {
             let kept = unused_rolled_path(&path);
             std::fs::rename(&path, &kept).map_err(|e| {
                 format!(

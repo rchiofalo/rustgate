@@ -936,10 +936,10 @@ pub enum ChainContinuity {
 /// the anchor proves is that the log was not cut back to before it.
 pub fn check_chain_continuity(audit_path: &Path) -> io::Result<ChainContinuity> {
     let live_tip = read_chain_tip(audit_path)?;
-    let Some((anchor_tip, anchor_seq)) = read_anchor_with_seq(audit_path)? else {
+    let Some(anchor_tip) = read_anchor(audit_path)? else {
         return Ok(ChainContinuity::NoAnchor);
     };
-    if anchor_tip == live_tip || log_contains_record(audit_path, &anchor_tip, anchor_seq)? {
+    if anchor_tip == live_tip || log_contains_record(audit_path, &anchor_tip)? {
         Ok(ChainContinuity::Match { tip: live_tip })
     } else {
         Ok(ChainContinuity::Mismatch {
@@ -949,16 +949,45 @@ pub fn check_chain_continuity(audit_path: &Path) -> io::Result<ChainContinuity> 
     }
 }
 
-/// Whether the audit log holds a record whose `sha256` is `tip` and, when
-/// `seq` is non-zero (anchors written before `tip_seq` existed carry 0),
-/// whose `seq` is `seq`. A missing log holds no records.
-fn log_contains_record(audit_path: &Path, tip: &str, seq: u64) -> io::Result<bool> {
-    let file = match std::fs::File::open(audit_path) {
+/// Whether the audit log holds a record whose `sha256` is `tip`.
+///
+/// Only the hash is compared. The anchor's `tip_seq` is read from disk
+/// separately from its hash at shutdown, so a record written in between
+/// leaves the two describing different records; and anyone able to forge
+/// a record with the right hash could set its `seq` too.
+///
+/// The last [`REWIND_BUDGET`] bytes are searched first: after a clean
+/// shutdown the anchored record is a few records from the end. The whole
+/// log is read only when it is not there, which happens after a crash or
+/// when the anchored record is really gone. A missing log holds no
+/// records.
+fn log_contains_record(audit_path: &Path, tip: &str) -> io::Result<bool> {
+    let mut file = match std::fs::File::open(audit_path) {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e),
     };
-    for line in BufReader::new(file).split(b'\n') {
+    let start = file.metadata()?.len().saturating_sub(REWIND_BUDGET);
+    let _ = file.seek(SeekFrom::Start(start))?;
+    let mut tail = BufReader::new(&mut file);
+    if start > 0 {
+        // Skip the rest of the line the window starts inside.
+        let _ = tail.read_until(b'\n', &mut Vec::new())?;
+    }
+    if lines_contain_record(tail, tip)? {
+        return Ok(true);
+    }
+    if start == 0 {
+        return Ok(false);
+    }
+    let _ = file.seek(SeekFrom::Start(0))?;
+    lines_contain_record(BufReader::new(file), tip)
+}
+
+/// Whether any line read from `reader` is a record whose top-level
+/// `sha256` is `tip`.
+fn lines_contain_record(reader: impl BufRead, tip: &str) -> io::Result<bool> {
+    for line in reader.split(b'\n') {
         let line = line?;
         // Cheap filter: only a line containing the hash can be the record.
         if !line.windows(tip.len()).any(|w| w == tip.as_bytes()) {
@@ -967,10 +996,7 @@ fn log_contains_record(audit_path: &Path, tip: &str, seq: u64) -> io::Result<boo
         let Ok(serde_json::Value::Object(record)) = serde_json::from_slice(&line) else {
             continue;
         };
-        let hash_matches = record.get("sha256").and_then(|v| v.as_str()) == Some(tip);
-        let seq_matches =
-            seq == 0 || record.get("seq").and_then(serde_json::Value::as_u64) == Some(seq);
-        if hash_matches && seq_matches {
+        if record.get("sha256").and_then(|v| v.as_str()) == Some(tip) {
             return Ok(true);
         }
     }
@@ -1313,14 +1339,44 @@ mod tests {
 
         assert_eq!(
             check_chain_continuity(f.path()).unwrap(),
-            ChainContinuity::Match { tip: live_tip }
+            ChainContinuity::Match {
+                tip: live_tip.clone()
+            }
         );
 
-        // An anchor naming the right hash at the wrong position does not.
-        write_anchor_with_seq(f.path(), &anchor_tip, next_seq).unwrap();
+        // The hash alone decides: at shutdown the seq is read separately
+        // from the hash, so it can be off by the records written between.
+        write_anchor_with_seq(f.path(), &anchor_tip, next_seq + 5).unwrap();
+        assert_eq!(
+            check_chain_continuity(f.path()).unwrap(),
+            ChainContinuity::Match { tip: live_tip }
+        );
+        let _ = std::fs::remove_file(anchor_path(f.path()));
+    }
+
+    /// After a crash the anchor can be further back than the tail window
+    /// searched first; the whole log is then read.
+    #[test]
+    fn check_chain_continuity_finds_an_anchor_before_the_tail_window() {
+        let f = NamedTempFile::new().unwrap();
+        write_records(f.path(), &[r#"{"event":"anchored"}"#]);
+        let (anchor_tip, next_seq) = read_chain_state(f.path()).unwrap();
+        write_anchor_with_seq(f.path(), &anchor_tip, next_seq - 1).unwrap();
+
+        let file = OpenOptions::new().append(true).open(f.path()).unwrap();
+        let mut w = HashChainWriter::new(file, anchor_tip.clone()).with_next_seq(next_seq);
+        let filler = format!("{{\"event\":\"run\",\"pad\":\"{}\"}}\n", "x".repeat(4000));
+        let mut written = 0u64;
+        while written <= REWIND_BUDGET {
+            w.write_all(filler.as_bytes()).unwrap();
+            written += filler.len() as u64;
+        }
+        w.flush().unwrap();
+        drop(w);
+
         assert!(matches!(
             check_chain_continuity(f.path()).unwrap(),
-            ChainContinuity::Mismatch { .. }
+            ChainContinuity::Match { .. }
         ));
         let _ = std::fs::remove_file(anchor_path(f.path()));
     }

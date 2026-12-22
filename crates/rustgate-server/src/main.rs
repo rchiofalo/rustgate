@@ -424,7 +424,11 @@ fn main() -> anyhow::Result<()> {
             // is kept under a timestamped name rather than truncated.
             let path = std::path::Path::new(audit_path);
             let kept = rustgate_archive::encrypted::move_aside(path).map_err(|e| {
-                anyhow::anyhow!("failed to keep the previous encrypted audit log {audit_path}: {e}")
+                anyhow::anyhow!(
+                    "failed to keep the previous encrypted audit log {audit_path} under a new \
+                     name (its directory must be writable; an encrypted file cannot be \
+                     appended to, and it is not truncated): {e}"
+                )
             })?;
             if let Some(kept) = kept {
                 eprintln!(
