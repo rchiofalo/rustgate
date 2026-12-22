@@ -469,14 +469,15 @@ must rotate before the key expires or new archives will fail.
 ## `audit` — hash-chain integrity
 
 The audit subsystem audits itself. `audit.chain_discontinuity` is
-emitted when startup detects that the persisted anchor tip does not
-match the live tip — the strongest possible "your audit log may have
-been tampered with" signal. The anchor pair tracks clean shutdowns so
-operators can distinguish "tampered" from "crashed without persisting".
+emitted when startup finds that the record named by the persisted anchor
+is no longer in the log — the strongest possible "your audit log may have
+been tampered with" signal. The anchor is written at each clean shutdown;
+records after it (the shutdown records themselves, or a later run that
+crashed before writing its own anchor) are expected and pass the check.
 
 | Event | Fields | Purpose |
 |---|---|---|
-| `audit.chain_discontinuity` | `audit_path`, `anchor_tip`, `live_tip`, `reason`, `action`, `result` | **Page on this.** Audit chain head no longer matches the on-disk anchor. |
+| `audit.chain_discontinuity` | `audit_path`, `anchor_tip`, `live_tip`, `reason`, `action`, `result` | **Page on this.** The record the on-disk anchor names is no longer in the audit log. |
 | `audit.chain_anchor_persisted` | `audit_path`, `tip`, `action`, `result` | Graceful shutdown persisted the chain anchor. |
 | `audit.chain_anchor_persist_failed` | `audit_path`, `error`, `action`, `result` | Anchor persistence failed at shutdown — investigate disk / permissions. |
 

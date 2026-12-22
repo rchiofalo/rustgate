@@ -824,6 +824,14 @@ key remain readable as long as that key is still listed. Encrypted files
 gain an `.enc` suffix and start with an authenticated header that records
 the key id used.
 
+An encrypted file cannot be appended to, so a restart never reopens one.
+The encrypted audit log is written to a new file on each run, and the
+previous run's file is kept as `<audit-log>.<unix-seconds>`. Each file
+carries its own hash chain from genesis and is sealed at clean shutdown.
+When the server restarts during the day, the CoT archive keeps the file
+it had for that day under a rolled name (`cot-<date>T<hh-mm-ss>.jsonl.enc`)
+and starts a new one.
+
 To inspect or export an encrypted file:
 
 ```bash

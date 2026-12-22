@@ -907,13 +907,16 @@ pub enum ChainContinuity {
     /// should treat this as benign but persist the anchor on the next
     /// graceful shutdown so subsequent starts can detect tampering.
     NoAnchor,
-    /// Anchor matches the current live tip. Chain is continuous across
-    /// the last shutdown.
+    /// The record the anchor names is still in the log, so the log holds
+    /// at least what it held at the last clean shutdown. `tip` is the live
+    /// tip, which is later than the anchor when records were written after
+    /// it: the shutdown records that follow the anchor write, or a whole
+    /// run that ended in a crash before its own anchor was written.
     Match { tip: String },
-    /// Anchor does not match the current live tip. Either the audit log
-    /// was tampered with (rewritten, truncated, or replaced) while the
-    /// process was down, or the log was rotated without carrying the
-    /// anchor forward. Callers should refuse to start by default and
+    /// The record the anchor names is no longer in the log. Either the
+    /// audit log was tampered with (rewritten, truncated, or replaced)
+    /// while the process was down, or the log was rotated without carrying
+    /// the anchor forward. Callers should refuse to start by default and
     /// require an explicit operator opt-in (e.g.
     /// `--audit-allow-chain-break`) to continue.
     Mismatch {
@@ -922,24 +925,56 @@ pub enum ChainContinuity {
     },
 }
 
-/// Compare the persisted anchor tip (from `<path>.anchor`) with the live
-/// tip recovered from the audit log itself. Returns a [`ChainContinuity`]
-/// verdict without side effects — the caller owns the policy decision.
+/// Check that the record named by the persisted anchor (from
+/// `<path>.anchor`) is still in the audit log. Returns a
+/// [`ChainContinuity`] verdict without side effects — the caller owns the
+/// policy decision.
+///
+/// The anchor need not be the last record. The server writes it at
+/// shutdown and then records that it did, and a run that crashes never
+/// writes its own anchor, so the log normally runs past the anchor. What
+/// the anchor proves is that the log was not cut back to before it.
 pub fn check_chain_continuity(audit_path: &Path) -> io::Result<ChainContinuity> {
     let live_tip = read_chain_tip(audit_path)?;
-    match read_anchor(audit_path)? {
-        None => Ok(ChainContinuity::NoAnchor),
-        Some(anchor_tip) => {
-            if anchor_tip == live_tip {
-                Ok(ChainContinuity::Match { tip: live_tip })
-            } else {
-                Ok(ChainContinuity::Mismatch {
-                    anchor_tip,
-                    live_tip,
-                })
-            }
+    let Some((anchor_tip, anchor_seq)) = read_anchor_with_seq(audit_path)? else {
+        return Ok(ChainContinuity::NoAnchor);
+    };
+    if anchor_tip == live_tip || log_contains_record(audit_path, &anchor_tip, anchor_seq)? {
+        Ok(ChainContinuity::Match { tip: live_tip })
+    } else {
+        Ok(ChainContinuity::Mismatch {
+            anchor_tip,
+            live_tip,
+        })
+    }
+}
+
+/// Whether the audit log holds a record whose `sha256` is `tip` and, when
+/// `seq` is non-zero (anchors written before `tip_seq` existed carry 0),
+/// whose `seq` is `seq`. A missing log holds no records.
+fn log_contains_record(audit_path: &Path, tip: &str, seq: u64) -> io::Result<bool> {
+    let file = match std::fs::File::open(audit_path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    for line in BufReader::new(file).split(b'\n') {
+        let line = line?;
+        // Cheap filter: only a line containing the hash can be the record.
+        if !line.windows(tip.len()).any(|w| w == tip.as_bytes()) {
+            continue;
+        }
+        let Ok(serde_json::Value::Object(record)) = serde_json::from_slice(&line) else {
+            continue;
+        };
+        let hash_matches = record.get("sha256").and_then(|v| v.as_str()) == Some(tip);
+        let seq_matches =
+            seq == 0 || record.get("seq").and_then(serde_json::Value::as_u64) == Some(seq);
+        if hash_matches && seq_matches {
+            return Ok(true);
         }
     }
+    Ok(false)
 }
 
 #[cfg(test)]
@@ -1254,6 +1289,39 @@ mod tests {
             other => panic!("expected Match, got {other:?}"),
         }
 
+        let _ = std::fs::remove_file(anchor_path(f.path()));
+    }
+
+    /// The server writes its anchor and then records that it did, so the
+    /// log always runs past the anchor after a clean shutdown; a crash adds
+    /// a whole run. Both must pass the check.
+    #[test]
+    fn check_chain_continuity_matches_when_records_follow_the_anchor() {
+        let f = NamedTempFile::new().unwrap();
+        write_records(f.path(), &[r#"{"event":"a"}"#, r#"{"event":"b"}"#]);
+        let (anchor_tip, next_seq) = read_chain_state(f.path()).unwrap();
+        write_anchor_with_seq(f.path(), &anchor_tip, next_seq - 1).unwrap();
+
+        // Continue the same chain after the anchor.
+        let file = OpenOptions::new().append(true).open(f.path()).unwrap();
+        let mut w = HashChainWriter::new(file, anchor_tip.clone()).with_next_seq(next_seq);
+        w.write_all(b"{\"event\":\"anchor_persisted\"}\n{\"event\":\"next_run\"}\n")
+            .unwrap();
+        w.flush().unwrap();
+        let live_tip = read_chain_tip(f.path()).unwrap();
+        assert_ne!(live_tip, anchor_tip);
+
+        assert_eq!(
+            check_chain_continuity(f.path()).unwrap(),
+            ChainContinuity::Match { tip: live_tip }
+        );
+
+        // An anchor naming the right hash at the wrong position does not.
+        write_anchor_with_seq(f.path(), &anchor_tip, next_seq).unwrap();
+        assert!(matches!(
+            check_chain_continuity(f.path()).unwrap(),
+            ChainContinuity::Mismatch { .. }
+        ));
         let _ = std::fs::remove_file(anchor_path(f.path()));
     }
 

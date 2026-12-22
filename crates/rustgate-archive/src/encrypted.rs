@@ -1499,6 +1499,39 @@ fn translate_open_err(path: &Path, e: std::io::Error) -> EncryptError {
     EncryptError::Io(e)
 }
 
+/// Move a non-empty file at `path` aside before it is recreated, so its
+/// contents survive. The encrypted format cannot be appended to, so a
+/// writer reopening the same path would otherwise truncate it.
+///
+/// The file is renamed to `<path>.<unix-seconds>`, or `<path>.<unix-seconds>-N`
+/// when that name is taken (`rename` would replace it). Returns the new
+/// path, or `None` when there was nothing to keep.
+///
+/// # Errors
+///
+/// Returns the I/O error if the existing file cannot be renamed.
+pub fn move_aside(path: &Path) -> std::io::Result<Option<std::path::PathBuf>> {
+    if !std::fs::metadata(path).is_ok_and(|m| m.len() > 0) {
+        return Ok(None);
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let mut base = path.as_os_str().to_os_string();
+    base.push(format!(".{secs}"));
+    let mut target = std::path::PathBuf::from(&base);
+    let mut n: u32 = 0;
+    while target.exists() {
+        n = n.saturating_add(1);
+        let mut candidate = base.clone();
+        candidate.push(format!("-{n}"));
+        target = std::path::PathBuf::from(candidate);
+    }
+    std::fs::rename(path, &target)?;
+    Ok(Some(target))
+}
+
 /// A thread-safe wrapper around [`EncryptedWriter`] suitable for sharing
 /// between async tasks via `Arc`.
 #[derive(Debug)]
@@ -1555,6 +1588,29 @@ fn getrandom(dest: &mut [u8]) -> Result<(), EncryptError> {
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    /// `move_aside` keeps a non-empty file under an unused name and leaves
+    /// a missing or empty one alone.
+    #[test]
+    fn move_aside_keeps_existing_contents_under_a_new_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.enc");
+        assert_eq!(move_aside(&path).unwrap(), None, "missing file");
+        std::fs::write(&path, b"").unwrap();
+        assert_eq!(move_aside(&path).unwrap(), None, "empty file");
+
+        std::fs::write(&path, b"first").unwrap();
+        let first = move_aside(&path).unwrap().expect("kept");
+        std::fs::write(&path, b"second").unwrap();
+        let second = move_aside(&path).unwrap().expect("kept");
+        assert_ne!(
+            first, second,
+            "a second move in the same second must not overwrite"
+        );
+        assert_eq!(std::fs::read(&first).unwrap(), b"first");
+        assert_eq!(std::fs::read(&second).unwrap(), b"second");
+        assert!(!path.exists());
+    }
 
     fn make_key_ring(active: &str, keys: &[(&str, [u8; 32])]) -> KeyRing {
         let mut map = BTreeMap::new();

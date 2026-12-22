@@ -60,9 +60,9 @@ use rustgate_router::Router;
 use rustgate_transport::BackpressureGate;
 use session::{FedForwardFn, SessionDeps};
 
-/// Adapter that buffers `Write` calls and emits a single AEAD-sealed chunk
-/// per `flush`. Used by the audit log layer so each tracing event becomes
-/// one encrypted record on disk.
+/// Adapter that encrypts each complete line written to it as one AEAD-sealed
+/// chunk. Used by the audit log layer so each tracing event becomes one
+/// encrypted record on disk.
 struct EncryptedLineWriter {
     inner: Arc<rustgate_archive::encrypted::SharedEncryptedWriter>,
     buf: Vec<u8>,
@@ -116,11 +116,21 @@ impl AuditAnchorHandle {
 }
 
 impl std::io::Write for EncryptedLineWriter {
+    /// Records are written as each line completes. The tracing layer never
+    /// calls `flush`, so waiting for it would leave every record in memory
+    /// and none on disk.
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         self.buf.extend_from_slice(data);
+        while let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.buf.drain(..=pos).collect();
+            self.inner
+                .write_line(&line)
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+        }
         Ok(data.len())
     }
 
+    /// Writes any trailing partial line as its own record.
     fn flush(&mut self) -> std::io::Result<()> {
         if self.buf.is_empty() {
             return Ok(());
@@ -386,6 +396,11 @@ fn main() -> anyhow::Result<()> {
     // restarts at genesis each run because the on-disk record format is
     // opaque without the key). Issue #718.
     let mut audit_anchor_handle: Option<AuditAnchorHandle> = None;
+    // The encrypted audit log, kept so it can be sealed once the server
+    // has stopped; the tracing subscriber that owns the writer is never
+    // dropped, so it would otherwise end without its terminator chunk.
+    let mut encrypted_audit_log: Option<Arc<rustgate_archive::encrypted::SharedEncryptedWriter>> =
+        None;
 
     // Dedicated audit log sink: filters only target="audit" events and writes
     // JSON lines to the configured file (or stdout when "-"). When an archive
@@ -405,13 +420,26 @@ fn main() -> anyhow::Result<()> {
             // hash chain so each line is hash-chained, then encrypted.
             // The chain restarts at genesis because the on-disk format is
             // opaque without the key; tip recovery is not supported here.
-            let enc = rustgate_archive::encrypted::SharedEncryptedWriter::create(
-                std::path::Path::new(audit_path),
-                ring,
-            )
-            .map_err(|e| anyhow::anyhow!("failed to open encrypted audit log {audit_path}: {e}"))?;
+            // So each run writes a file of its own: the previous run's file
+            // is kept under a timestamped name rather than truncated.
+            let path = std::path::Path::new(audit_path);
+            let kept = rustgate_archive::encrypted::move_aside(path).map_err(|e| {
+                anyhow::anyhow!("failed to keep the previous encrypted audit log {audit_path}: {e}")
+            })?;
+            if let Some(kept) = kept {
+                eprintln!(
+                    "rustgate: kept the previous encrypted audit log as {}",
+                    kept.display()
+                );
+            }
+            let enc = Arc::new(
+                rustgate_archive::encrypted::SharedEncryptedWriter::create(path, ring).map_err(
+                    |e| anyhow::anyhow!("failed to open encrypted audit log {audit_path}: {e}"),
+                )?,
+            );
+            encrypted_audit_log = Some(Arc::clone(&enc));
             let chain = rustgate_archive::audit_chain::HashChainWriter::new(
-                EncryptedLineWriter::new(Arc::new(enc)),
+                EncryptedLineWriter::new(enc),
                 rustgate_archive::audit_chain::GENESIS_PREV.to_string(),
             );
             std::sync::Mutex::new(Box::new(chain))
@@ -698,7 +726,14 @@ fn main() -> anyhow::Result<()> {
         );
     }
 
-    tokio::runtime::Runtime::new()?.block_on(run(cli, audit_anchor_handle, siem_pending))
+    let result =
+        tokio::runtime::Runtime::new()?.block_on(run(cli, audit_anchor_handle, siem_pending));
+    if let Some(log) = encrypted_audit_log
+        && let Err(e) = log.finish()
+    {
+        eprintln!("rustgate: failed to seal the encrypted audit log: {e}");
+    }
+    result
 }
 
 /// Build the canonical [`rustgate_core::entity::EntityCodecRegistry`] wired
@@ -2701,11 +2736,11 @@ async fn run(
 
     // Persist the audit-chain tip to `<audit_path>.anchor` so the next
     // startup can detect tampering (truncation, log rotation without
-    // anchor carry-forward, restore-from-backup) via a mismatch. Issue
-    // #718. Emitted *before* the OTel/OTLP flushes so the anchor-persisted
-    // audit record lands in the same chain as the tip it records — if the
-    // anchor write fails the failure record is still the final entry in
-    // the current chain.
+    // anchor carry-forward, restore-from-backup) by checking that the
+    // anchored record is still in the log. Issue #718. Emitted *before*
+    // the OTel/OTLP flushes so the anchor-persisted (or failed) audit
+    // record lands in the same chain, after the anchored record; the
+    // startup check accepts records that follow the anchor.
     if let Some(AuditAnchorHandle::Active {
         path, tip_observer, ..
     }) = audit_anchor_handle.as_ref()
@@ -3461,6 +3496,41 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+
+    /// Each line becomes an encrypted record as soon as it is complete. The
+    /// tracing layer never flushes its writer, and records used to wait for
+    /// a flush, so the encrypted audit log stayed empty.
+    #[test]
+    fn encrypted_audit_records_are_written_without_a_flush() {
+        use std::io::Write as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.enc");
+        let ring = rustgate_archive::encrypted::KeyRing::from_bytes(
+            format!(
+                r#"{{"active_key_id":"k1","keys":{{"k1":"{}"}}}}"#,
+                "44".repeat(32)
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let enc = Arc::new(
+            rustgate_archive::encrypted::SharedEncryptedWriter::create(&path, &ring).unwrap(),
+        );
+        let mut chain = rustgate_archive::audit_chain::HashChainWriter::new(
+            EncryptedLineWriter::new(Arc::clone(&enc)),
+            rustgate_archive::audit_chain::GENESIS_PREV.to_string(),
+        );
+        // Written the way the fmt layer writes: no flush afterwards.
+        chain.write_all(b"{\"event\":\"a\"}\n").unwrap();
+        chain.write_all(b"{\"event\":\"b\"}\n").unwrap();
+        enc.finish().unwrap();
+
+        let out = dir.path().join("audit.jsonl");
+        rustgate_archive::encrypted::decrypt_file(&path, &out, &ring).unwrap();
+        let report = rustgate_archive::audit_chain::verify_audit_log(&out).unwrap();
+        assert_eq!(report.records, 2);
+    }
 
     #[test]
     fn entity_codec_registry_wires_every_protocol() {
