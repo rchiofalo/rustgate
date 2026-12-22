@@ -497,8 +497,10 @@ Messages persisted for offline delivery are an explicit *escape* from
 the in-flight reload window. `filter_offline_messages` re-runs both
 PEPs against the current policy snapshot every time a queue is
 drained, so a tightening reload that lands while a recipient is
-offline takes full effect on drain. SA position replay
-(`replay_positions`) follows the same rule: the cached envelope is
+offline takes full effect on drain. The queue keeps the sender's
+tenant, SPIFFE ID and attributes and the message's classification
+marking, so the drain-time checks see the same subject and marking the
+live path did. SA position replay follows the same rule: the cached envelope is
 the pre-Send-obligation form, and the Send PEP runs again at replay
 time to actuate whatever obligations the *current* policy requires.
 

@@ -40,6 +40,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 rustgate-test-utils = { workspace = true }
+tempfile = { workspace = true }
 rustgate-authz = { workspace = true }
 bytes = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

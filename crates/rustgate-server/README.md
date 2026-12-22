@@ -313,7 +313,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-428 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+429 functions in 29 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/main.rs</code>): 18 functions</summary>
@@ -798,7 +798,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>session</code> (<code>src/session.rs</code>): 17 functions</summary>
+<summary><code>session</code> (<code>src/session.rs</code>): 18 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -812,6 +812,7 @@ No functions: this module only declares types, constants or child modules.
 | [`codec_is_xml`](src/session.rs) | fn |  | private | Whether the active codec speaks XML on the wire. |
 | [`read_loop`](src/session.rs) | async fn |  | private | Decode inbound frames, apply rate limiting, and route to local clients, NATS, federation peers, and the event archiver. |
 | [`write_loop`](src/session.rs) | async fn |  | private | Encode outbound messages and send to the client with a write timeout. |
+| [`write`](src/session.rs) | async method | `Outbound` | private | Encode, frame and write one message. |
 | [`frame_payload`](src/session.rs) | fn |  | private | Frame `payload` for the wire, or `None` when this session's framing cannot carry it: a payload over the length prefix's cap, or bytes the MAVLink framer refuses, such as CoT routed to a MAVLink client. |
 | [`write_frame`](src/session.rs) | async fn |  | private | Write one frame and flush it, failing after `WRITE_TIMEOUT` so a client that stops reading is disconnected as a slow consumer. |
 | [`apply_delta`](src/session.rs) | fn |  | private | Run one payload through the per-session delta encoder, updating the matching Prometheus counters. |

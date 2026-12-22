@@ -188,7 +188,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-62 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+63 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 20 functions</summary>
@@ -286,7 +286,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 </details>
 
 <details>
-<summary><code>server</code> (<code>src/server.rs</code>): 7 functions</summary>
+<summary><code>server</code> (<code>src/server.rs</code>): 8 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -296,7 +296,8 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`handle_ws_session`](src/server.rs) | async fn |  | private |  |
 | [`ws_read_loop`](src/server.rs) | async fn |  | private |  |
 | [`tick_or_never`](src/server.rs) | async fn |  | private | Await the next tick of an optional interval, or never if the interval is `None`. |
-| [`ws_write_loop`](src/server.rs) | async fn |  | private | Write loop for WebSocket sessions with biased priority drain. |
+| [`ws_write_loop`](src/server.rs) | async fn |  | private | Write loop for WebSocket sessions. |
+| [`ws_send_message`](src/server.rs) | async fn |  | private | Encode and send one routed message. |
 
 </details>
 <!-- END GENERATED -->

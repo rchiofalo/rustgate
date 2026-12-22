@@ -249,9 +249,9 @@ pub(crate) async fn handle_mqtt_session(
     let (mut reader, mut writer) = codec.into_split();
 
     // --- Channel setup and router registration ---
-    let (priority_tx, mut priority_rx) =
+    let (priority_tx, priority_rx) =
         mpsc::channel::<rustgate_router::RoutedMessage>(PRIORITY_CHANNEL_CAPACITY);
-    let (normal_tx, mut normal_rx) =
+    let (normal_tx, normal_rx) =
         mpsc::channel::<rustgate_router::RoutedMessage>(NORMAL_CHANNEL_CAPACITY);
     let handle = SessionHandle::new(Arc::clone(&identity), priority_tx, normal_tx);
     let session_id = handle.id;
@@ -315,21 +315,6 @@ pub(crate) async fn handle_mqtt_session(
     // write loop consumes and writes them to the TLS stream.
     let (resp_tx, mut resp_rx) = mpsc::channel::<ResponsePacket>(response_channel_capacity);
 
-    // Drain offline queue BEFORE register so queued messages arrive first.
-    // Filter through current ACL/authz policy to prevent stale permissions.
-    let buffered = router.drain_offline_messages(&cn).await;
-    let before = buffered.len();
-    let buffered = router.filter_offline_messages(&identity, buffered);
-    let filtered_count = before - buffered.len();
-    if filtered_count > 0 {
-        info!(
-            transport = TRANSPORT_LABEL,
-            cn = %hash_cn(&cn),
-            filtered = filtered_count,
-            delivered = buffered.len(),
-            "filtered offline messages on MQTT reconnect",
-        );
-    }
     if !router.register(handle.clone()).await {
         warn!(
             transport = TRANSPORT_LABEL,
@@ -415,28 +400,14 @@ pub(crate) async fn handle_mqtt_session(
         );
     }
 
-    for pending in buffered {
-        let (msg, audit) = pending.into_parts();
-        if handle.send(Arc::new(msg)).await.is_err() {
-            // Drop `audit` without emitting: the drain-path
-            // classified_delivery record fires only on actual delivery.
-            break;
-        }
-        audit.emit_on_delivered();
-    }
-    // Re-drain to close the drain→register race (#1509): a Direct message
-    // persisted in the drain→register gap would otherwise wait for the next
-    // reconnect. Empty (cheap) under normal operation.
-    let regap = router.drain_offline_messages(&cn).await;
-    let regap = router.filter_offline_messages(&identity, regap);
-    for pending in regap {
-        let (msg, audit) = pending.into_parts();
-        if handle.send(Arc::new(msg)).await.is_err() {
-            break;
-        }
-        audit.emit_on_delivered();
-    }
-    router.replay_positions(&handle).await;
+    // Queued messages and replayed positions, written by the write loop
+    // before any live message. Collected after the restored subscriptions
+    // so their identifiers are attached.
+    let mut outbox = rustgate_router::SessionOutbox::new(
+        router.session_backlog(&handle).await,
+        priority_rx,
+        normal_rx,
+    );
 
     // --- Concurrent read/write loops ---
     // MQTT 5.0 §3.2.2.3.14 Server Keep Alive override: when the
@@ -504,8 +475,7 @@ pub(crate) async fn handle_mqtt_session(
             &mut writer,
             protocol,
             prefix,
-            &mut priority_rx,
-            &mut normal_rx,
+            &mut outbox,
             &mut resp_rx,
             &subscriptions,
         ) => SessionEnd::Write(r),
@@ -540,8 +510,7 @@ pub(crate) async fn handle_mqtt_session(
             protocol,
             prefix,
             &mut resp_rx,
-            &mut priority_rx,
-            &mut normal_rx,
+            &mut outbox,
             &subscriptions,
         )
         .await;
@@ -2967,10 +2936,11 @@ async fn leave_filter(
 /// Write loop: deliver routed messages and response packets to the MQTT
 /// client in real-time.
 ///
-/// Prioritises: response packets (PUBACK, SUBACK, PINGRESP) first, then
-/// priority routed messages, then normal routed messages. Each message is
-/// written as an MQTT PUBLISH packet on the TLS stream. Terminates when
-/// all channels close.
+/// Prioritises response packets (PUBACK, SUBACK, PINGRESP), then whatever
+/// the outbox hands out: the session's backlog (queued messages and
+/// replayed positions) first, then priority routed messages, then normal.
+/// Each message is written as an MQTT PUBLISH packet on the TLS stream.
+/// Terminates when the outbox and the response channel are both done.
 ///
 /// The `subscriptions` tracker is consulted on every routed-message
 /// write to attach the matching MQTT 5.0 §3.8.2.1.2 Subscription
@@ -2979,22 +2949,20 @@ async fn mqtt_write_loop(
     writer: &mut PacketWriter,
     protocol: ProtocolLevel,
     prefix: &str,
-    priority_rx: &mut mpsc::Receiver<rustgate_router::RoutedMessage>,
-    normal_rx: &mut mpsc::Receiver<rustgate_router::RoutedMessage>,
+    outbox: &mut rustgate_router::SessionOutbox,
     resp_rx: &mut mpsc::Receiver<ResponsePacket>,
     subscriptions: &Arc<parking_lot::Mutex<Vec<crate::session_store::RetainedSubscription>>>,
 ) -> Result<(), MqttError> {
-    let mut priority_open = true;
-    let mut normal_open = true;
+    let mut outbox_open = true;
     let mut resp_open = true;
 
     loop {
-        if !priority_open && !normal_open && !resp_open {
+        if !outbox_open && !resp_open {
             return Ok(());
         }
 
-        // Use biased select: response packets first (they are latency-sensitive
-        // request/response), then priority routed messages, then normal.
+        // Biased: response packets are latency-sensitive request/response
+        // and must not wait behind a long backlog.
         tokio::select! {
             biased;
             resp = resp_rx.recv(), if resp_open => match resp {
@@ -3005,20 +2973,14 @@ async fn mqtt_write_loop(
                     resp_open = false;
                 }
             },
-            msg = priority_rx.recv(), if priority_open => match msg {
-                Some(m) => {
-                    write_routed_message(writer, protocol, prefix, &m, subscriptions).await?;
+            next = outbox.next(), if outbox_open => match next {
+                Some(next) => {
+                    write_routed_message(writer, protocol, prefix, next.message(), subscriptions)
+                        .await?;
+                    next.delivered();
                 }
                 None => {
-                    priority_open = false;
-                }
-            },
-            msg = normal_rx.recv(), if normal_open => match msg {
-                Some(m) => {
-                    write_routed_message(writer, protocol, prefix, &m, subscriptions).await?;
-                }
-                None => {
-                    normal_open = false;
+                    outbox_open = false;
                 }
             },
         }
@@ -3097,27 +3059,22 @@ async fn write_routed_message(
 ///
 /// Drained PUBLISHes go through the same `write_routed_message` path
 /// the live loop uses, so subscription-identifier propagation
-/// (refs #880, §3.3.4.8) is preserved through graceful shutdown.
-// justification: flush_pending mirrors mqtt_write_loop one-for-one — same
-// channels + the per-session subscription tracker. Bundling the four channels
-// into a struct would also force the live loop to wrap them, removing a layer
-// of explicit lifetime + Send checks the call sites currently rely on.
-#[allow(clippy::too_many_arguments)]
+/// (refs #880, §3.3.4.8) is preserved through graceful shutdown. Any
+/// unwritten backlog is not flushed here: the outbox puts its queued
+/// part back in the offline queue when it drops.
 async fn flush_pending(
     writer: &mut PacketWriter,
     protocol: ProtocolLevel,
     prefix: &str,
     resp_rx: &mut mpsc::Receiver<ResponsePacket>,
-    priority_rx: &mut mpsc::Receiver<rustgate_router::RoutedMessage>,
-    normal_rx: &mut mpsc::Receiver<rustgate_router::RoutedMessage>,
+    outbox: &mut rustgate_router::SessionOutbox,
     subscriptions: &Arc<parking_lot::Mutex<Vec<crate::session_store::RetainedSubscription>>>,
 ) {
     let mut flushed = 0u32;
 
     // Close all channels and drain whatever is buffered.
     resp_rx.close();
-    priority_rx.close();
-    normal_rx.close();
+    outbox.close();
 
     // Drain pending response packets first (PUBACK, SUBACK, etc.)
     while let Ok(pkt) = resp_rx.try_recv() {
@@ -3128,15 +3085,7 @@ async fn flush_pending(
     }
 
     // Drain routed messages (priority first, then normal).
-    loop {
-        let msg = match priority_rx.try_recv() {
-            Ok(m) => m,
-            Err(_) => match normal_rx.try_recv() {
-                Ok(m) => m,
-                Err(_) => break,
-            },
-        };
-
+    while let Some(msg) = outbox.try_next_live() {
         if write_routed_message(writer, protocol, prefix, &msg, subscriptions)
             .await
             .is_ok()

@@ -1921,8 +1921,8 @@ pub(crate) struct AuthzArgs {
     #[arg(long, env = "RUSTGATE_DEFAULT_CLASSIFICATION")]
     pub(crate) default_classification: Option<String>,
 
-    /// Sustained per-CN replay rate (events per second) for
-    /// `Router::replay_positions` (issue #724). Each reconnect consumes
+    /// Sustained per-CN rate (events per second) for replaying cached
+    /// positions to a connecting client (issue #724). Each reconnect consumes
     /// one token from a per-CN `TokenBucket`; when the bucket is
     /// empty the replay is skipped and an audit event is emitted.
     /// Default `100/sec` is permissive enough that a normal-cadence

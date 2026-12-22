@@ -37,7 +37,7 @@
 //! operators saw before this change. Version 1 records are read but
 //! never written — every new admission emits version 2.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -46,8 +46,9 @@ use arc_swap::ArcSwap;
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use parking_lot::Mutex;
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
+use rustgate_core::classification::ClassificationMarking;
 use rustgate_core::crypto::{HmacError, hmac_sha256_tag, hmac_sha256_verify};
-use rustgate_core::identity::Identity;
+use rustgate_core::identity::{AttrValue, Identity};
 use rustgate_core::masking::hash_cn;
 use rustgate_core::message::{Destination, MessageType, Metadata, RoutableMessage};
 use rustgate_core::tasks::spawn_background;
@@ -118,6 +119,10 @@ pub enum StoreForwardError {
     /// router.
     #[error("malformed stored message envelope")]
     Decode,
+    /// A message could not be written in the envelope format. The
+    /// message is not queued.
+    #[error("message cannot be stored: {0}")]
+    Encode(String),
     /// A stored envelope's HMAC tag did not match — indicates tampering
     /// by a filesystem-level attacker.
     #[error("stored message HMAC verification failed")]
@@ -1069,11 +1074,22 @@ impl ClientQueue {
 ///   produced by older binaries before #729.
 /// - **v2**: adds `queued_at_ms` (Unix ms) immediately after
 ///   `received_at_ms` so drain can compute dwell time. Issue #729.
-/// - **v3** (current): adds a length-prefixed `tenant_id` UTF-8 string
+/// - **v3**: adds a length-prefixed `tenant_id` UTF-8 string
 ///   immediately after `queued_at_ms`. An empty string means "no
 ///   tenant" so v3 records produced by single-tenant deployments do
 ///   not carry an extra heap-allocation per message. Closes #859.
-const ENVELOPE_VERSION: u8 = 3;
+/// - **v4** (current): after `tenant_id`, adds the sender's tenant and
+///   SPIFFE ID (strings, empty for none), the sender's attribute bag
+///   (u32 length, then JSON; zero length for none) and the message's
+///   classification marking (string, empty for none). Without them the
+///   policy check on drain saw a different sender, and an unmarked
+///   message, compared with the live path.
+const ENVELOPE_VERSION: u8 = 4;
+
+/// Envelope version before the sender attributes and marking. Decoded
+/// with the sender's tenant, SPIFFE ID and attributes empty and no
+/// marking.
+const ENVELOPE_VERSION_V3: u8 = 3;
 
 /// Envelope version preceding the multi-tenant tag (#859) but
 /// post-dwell-time (#729). Decoded with `tenant_id = None`.
@@ -1135,15 +1151,55 @@ fn get_identity(buf: &mut &[u8]) -> Option<Identity> {
     for _ in 0..n {
         let _ = groups.insert(get_str(buf)?);
     }
-    Identity::new(cn, fp, groups).ok()
+    // Identities without a certificate have no fingerprint: plaintext,
+    // UDP and federated senders, and the target of every CoT `<dest>`
+    // message. `Identity::new` refuses an empty fingerprint, so those
+    // must be rebuilt as plaintext identities.
+    if fp.is_empty() {
+        Identity::plaintext(cn, groups).ok()
+    } else {
+        Identity::new(cn, fp, groups).ok()
+    }
+}
+
+/// Write `bytes` with a u32 length prefix.
+fn put_bytes32(buf: &mut BytesMut, bytes: &[u8]) -> Result<(), StoreForwardError> {
+    let len = u32::try_from(bytes.len())
+        .map_err(|_| StoreForwardError::Encode("field longer than 4 GiB".into()))?;
+    buf.put_u32(len);
+    buf.put_slice(bytes);
+    Ok(())
+}
+
+/// Read a field written by [`put_bytes32`].
+fn get_bytes32<'a>(buf: &mut &'a [u8]) -> Option<&'a [u8]> {
+    if buf.remaining() < 4 {
+        return None;
+    }
+    let len = buf.get_u32() as usize;
+    if buf.remaining() < len {
+        return None;
+    }
+    let (bytes, rest) = buf.split_at(len);
+    *buf = rest;
+    Some(bytes)
+}
+
+/// Read a string field in which empty means none.
+fn get_opt_str(buf: &mut &[u8]) -> Option<Option<String>> {
+    let s = get_str(buf)?;
+    Some(if s.is_empty() { None } else { Some(s) })
 }
 
 /// Encode a [`RoutableMessage`] together with its admission timestamp
 /// to the on-disk envelope format. Always emits the current envelope
-/// version (v2). `queued_at_ms` is the Unix-millisecond instant the
-/// message was admitted to the queue (captured at the `enqueue` call
-/// site).
-pub fn encode(msg: &RoutableMessage, queued_at_ms: i64) -> Vec<u8> {
+/// version. `queued_at_ms` is the Unix-millisecond instant the message
+/// was admitted to the queue (captured at the `enqueue` call site).
+///
+/// Fails if the sender's attribute bag cannot be serialized, the
+/// classification marking does not read back from its text form, or a
+/// field is too long to store. The message is then not queued.
+pub fn encode(msg: &RoutableMessage, queued_at_ms: i64) -> Result<Vec<u8>, StoreForwardError> {
     let mut buf = BytesMut::with_capacity(136 + msg.payload.len());
     buf.put_u8(ENVELOPE_VERSION);
     put_identity(&mut buf, &msg.source);
@@ -1205,15 +1261,42 @@ pub fn encode(msg: &RoutableMessage, queued_at_ms: i64) -> Vec<u8> {
     // implicitly "no tenant" and decode equivalently.
     put_str(&mut buf, msg.metadata.tenant_id().unwrap_or(""));
 
+    // v4: the sender fields the authz subject is built from, and the
+    // marking the classification checks read on drain.
+    put_str(&mut buf, msg.source.tenant.as_deref().unwrap_or(""));
+    put_str(&mut buf, msg.source.spiffe_id.as_deref().unwrap_or(""));
+    if msg.source.attributes.is_empty() {
+        buf.put_u32(0);
+    } else {
+        let attrs = serde_json::to_vec(&*msg.source.attributes)
+            .map_err(|e| StoreForwardError::Encode(format!("sender attributes: {e}")))?;
+        put_bytes32(&mut buf, &attrs)?;
+    }
+    let marking = match &msg.metadata.classification {
+        Some(m) => {
+            // The marking is stored as text, so it must read back as the
+            // same marking. One that does not would be refused on drain
+            // and lost without a trace; refusing it here is logged.
+            let text = m.to_string();
+            if text.parse::<ClassificationMarking>().ok().as_ref() != Some(m) {
+                return Err(StoreForwardError::Encode(format!(
+                    "classification marking `{text}` does not read back as itself"
+                )));
+            }
+            text
+        }
+        None => String::new(),
+    };
+    put_str(&mut buf, &marking);
+
     match msg.metadata.ttl {
         None => buf.put_i64(-1),
         Some(d) => buf.put_i64(d.as_secs() as i64),
     }
 
-    buf.put_u32(msg.payload.len() as u32);
-    buf.put_slice(&msg.payload);
+    put_bytes32(&mut buf, &msg.payload)?;
 
-    buf.to_vec()
+    Ok(buf.to_vec())
 }
 
 /// Result of decoding an on-disk envelope: the [`RoutableMessage`]
@@ -1232,8 +1315,8 @@ pub struct DecodedEnvelope {
     pub queued_at_ms: i64,
 }
 
-/// Decode an envelope produced by [`encode`]. Accepts both v2
-/// (current) and v1 (legacy, pre-#729) envelopes.
+/// Decode an envelope produced by [`encode`]. Accepts the current
+/// version and every earlier one (v1 to v3).
 ///
 /// On v1, `queued_at_ms` falls back to `received_at_ms` so legacy
 /// queues still produce sensible (though pessimistic) dwell numbers
@@ -1247,16 +1330,18 @@ pub fn decode(raw: &[u8]) -> Result<DecodedEnvelope, StoreForwardError> {
     // Track which post-v1 features the envelope carries:
     //   has_queued_at = v2 or later
     //   has_tenant    = v3 or later
+    //   has_sender    = v4 or later (sender fields and marking)
     // Older versions populate the missing fields from sensible
     // fallbacks (queued_at = received_at, tenant = None).
-    let (has_queued_at, has_tenant) = match version {
-        ENVELOPE_VERSION => (true, true),
-        ENVELOPE_VERSION_V2 => (true, false),
-        ENVELOPE_VERSION_V1 => (false, false),
+    let (has_queued_at, has_tenant, has_sender) = match version {
+        ENVELOPE_VERSION => (true, true, true),
+        ENVELOPE_VERSION_V3 => (true, true, false),
+        ENVELOPE_VERSION_V2 => (true, false, false),
+        ENVELOPE_VERSION_V1 => (false, false, false),
         _ => return Err(StoreForwardError::Decode),
     };
 
-    let source = get_identity(&mut buf).ok_or(StoreForwardError::Decode)?;
+    let mut source = get_identity(&mut buf).ok_or(StoreForwardError::Decode)?;
 
     if buf.remaining() < 1 {
         return Err(StoreForwardError::Decode);
@@ -1323,6 +1408,29 @@ pub fn decode(raw: &[u8]) -> Result<DecodedEnvelope, StoreForwardError> {
         None
     };
 
+    // A marking that does not parse fails the decode: delivering the
+    // message unmarked would skip the checks it was stored under. `encode`
+    // only stores markings that read back, so this means the record was
+    // written by something else.
+    let mut classification = None;
+    if has_sender {
+        source.tenant = get_opt_str(&mut buf).ok_or(StoreForwardError::Decode)?;
+        source.spiffe_id = get_opt_str(&mut buf).ok_or(StoreForwardError::Decode)?;
+        let attrs = get_bytes32(&mut buf).ok_or(StoreForwardError::Decode)?;
+        if !attrs.is_empty() {
+            let attrs: BTreeMap<String, AttrValue> =
+                serde_json::from_slice(attrs).map_err(|_| StoreForwardError::Decode)?;
+            source = source.with_attributes(attrs);
+        }
+        if let Some(marking) = get_opt_str(&mut buf).ok_or(StoreForwardError::Decode)? {
+            classification = Some(
+                marking
+                    .parse::<ClassificationMarking>()
+                    .map_err(|_| StoreForwardError::Decode)?,
+            );
+        }
+    }
+
     if buf.remaining() < 8 {
         return Err(StoreForwardError::Decode);
     }
@@ -1348,6 +1456,9 @@ pub fn decode(raw: &[u8]) -> Result<DecodedEnvelope, StoreForwardError> {
     }
     if let Some(t) = tenant_id {
         metadata = metadata.with_tenant_id(t);
+    }
+    if let Some(marking) = classification {
+        metadata = metadata.with_classification(marking);
     }
     Ok(DecodedEnvelope {
         message: RoutableMessage {
@@ -1499,7 +1610,13 @@ fn persist_one(
     msg: &RoutableMessage,
     queued_at_ms: i64,
 ) -> Result<(), StoreForwardError> {
-    let encoded = encode(msg, queued_at_ms);
+    let encoded = match encode(msg, queued_at_ms) {
+        Ok(encoded) => encoded,
+        Err(e) => {
+            rustgate_core::audit::store_forward_dropped(cn, "unencodable");
+            return Err(e);
+        }
+    };
 
     // Compute HMAC tag and append it to the stored data.
     let tag = compute_hmac(hmac_key, &encoded)?;
@@ -1625,7 +1742,7 @@ mod tests {
     fn encode_decode_roundtrip() {
         let m = msg_for("alice", "bob", b"hello");
         let queued_at = 1_700_000_000_000_i64;
-        let bytes = encode(&m, queued_at);
+        let bytes = encode(&m, queued_at).unwrap();
         let back = decode(&bytes).unwrap();
         assert_eq!(&*back.message.source.cn, "alice");
         assert_eq!(back.message.payload.as_ref(), b"hello");
@@ -1791,12 +1908,12 @@ mod tests {
         // through encode/decode, and an absent tenant decodes to
         // `None` rather than a sentinel string.
         let with_tenant = msg_for_tenant("alice", "bob", "acme", b"hi");
-        let bytes = encode(&with_tenant, 1_700_000_000_000);
+        let bytes = encode(&with_tenant, 1_700_000_000_000).unwrap();
         let back = decode(&bytes).unwrap();
         assert_eq!(back.message.metadata.tenant_id(), Some("acme"));
 
         let without_tenant = msg_for("alice", "bob", b"hi");
-        let bytes = encode(&without_tenant, 1_700_000_000_000);
+        let bytes = encode(&without_tenant, 1_700_000_000_000).unwrap();
         let back = decode(&bytes).unwrap();
         assert_eq!(back.message.metadata.tenant_id(), None);
     }
@@ -1808,7 +1925,7 @@ mod tests {
         // Account for HMAC tag appended to each stored envelope.
         let payload = vec![0u8; 256];
         let one = msg_for("alice", "bob", &payload);
-        let single_size = encode(&one, 0).len() as u64 + HMAC_LEN as u64;
+        let single_size = encode(&one, 0).unwrap().len() as u64 + HMAC_LEN as u64;
         let cap = single_size * 3 + 1;
         let q = ClientQueue::open(tmp.path(), cap).unwrap();
         for _ in 0..10 {
@@ -2438,5 +2555,129 @@ mod tests {
             decoded.message.metadata.tenant_id().is_none(),
             "v2 envelopes carry no tenant tag and must decode to None"
         );
+    }
+
+    /// A CoT `<dest callsign>` message addresses an identity with no
+    /// certificate fingerprint, and plaintext senders have none either.
+    /// Both must survive the queue.
+    #[tokio::test]
+    async fn message_between_identities_without_fingerprints_is_delivered() {
+        let dir = TempDir::new().unwrap();
+        let q = ClientQueue::open_with_wipe(dir.path(), 1 << 20).unwrap();
+        let msg = RoutableMessage {
+            source: Identity::plaintext("alice".into(), BTreeSet::new()).unwrap(),
+            destination: Destination::Direct(
+                Identity::plaintext("bob".into(), BTreeSet::new()).unwrap(),
+            ),
+            payload: Bytes::from_static(b"to bob"),
+            metadata: Metadata::new(SystemTime::now(), "tcp".to_string(), MessageType::Chat),
+            entity: None,
+        };
+        q.enqueue("bob", &msg).unwrap();
+        wait_for_depth(&q, "bob", 1).await;
+
+        let drained = q.drain("bob").unwrap();
+        assert_eq!(drained.len(), 1, "the queued message was dropped on drain");
+        assert_eq!(drained[0].payload.as_ref(), b"to bob");
+        assert!(drained[0].source.fingerprint.is_empty());
+        close_and_wait_released(q).await;
+    }
+
+    #[test]
+    fn sender_fields_and_marking_round_trip() {
+        use rustgate_core::classification::ClassificationMarking;
+        use rustgate_core::identity::AttrValue;
+
+        let mut attrs = BTreeMap::new();
+        let _ = attrs.insert("org".to_string(), AttrValue::Str("acme".into()));
+        let _ = attrs.insert("clearance".to_string(), AttrValue::Int(3));
+        let mut m = msg_for("alice", "bob", b"marked");
+        m.source = m
+            .source
+            .with_tenant("acme")
+            .with_spiffe_id("spiffe://acme.example/alice")
+            .with_attributes(attrs.clone());
+        let marking: ClassificationMarking = "//SECRET//NOFORN".parse().unwrap();
+        m.metadata = m.metadata.with_classification(marking.clone());
+
+        let back = decode(&encode(&m, 0).unwrap()).unwrap().message;
+        assert_eq!(back.source.tenant.as_deref(), Some("acme"));
+        assert_eq!(
+            back.source.spiffe_id.as_deref(),
+            Some("spiffe://acme.example/alice")
+        );
+        assert_eq!(*back.source.attributes, attrs);
+        assert_eq!(back.metadata.classification, Some(marking));
+    }
+
+    #[test]
+    fn message_without_sender_fields_or_marking_round_trips_empty() {
+        let back = decode(&encode(&msg_for("alice", "bob", b"plain"), 0).unwrap())
+            .unwrap()
+            .message;
+        assert!(back.source.tenant.is_none());
+        assert!(back.source.spiffe_id.is_none());
+        assert!(back.source.attributes.is_empty());
+        assert!(back.metadata.classification.is_none());
+    }
+
+    /// A stored marking that no longer parses must not come back as an
+    /// unmarked message, which would skip the checks it was stored under.
+    #[test]
+    fn unparseable_marking_is_refused() {
+        let mut m = msg_for("alice", "bob", b"marked");
+        m.metadata = m
+            .metadata
+            .with_classification("//SECRET//".parse().unwrap());
+        let mut bytes = encode(&m, 0).unwrap();
+        let at = bytes.windows(8).position(|w| w == b"//SECRET").unwrap();
+        bytes[at..at + 8].copy_from_slice(b"//BOGUS!");
+        assert!(matches!(decode(&bytes), Err(StoreForwardError::Decode)));
+    }
+
+    /// A marking whose text form reads back as a different marking (here
+    /// a country list out of canonical order) is not queued.
+    #[test]
+    fn marking_that_does_not_read_back_is_not_queued() {
+        use rustgate_core::classification::{
+            Classification, ClassificationMarking, DisseminationControl,
+        };
+
+        let mut marking = ClassificationMarking::new(Classification::Secret);
+        marking.dissemination = vec![DisseminationControl::RelTo(vec![
+            "GBR".into(),
+            "AUS".into(),
+        ])];
+        let mut m = msg_for("alice", "bob", b"marked");
+        m.metadata = m.metadata.with_classification(marking);
+        assert!(matches!(encode(&m, 0), Err(StoreForwardError::Encode(_))));
+    }
+
+    #[test]
+    fn v3_record_decodes_without_sender_fields() {
+        let body = {
+            let mut buf = BytesMut::new();
+            buf.put_u8(ENVELOPE_VERSION_V3);
+            put_identity(&mut buf, &ident("alice"));
+            buf.put_u8(DEST_DIRECT);
+            put_identity(&mut buf, &ident("bob"));
+            buf.put_u8(MT_CHAT);
+            put_str(&mut buf, "tcp");
+            buf.put_i64(1_700_000_000_000);
+            buf.put_i64(1_700_000_000_500);
+            put_str(&mut buf, "acme");
+            buf.put_i64(-1);
+            let payload = b"v3-payload";
+            buf.put_u32(payload.len() as u32);
+            buf.put_slice(payload);
+            buf.to_vec()
+        };
+
+        let back = decode(&body).expect("v3 envelope must decode").message;
+        assert_eq!(back.payload.as_ref(), b"v3-payload");
+        assert_eq!(back.metadata.tenant_id(), Some("acme"));
+        assert!(back.source.tenant.is_none());
+        assert!(back.source.attributes.is_empty());
+        assert!(back.metadata.classification.is_none());
     }
 }

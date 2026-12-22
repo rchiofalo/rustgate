@@ -22,10 +22,12 @@ use rustgate_core::constants::{READ_TIMEOUT, WRITE_TIMEOUT};
 pub use rustgate_core::egress::{OnFederationForward, OnHttpForward, OnNatsPublish};
 use rustgate_core::identity::Identity;
 use rustgate_core::masking::hash_cn;
+use rustgate_core::message::RoutableMessage;
 use rustgate_core::tasks::spawn_background;
 use rustgate_cot::MessageBuilder;
 use rustgate_router::{
-    ClientThrottle, RecipientClass, ReplayFilter, Router, SessionHandle, ThrottleConfig,
+    ClientThrottle, Outgoing, RecipientClass, ReplayFilter, Router, SessionHandle, SessionOutbox,
+    ThrottleConfig,
 };
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::time::{Interval, MissedTickBehavior};
@@ -309,9 +311,9 @@ async fn handle_ws_session(
         "WebSocket session started"
     );
 
-    let (priority_tx, mut priority_rx) =
+    let (priority_tx, priority_rx) =
         mpsc::channel::<rustgate_router::RoutedMessage>(rustgate_router::PRIORITY_CHANNEL_CAPACITY);
-    let (normal_tx, mut normal_rx) =
+    let (normal_tx, normal_rx) =
         mpsc::channel::<rustgate_router::RoutedMessage>(rustgate_router::NORMAL_CHANNEL_CAPACITY);
     let handle = if circuit_breaker_threshold > 0 {
         SessionHandle::with_drop_threshold(
@@ -325,23 +327,6 @@ async fn handle_ws_session(
     };
     let session_id = handle.id;
 
-    // Drain offline queue BEFORE register so queued messages are
-    // delivered ahead of any live traffic routed to this CN after
-    // registration completes. Filter through current ACL/authz policy
-    // to prevent stale permissions from the time of storage.
-    let buffered_offline = router.drain_offline_messages(&identity.cn).await;
-    let before = buffered_offline.len();
-    let buffered_offline = router.filter_offline_messages(&identity, buffered_offline);
-    let filtered_count = before - buffered_offline.len();
-    if filtered_count > 0 {
-        info!(
-            transport = TRANSPORT_LABEL,
-            cn = %hash_cn(&identity.cn),
-            filtered = filtered_count,
-            delivered = buffered_offline.len(),
-            "filtered offline messages on WebSocket reconnect",
-        );
-    }
     if !router.register(handle.clone()).await {
         // F-153: hash CN before logging — the audit call retains the raw
         // CN for compliance, but the structured log field is PII-safe.
@@ -367,28 +352,13 @@ async fn handle_ws_session(
     {
         cb();
     }
-    for pending in buffered_offline {
-        let (msg, audit) = pending.into_parts();
-        if handle.send(Arc::new(msg)).await.is_err() {
-            // Drop `audit` without emitting: the drain-path
-            // classified_delivery record fires only on actual delivery.
-            break;
-        }
-        audit.emit_on_delivered();
-    }
-    // Re-drain to close the drain→register race (#1509): a Direct message
-    // persisted in the drain→register gap would otherwise wait for the next
-    // reconnect. Empty (cheap) under normal operation.
-    let regap = router.drain_offline_messages(&identity.cn).await;
-    let regap = router.filter_offline_messages(&identity, regap);
-    for pending in regap {
-        let (msg, audit) = pending.into_parts();
-        if handle.send(Arc::new(msg)).await.is_err() {
-            break;
-        }
-        audit.emit_on_delivered();
-    }
-    router.replay_positions(&handle).await;
+    // Queued messages and replayed positions, written by the write loop
+    // before any live message.
+    let outbox = SessionOutbox::new(
+        router.session_backlog(&handle).await,
+        priority_rx,
+        normal_rx,
+    );
 
     let ws_stream = session.into_stream();
     let (ws_write, ws_read) = ws_stream.split();
@@ -416,7 +386,7 @@ async fn handle_ws_session(
             biased;
             () = evict.notified() => Err(SESSION_EVICTED.to_string()),
             r = ws_read_loop(ws_read, &identity, &router, nats_publish.as_ref(), fed_forward.as_ref(), http_forward.as_ref(), &throttle, &replay_filter, &mut ws_rate_limiter, read_last_pong, sa_upgrade_observer.as_ref()) => r,
-            r = ws_write_loop(ws_write, &mut priority_rx, &mut normal_rx, &*codec, max_write_buffer_bytes, health_check, Arc::clone(&last_pong)) => r,
+            r = ws_write_loop(ws_write, outbox, &*codec, max_write_buffer_bytes, health_check, Arc::clone(&last_pong)) => r,
         }
     };
 
@@ -606,8 +576,8 @@ async fn ws_read_loop(
 
 /// Action chosen on each iteration of the write loop.
 enum WriteAction {
-    /// A routed message is ready to be encoded and sent.
-    Send(rustgate_router::RoutedMessage),
+    /// A message is ready to be encoded and sent.
+    Send(Outgoing),
     /// The ping interval elapsed; emit a Ping frame after a staleness check.
     Ping,
 }
@@ -622,11 +592,13 @@ async fn tick_or_never(ticker: Option<&mut Interval>) -> Instant {
     }
 }
 
-/// Write loop for WebSocket sessions with biased priority drain.
+/// Write loop for WebSocket sessions.
 ///
-/// Always checks the priority channel (Position and Alert messages)
-/// before the normal channel, ensuring time-sensitive messages are
-/// delivered first.
+/// Writes what the outbox hands out: the session's backlog (queued
+/// messages and replayed positions), then the priority channel (Position
+/// and Alert messages) before the normal channel. The ping tick is
+/// checked before the outbox so a long backlog cannot delay the
+/// heartbeat.
 ///
 /// Tracks cumulative bytes written to the underlying WebSocket sink.
 /// If `max_write_buffer_bytes` is non-zero and the pending byte count
@@ -637,22 +609,14 @@ async fn tick_or_never(ticker: Option<&mut Interval>) -> Instant {
 /// every `ping_interval`. Before sending, the last recorded Pong is
 /// consulted via `health_check.is_stale`; if the peer has been silent
 /// past the configured tolerance the session is terminated.
-// justification: single-call dispatch entrypoint from the accept-path in
-// `handle_websocket_session`; bundling the seven fields into a struct would
-// shift the fan-in upstream without reducing live references at the only
-// call site and hurt readability of the select-loop body below.
-#[allow(clippy::too_many_arguments)]
 async fn ws_write_loop(
     mut ws_write: SplitSink<WsStream, Message>,
-    priority_rx: &mut mpsc::Receiver<rustgate_router::RoutedMessage>,
-    normal_rx: &mut mpsc::Receiver<rustgate_router::RoutedMessage>,
+    mut outbox: SessionOutbox,
     codec: &dyn Codec,
     max_write_buffer_bytes: usize,
     health_check: HealthCheckConfig,
     last_pong: LastPong,
 ) -> Result<(), String> {
-    let mut priority_open = true;
-    let mut normal_open = true;
     let mut pending_bytes: usize = 0;
 
     let mut ping_ticker: Option<Interval> = if health_check.ping_enabled() {
@@ -667,30 +631,20 @@ async fn ws_write_loop(
     };
 
     loop {
-        if !priority_open && !normal_open {
-            break;
-        }
+        // The ping arm comes first: the outbox is always ready while it
+        // has a backlog, and a long backlog must not starve the
+        // heartbeat. The ticker fires at most once per interval.
         let action = tokio::select! {
             biased;
-            msg = priority_rx.recv(), if priority_open => match msg {
-                Some(m) => WriteAction::Send(m),
-                None => {
-                    priority_open = false;
-                    continue;
-                }
-            },
-            msg = normal_rx.recv(), if normal_open => match msg {
-                Some(m) => WriteAction::Send(m),
-                None => {
-                    normal_open = false;
-                    continue;
-                }
-            },
             _ = tick_or_never(ping_ticker.as_mut()) => WriteAction::Ping,
+            next = outbox.next() => match next {
+                Some(next) => WriteAction::Send(next),
+                None => break,
+            },
         };
 
-        let msg = match action {
-            WriteAction::Send(m) => m,
+        let next = match action {
+            WriteAction::Send(next) => next,
             WriteAction::Ping => {
                 // Snapshot the last pong before emitting the next ping so a
                 // silent peer is detected before more Pings pile up.
@@ -711,55 +665,78 @@ async fn ws_write_loop(
             }
         };
 
-        let encoded = match codec.encode_payload(&msg) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                warn!(error = %e, "failed to encode outbound message");
-                continue;
-            }
-        };
-
-        let frame_len = encoded.len();
-
-        // Check write buffer limit before sending. A slow-reading client
-        // causes the TLS/WebSocket write buffers to grow unbounded; this
-        // guard caps per-connection memory usage and disconnects the
-        // offending session.
-        if max_write_buffer_bytes > 0 {
-            pending_bytes = pending_bytes.saturating_add(frame_len);
-            if pending_bytes > max_write_buffer_bytes {
-                warn!(
-                    pending_bytes,
-                    limit = max_write_buffer_bytes,
-                    "WebSocket write buffer limit exceeded, disconnecting slow consumer"
-                );
-                return Err("write buffer limit exceeded (slow consumer)".into());
-            }
-        }
-
-        // tungstenite's `Message::Binary` carries `Bytes`; pass the codec
-        // output through directly — `encoded.to_vec().into()` would copy
-        // every outbound frame on the WebSocket fan-out hot path.
-        let frame = Message::Binary(encoded);
-
-        match tokio::time::timeout(WRITE_TIMEOUT, ws_write.send(frame)).await {
-            Ok(Ok(())) => {
-                // Successful send: the frame has been flushed to the
-                // underlying transport, so reset the pending counter.
-                pending_bytes = 0;
-                // Outbound data-frame counter (issue #771). Counted
-                // post-flush so failed writes do not contribute.
-                #[cfg(feature = "metrics")]
-                crate::metrics::messages_total()
-                    .with_label_values(&["out"])
-                    .inc();
-            }
-            Ok(Err(e)) => return Err(format!("WebSocket write error: {e}")),
-            Err(_) => return Err("write timeout (slow consumer)".into()),
+        if ws_send_message(
+            &mut ws_write,
+            codec,
+            next.message(),
+            max_write_buffer_bytes,
+            &mut pending_bytes,
+        )
+        .await?
+        {
+            next.delivered();
         }
     }
 
     Ok(())
+}
+
+/// Encode and send one routed message. Returns `Ok(false)` when the
+/// codec cannot encode it and it was skipped.
+async fn ws_send_message(
+    ws_write: &mut SplitSink<WsStream, Message>,
+    codec: &dyn Codec,
+    msg: &RoutableMessage,
+    max_write_buffer_bytes: usize,
+    pending_bytes: &mut usize,
+) -> Result<bool, String> {
+    let encoded = match codec.encode_payload(msg) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            warn!(error = %e, "failed to encode outbound message");
+            return Ok(false);
+        }
+    };
+
+    let frame_len = encoded.len();
+
+    // Check write buffer limit before sending. A slow-reading client
+    // causes the TLS/WebSocket write buffers to grow unbounded; this
+    // guard caps per-connection memory usage and disconnects the
+    // offending session.
+    if max_write_buffer_bytes > 0 {
+        *pending_bytes = pending_bytes.saturating_add(frame_len);
+        if *pending_bytes > max_write_buffer_bytes {
+            warn!(
+                pending_bytes = *pending_bytes,
+                limit = max_write_buffer_bytes,
+                "WebSocket write buffer limit exceeded, disconnecting slow consumer"
+            );
+            return Err("write buffer limit exceeded (slow consumer)".into());
+        }
+    }
+
+    // tungstenite's `Message::Binary` carries `Bytes`; pass the codec
+    // output through directly — `encoded.to_vec().into()` would copy
+    // every outbound frame on the WebSocket fan-out hot path.
+    let frame = Message::Binary(encoded);
+
+    match tokio::time::timeout(WRITE_TIMEOUT, ws_write.send(frame)).await {
+        Ok(Ok(())) => {
+            // Successful send: the frame has been flushed to the
+            // underlying transport, so reset the pending counter.
+            *pending_bytes = 0;
+            // Outbound data-frame counter (issue #771). Counted
+            // post-flush so failed writes do not contribute.
+            #[cfg(feature = "metrics")]
+            crate::metrics::messages_total()
+                .with_label_values(&["out"])
+                .inc();
+            Ok(true)
+        }
+        Ok(Err(e)) => Err(format!("WebSocket write error: {e}")),
+        Err(_) => Err("write timeout (slow consumer)".into()),
+    }
 }
 
 #[cfg(test)]

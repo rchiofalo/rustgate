@@ -295,7 +295,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--authz-allow-unknown-obligations` | `RUSTGATE_AUTHZ_ALLOW_UNKNOWN_OBLIGATIONS` | — | — | Allow the router to continue delivery when the authz engine returns an `Obligation` variant the transport build cannot actuate (e.g. a deliberately skewed rolling upgrade where new policy uses a future obligation the running binary does not understand yet). |
 | `--require-classification-marking` | `RUSTGATE_REQUIRE_CLASSIFICATION_MARKING` | — | — | Refs #849 item 4: when `true`, every inbound message that lacks a CAPCO classification marking on its envelope is rejected at admission with a `classification.missing` audit record. |
 | `--default-classification` | `RUSTGATE_DEFAULT_CLASSIFICATION` | — | — | Refs #849 item 4: per-listener default CAPCO classification banner. |
-| `--position-replay-rate-per-sec` | `RUSTGATE_POSITION_REPLAY_RATE_PER_SEC` | `100` | — | Sustained per-CN replay rate (events per second) for `Router::replay_positions` (issue #724). |
+| `--position-replay-rate-per-sec` | `RUSTGATE_POSITION_REPLAY_RATE_PER_SEC` | `100` | — | Sustained per-CN rate (events per second) for replaying cached positions to a connecting client (issue #724). |
 | `--position-replay-burst` | `RUSTGATE_POSITION_REPLAY_BURST` | `200` | — | Burst capacity for the per-CN replay rate limit (issue #724). |
 | `--tenant-quota-file` | `RUSTGATE_TENANT_QUOTA_FILE` | — | — | Path to a JSON file defining per-tenant connection quotas. |
 | `--acl-api-token-file` | `RUSTGATE_ACL_API_TOKEN_FILE` | — | — | Path to a file containing the bearer token required to access the `/api/acl/` REST endpoints (both read and mutation routes). |

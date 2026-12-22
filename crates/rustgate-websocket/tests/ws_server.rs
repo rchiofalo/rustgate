@@ -4,12 +4,17 @@
 #![allow(clippy::panic, clippy::unwrap_used)]
 //! Integration tests for WebSocket server session routing.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::SystemTime;
 
+use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
 use rustgate_core::codec::Codec;
-use rustgate_router::{Router, ThrottleConfig};
+use rustgate_core::identity::Identity;
+use rustgate_core::message::{Destination, MessageType, Metadata, RoutableMessage};
+use rustgate_router::{ClientQueue, Router, ThrottleConfig};
 use rustgate_test_utils::certs::TestCa;
 use rustgate_test_utils::tls::build_client_tls_config;
 use rustgate_tls::TlsConfig;
@@ -97,6 +102,15 @@ impl TestWsServer {
         max_connections: usize,
         throttle_config: Option<ThrottleConfig>,
     ) -> Self {
+        Self::build(codec, max_connections, throttle_config, Router::new()).await
+    }
+
+    async fn build(
+        codec: Arc<dyn Codec>,
+        max_connections: usize,
+        throttle_config: Option<ThrottleConfig>,
+        router: Router,
+    ) -> Self {
         let ca = TestCa::new("Test CA");
         let server_cert = ca.issue_server_cert("localhost", &["localhost"]);
 
@@ -108,7 +122,7 @@ impl TestWsServer {
         let listener = WsListener::bind(addr, &tls_config).expect("bind");
         let bound_addr = listener.local_addr().expect("local addr");
 
-        let router = Arc::new(Router::new());
+        let router = Arc::new(router);
         let shutdown = Arc::new(Notify::new());
         let connection_limit = Arc::new(Semaphore::new(max_connections));
 
@@ -594,5 +608,190 @@ async fn ws_rate_limit_disabled_when_none() {
     assert_eq!(
         received_count, 10,
         "all messages should pass when rate limiting is disabled"
+    );
+}
+
+// ── store-and-forward queue ─────────────────────────────────────────────
+
+/// A server whose router keeps messages for offline clients.
+async fn server_with_queue() -> (TestWsServer, Arc<ClientQueue>, tempfile::TempDir) {
+    let dir = tempfile::TempDir::new().unwrap();
+    let queue = Arc::new(ClientQueue::open_with_wipe(dir.path(), 16 << 20).unwrap());
+    let router = Router::new().with_client_queue(Arc::clone(&queue));
+    let server = TestWsServer::build(Arc::new(TakXmlCodec), 64, None, router).await;
+    (server, queue, dir)
+}
+
+/// Queue `payload` for the offline callsign `to`, the way a CoT
+/// `<dest callsign>` message from `from` is routed.
+async fn queue_for(router: &Router, from: Identity, to: &str, payload: String) {
+    router
+        .route(RoutableMessage {
+            source: from,
+            destination: Destination::Direct(
+                Identity::plaintext(to.into(), BTreeSet::new()).unwrap(),
+            ),
+            payload: Bytes::from(payload),
+            metadata: Metadata::new(SystemTime::now(), "cot".into(), MessageType::Chat),
+            entity: None,
+        })
+        .await;
+}
+
+async fn wait_for_depth(queue: &ClientQueue, cn: &str, depth: u64) {
+    for _ in 0..500 {
+        if queue.stats(cn).depth == depth {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("queue for {cn} never reached {depth}");
+}
+
+fn sender(cn: &str, tenant: Option<&str>) -> Identity {
+    let id = Identity::plaintext(cn.into(), BTreeSet::new()).unwrap();
+    match tenant {
+        Some(t) => id.with_tenant(t),
+        None => id,
+    }
+}
+
+/// A client that reconnects to more queued messages than its session
+/// channels hold receives all of them, in order.
+#[tokio::test]
+async fn ws_reconnect_delivers_a_long_offline_queue() {
+    let (server, queue, _dir) = server_with_queue().await;
+    for i in 0..100 {
+        queue_for(
+            &server.router,
+            sender("alice", None),
+            "bob",
+            format!("<event uid=\"m{i}\"/>"),
+        )
+        .await;
+    }
+    wait_for_depth(&queue, "bob", 100).await;
+
+    let mut bob = server
+        .connect(&server.issue_client("bob", &["alpha"]))
+        .await;
+    for i in 0..100 {
+        let got = recv_ws(&mut bob, "queued message").await;
+        assert_eq!(got, format!("<event uid=\"m{i}\"/>").into_bytes());
+    }
+}
+
+/// A client only receives queued messages sent from its own tenant.
+#[tokio::test]
+async fn ws_reconnect_skips_other_tenants_queued_messages() {
+    let (server, queue, _dir) = server_with_queue().await;
+    queue_for(
+        &server.router,
+        sender("mallory", Some("globex")),
+        "bob",
+        "<event uid=\"globex\"/>".into(),
+    )
+    .await;
+    queue_for(
+        &server.router,
+        sender("alice", Some("acme")),
+        "bob",
+        "<event uid=\"acme\"/>".into(),
+    )
+    .await;
+    wait_for_depth(&queue, "bob", 2).await;
+
+    let cert = server.ca.issue_client_cert_with_attrs(
+        "bob",
+        &["alpha"],
+        None,
+        Some("acme"),
+        None,
+        &[],
+        &[],
+    );
+    let mut bob = server.connect(&cert).await;
+    assert_eq!(
+        recv_ws(&mut bob, "own tenant's message").await,
+        b"<event uid=\"acme\"/>"
+    );
+    assert_no_ws_message(&mut bob, "other tenant's message").await;
+    assert_eq!(queue.stats("bob").depth, 1);
+}
+
+/// A client refused by its tenant's connection quota keeps its queue and
+/// receives it on its next successful connect.
+#[tokio::test]
+async fn ws_quota_refusal_keeps_the_offline_queue() {
+    use std::collections::HashMap;
+
+    use rustgate_router::{QuotaConfig, SessionHandle, TenantQuota, TenantQuotaTracker};
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let queue = Arc::new(ClientQueue::open_with_wipe(dir.path(), 16 << 20).unwrap());
+    let mut tenants = HashMap::new();
+    let _ = tenants.insert(
+        "acme".to_string(),
+        TenantQuota {
+            max_connections: 1,
+            max_message_rate: 0,
+            max_queued_bytes: 0,
+            max_throughput_bps: 0,
+            refill_throughput_bps: 0,
+        },
+    );
+    let router = Router::new()
+        .with_client_queue(Arc::clone(&queue))
+        .with_quota_tracker(Arc::new(TenantQuotaTracker::new(QuotaConfig {
+            tenants,
+            default_quota: None,
+        })));
+    let server = TestWsServer::build(Arc::new(TakXmlCodec), 64, None, router).await;
+
+    // Another acme session holds the tenant's only connection.
+    let (ptx, _prx) = tokio::sync::mpsc::channel(4);
+    let (ntx, _nrx) = tokio::sync::mpsc::channel(4);
+    let carol = SessionHandle::new(
+        Arc::new(
+            Identity::new("carol".into(), "carol-fp".into(), BTreeSet::new())
+                .unwrap()
+                .with_tenant("acme"),
+        ),
+        ptx,
+        ntx,
+    );
+    assert!(server.router.register(carol.clone()).await);
+
+    queue_for(
+        &server.router,
+        sender("alice", Some("acme")),
+        "bob",
+        "<event uid=\"kept\"/>".into(),
+    )
+    .await;
+    wait_for_depth(&queue, "bob", 1).await;
+
+    let cert = server.ca.issue_client_cert_with_attrs(
+        "bob",
+        &["alpha"],
+        None,
+        Some("acme"),
+        None,
+        &[],
+        &[],
+    );
+    let mut refused = server.connect(&cert).await;
+    assert_no_ws_message(&mut refused, "refused session").await;
+    assert_eq!(
+        queue.stats("bob").depth,
+        1,
+        "the refused session drained the queue"
+    );
+
+    server.router.unregister("carol", carol.id).await;
+    let mut bob = server.connect(&cert).await;
+    assert_eq!(
+        recv_ws(&mut bob, "kept message").await,
+        b"<event uid=\"kept\"/>"
     );
 }

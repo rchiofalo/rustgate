@@ -42,8 +42,8 @@
 //! replay to newly connected sessions can re-evaluate the Send PEP
 //! against the current policy and apply whatever masking rules are in
 //! force at replay time. See `route_inner`'s cache-store ordering
-//! comment in `router.rs` and the re-evaluation loop in
-//! [`Router::replay_positions`].
+//! comment in `router.rs` and the re-evaluation loop behind
+//! [`Router::session_backlog`].
 //!
 //! This design keeps the replay path responsive to post-ingest policy
 //! tightening, but it means cached entries may contain classified
@@ -52,12 +52,14 @@
 //!
 //! - Never serialize [`PositionCache`] contents to disk, forward them
 //!   to federation / NATS / HTTP egress, or dump them via any
-//!   diagnostic interface. Only [`Router::replay_positions`] is an
+//!   diagnostic interface. Only the router's position replay (used by
+//!   [`Router::session_backlog`] and [`Router::replay_positions`]) is an
 //!   authorized reader; it re-evaluates both Send and Receive PEPs and
 //!   applies current-policy obligations before delivery.
 //! - Treat the in-memory footprint as equivalent to the classification
 //!   of the highest-classified traffic the process handles.
 //!
+//! [`Router::session_backlog`]: crate::Router::session_backlog
 //! [`Router::replay_positions`]: crate::Router::replay_positions
 
 use std::sync::Arc;
