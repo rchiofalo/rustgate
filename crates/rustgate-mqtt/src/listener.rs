@@ -26,6 +26,8 @@ use rustgate_core::net::configure_tactical_socket;
 use rustgate_resilience::SlidingWindowLimiter;
 use rustgate_tls::{ExpectedKeyUsage, TlsConfig, extract_identity_with_chain, validate_key_usage};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use tracing::{debug, warn};
 
@@ -62,6 +64,12 @@ pub struct MqttListener {
     tcp: TcpListener,
     acceptor: TlsAcceptor,
     conn_rate: SlidingWindowLimiter,
+    /// Limits the TLS handshakes in progress. A permit is taken before a
+    /// TCP connection is accepted and held until its handshake ends.
+    handshake_semaphore: Arc<Semaphore>,
+    /// Handshakes in progress. Kept on the listener so a caller that drops
+    /// an `accept` future does not abort handshakes already under way.
+    in_flight: Mutex<JoinSet<Option<MqttPreSession>>>,
 }
 
 impl std::fmt::Debug for MqttListener {
@@ -96,6 +104,8 @@ impl MqttListener {
             acceptor,
             conn_rate: SlidingWindowLimiter::new(CONN_RATE_LIMIT, CONN_RATE_WINDOW, "connection")
                 .with_ipv6_64_collapse(true),
+            handshake_semaphore: Arc::new(Semaphore::new(rustgate_tls::DEFAULT_MAX_HANDSHAKES)),
+            in_flight: Mutex::new(JoinSet::new()),
         })
     }
 
@@ -108,92 +118,137 @@ impl MqttListener {
 
     /// Accept the next mTLS-authenticated connection.
     ///
-    /// Returns `None` if the TLS handshake fails, the client certificate
-    /// cannot be validated, or the IP is rate-limited. Callers should
-    /// retry on `None`.
+    /// Returns `Ok(None)` when a TLS handshake fails or times out, the
+    /// client certificate cannot be validated, or the IP is rate-limited.
+    /// Callers should retry on `None`.
+    ///
+    /// Handshakes run in their own tasks, at most
+    /// [`rustgate_tls::DEFAULT_MAX_HANDSHAKES`] at once and each for at most
+    /// [`HANDSHAKE_TIMEOUT`], so a client that connects and then stalls does
+    /// not hold up anyone else. A permit is taken before each TCP accept, so
+    /// while every slot is busy new connections wait in the kernel backlog.
+    /// Dropping the returned future (for example in a `select!` with a
+    /// shutdown signal) leaves handshakes in progress to finish; later calls
+    /// return them.
     pub async fn accept(&self) -> Result<Option<MqttPreSession>> {
-        let (tcp_stream, peer_addr) = self.tcp.accept().await?;
+        let mut in_flight = self.in_flight.lock().await;
+        loop {
+            tokio::select! {
+                biased;
+                Some(joined) = in_flight.join_next() => {
+                    return Ok(joined.unwrap_or_else(|e| {
+                        warn!(error = %e, "MQTT handshake task ended abnormally");
+                        None
+                    }));
+                }
+                (permit, conn) = rustgate_tls::accept_with_permit(&self.handshake_semaphore, &self.tcp) => {
+                    let Some(permit) = permit else {
+                        // Semaphore closed: the listener is shutting down.
+                        return Err(
+                            TransportError::Other("handshake semaphore closed".to_string()).into(),
+                        );
+                    };
+                    let (tcp_stream, peer_addr) = conn?;
 
-        // Per-IP connection rate limiting to mitigate slow-handshake DoS.
-        if self.conn_rate.is_limited(peer_addr.ip()) {
-            warn!(
-                peer = %peer_addr,
-                "MQTT connection rejected: rate limit exceeded for IP"
-            );
-            // Closes #1500: record the per-IP rate-limit rejection on the
-            // audit channel, not only via `warn!`.
-            audit::rate_limit_triggered(
-                &peer_addr.to_string(),
-                "mqtt/connect",
-                self.conn_rate.max(),
-            );
-            drop(tcp_stream);
-            return Ok(None);
+                    // Per-IP connection rate limiting to mitigate slow-handshake DoS.
+                    if self.conn_rate.is_limited(peer_addr.ip()) {
+                        warn!(
+                            peer = %peer_addr,
+                            "MQTT connection rejected: rate limit exceeded for IP"
+                        );
+                        // Closes #1500: record the per-IP rate-limit rejection on the
+                        // audit channel, not only via `warn!`.
+                        audit::rate_limit_triggered(
+                            &peer_addr.to_string(),
+                            "mqtt/connect",
+                            self.conn_rate.max(),
+                        );
+                        drop(tcp_stream);
+                        return Ok(None);
+                    }
+
+                    let _ = in_flight.spawn(self.handshake(tcp_stream, peer_addr, permit));
+                }
+            }
         }
+    }
 
-        configure_tactical_socket(&tcp_stream);
+    /// Run one connection's TLS handshake and identity check, holding
+    /// `permit` until they finish. Returns `None` once a failure has been
+    /// reported.
+    fn handshake(
+        &self,
+        tcp_stream: TcpStream,
+        peer_addr: SocketAddr,
+        permit: OwnedSemaphorePermit,
+    ) -> impl std::future::Future<Output = Option<MqttPreSession>> + Send + 'static {
+        let acceptor = self.acceptor.clone();
+        async move {
+            let _permit = permit;
+            configure_tactical_socket(&tcp_stream);
 
-        let tls_result =
-            tokio::time::timeout(HANDSHAKE_TIMEOUT, self.acceptor.accept(tcp_stream)).await;
+            let tls_result =
+                tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(tcp_stream)).await;
 
-        let tls_stream = match tls_result {
-            Ok(Ok(stream)) => stream,
-            Ok(Err(e)) => {
-                debug!(peer = %peer_addr, error = %e, "TLS handshake failed");
-                // Closes #1500: surface the TLS-accept failure on the audit
-                // channel; `stage` separates the accept error from a timeout.
-                audit::tls_handshake_failed(
-                    &peer_addr.to_string(),
-                    &e.to_string(),
-                    "mqtt_tls_accept",
-                );
-                return Ok(None);
-            }
-            Err(_) => {
-                warn!(peer = %peer_addr, "TLS handshake timed out");
-                // Closes #1500: a peer that stalled the TLS handshake past
-                // `HANDSHAKE_TIMEOUT` is rejected — record the distinct
-                // timeout stage for slow-handshake forensics.
-                audit::tls_handshake_failed(
-                    &peer_addr.to_string(),
-                    "handshake timed out",
-                    "mqtt_tls_accept_timeout",
-                );
-                return Ok(None);
-            }
-        };
+            let tls_stream = match tls_result {
+                Ok(Ok(stream)) => stream,
+                Ok(Err(e)) => {
+                    debug!(peer = %peer_addr, error = %e, "TLS handshake failed");
+                    // Closes #1500: surface the TLS-accept failure on the audit
+                    // channel; `stage` separates the accept error from a timeout.
+                    audit::tls_handshake_failed(
+                        &peer_addr.to_string(),
+                        &e.to_string(),
+                        "mqtt_tls_accept",
+                    );
+                    return None;
+                }
+                Err(_) => {
+                    warn!(peer = %peer_addr, "TLS handshake timed out");
+                    // Closes #1500: a peer that stalled the TLS handshake past
+                    // `HANDSHAKE_TIMEOUT` is rejected — record the distinct
+                    // timeout stage for slow-handshake forensics.
+                    audit::tls_handshake_failed(
+                        &peer_addr.to_string(),
+                        "handshake timed out",
+                        "mqtt_tls_accept_timeout",
+                    );
+                    return None;
+                }
+            };
 
-        let conn = tls_stream.get_ref().1;
-        rustgate_tls::policy::observe_handshake(
-            "mqtt",
-            peer_addr,
-            conn.negotiated_key_exchange_group().map(|g| g.name()),
-            conn.peer_certificates(),
-        );
+            let conn = tls_stream.get_ref().1;
+            rustgate_tls::policy::observe_handshake(
+                "mqtt",
+                peer_addr,
+                conn.negotiated_key_exchange_group().map(|g| g.name()),
+                conn.peer_certificates(),
+            );
 
-        let identity = match extract_client_identity(&tls_stream) {
-            Ok(id) => Arc::new(id),
-            Err(e) => {
-                warn!(peer = %peer_addr, error = %e, "failed to extract identity");
-                // Closes #1500: a certificate that completed the handshake but
-                // yielded no usable identity is a rejected connection.
-                audit::connection_rejected(peer_addr, "identity extraction failed");
-                return Ok(None);
-            }
-        };
+            let identity = match extract_client_identity(&tls_stream) {
+                Ok(id) => Arc::new(id),
+                Err(e) => {
+                    warn!(peer = %peer_addr, error = %e, "failed to extract identity");
+                    // Closes #1500: a certificate that completed the handshake but
+                    // yielded no usable identity is a rejected connection.
+                    audit::connection_rejected(peer_addr, "identity extraction failed");
+                    return None;
+                }
+            };
 
-        debug!(
-            peer = %peer_addr,
-            cn = %hash_cn(&identity.cn),
-            groups = ?identity.groups,
-            "MQTT client authenticated"
-        );
+            debug!(
+                peer = %peer_addr,
+                cn = %hash_cn(&identity.cn),
+                groups = ?identity.groups,
+                "MQTT client authenticated"
+            );
 
-        Ok(Some(MqttPreSession {
-            identity,
-            stream: tls_stream,
-            peer_addr,
-        }))
+            Some(MqttPreSession {
+                identity,
+                stream: tls_stream,
+                peer_addr,
+            })
+        }
     }
 }
 

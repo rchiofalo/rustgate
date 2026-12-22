@@ -191,7 +191,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-114 functions in 12 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+116 functions in 12 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -344,7 +344,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>server</code> (<code>src/server.rs</code>): 35 functions</summary>
+<summary><code>server</code> (<code>src/server.rs</code>): 37 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -377,6 +377,8 @@ No functions: this module only declares types, constants or child modules.
 | [`aggregate_status`](src/server.rs) | fn |  | private | Aggregate individual check statuses into the worst-case overall status. |
 | [`probe_response`](src/server.rs) | fn |  | private |  |
 | [`metrics_auth_ok`](src/server.rs) | fn |  | private | Constant-time check of a supplied bearer token against the expected value. |
+| [`collect_limited_body`](src/server.rs) | async fn |  | private | Buffer a request body of at most `limit` bytes. |
+| [`payload_too_large`](src/server.rs) | fn |  | private | The `413 Payload Too Large` response for a body over its limit. |
 | [`federation_api_authorized`](src/server.rs) | fn |  | private | Whether a request to the **state-mutating** federation REST API is authorized. (`cfg(feature = "federation")`) |
 | [`readiness_response`](src/server.rs) | fn |  | private | Build a structured JSON readiness response that includes dependency check results alongside the base `ready` flag from `HealthState`. |
 | [`handle_request`](src/server.rs) | fn |  | private |  |

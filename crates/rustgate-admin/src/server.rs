@@ -615,6 +615,32 @@ fn metrics_auth_ok(header: Option<&str>, expected: &[u8]) -> bool {
 #[cfg(feature = "federation")]
 const MAX_FEDERATION_API_BODY_BYTES: usize = 256 * 1024;
 
+/// Maximum accepted request-body size for the ACL, management, video and
+/// correlation APIs.
+///
+/// Their bodies are small JSON objects. These routes read the body before
+/// their handler checks the bearer token, so without a cap an
+/// unauthenticated client could make the server buffer an arbitrarily large
+/// body per connection.
+const MAX_ADMIN_API_BODY_BYTES: usize = 1024 * 1024;
+
+/// Buffer a request body of at most `limit` bytes. `None` means it was
+/// larger, or the read failed; answer with [`payload_too_large`].
+async fn collect_limited_body(body: hyper::body::Incoming, limit: usize) -> Option<Bytes> {
+    http_body_util::BodyExt::collect(http_body_util::Limited::new(body, limit))
+        .await
+        .ok()
+        .map(http_body_util::Collected::to_bytes)
+}
+
+/// The `413 Payload Too Large` response for a body over its limit.
+fn payload_too_large() -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(StatusCode::PAYLOAD_TOO_LARGE)
+        .body(Full::new(Bytes::from("request body too large")))
+        .unwrap_or_else(|_| internal_error_response())
+}
+
 /// Maximum accepted request-body size for the mission-package upload API.
 ///
 /// Mission packages (ATAK data packages) are ZIP bundles, so the cap is much
@@ -1072,10 +1098,12 @@ pub async fn serve_on_listener(
                             {
                                 let method = req.method().clone();
                                 let path = req.uri().path().to_string();
-                                let body = http_body_util::BodyExt::collect(req.into_body())
-                                    .await
-                                    .map(|b| b.to_bytes())
-                                    .unwrap_or_default();
+                                let Some(body) =
+                                    collect_limited_body(req.into_body(), MAX_ADMIN_API_BODY_BYTES)
+                                        .await
+                                else {
+                                    return Ok(payload_too_large());
+                                };
                                 if let Some(resp) = handler(&method, &path, &body) {
                                     return Ok(resp);
                                 }
@@ -1115,10 +1143,12 @@ pub async fn serve_on_listener(
                                 }
                                 let method = req.method().clone();
                                 let path = req.uri().path().to_string();
-                                let body = http_body_util::BodyExt::collect(req.into_body())
-                                    .await
-                                    .map(|b| b.to_bytes())
-                                    .unwrap_or_default();
+                                let Some(body) =
+                                    collect_limited_body(req.into_body(), MAX_ADMIN_API_BODY_BYTES)
+                                        .await
+                                else {
+                                    return Ok(payload_too_large());
+                                };
                                 if let Some(resp) = handler(&method, &path, &body) {
                                     return Ok(resp);
                                 }
@@ -1206,10 +1236,12 @@ pub async fn serve_on_listener(
                                     .get(hyper::header::AUTHORIZATION)
                                     .and_then(|v| v.to_str().ok())
                                     .map(|s| s.to_string());
-                                let body = http_body_util::BodyExt::collect(req.into_body())
-                                    .await
-                                    .map(|b| b.to_bytes())
-                                    .unwrap_or_default();
+                                let Some(body) =
+                                    collect_limited_body(req.into_body(), MAX_ADMIN_API_BODY_BYTES)
+                                        .await
+                                else {
+                                    return Ok(payload_too_large());
+                                };
                                 if let Some(resp) = handler(&method, &path, auth.as_deref(), &body)
                                 {
                                     return Ok(resp);
@@ -1283,10 +1315,14 @@ pub async fn serve_on_listener(
                                         .get(hyper::header::AUTHORIZATION)
                                         .and_then(|v| v.to_str().ok())
                                         .map(|s| s.to_string());
-                                    let body = http_body_util::BodyExt::collect(req.into_body())
-                                        .await
-                                        .map(|b| b.to_bytes())
-                                        .unwrap_or_default();
+                                    let Some(body) = collect_limited_body(
+                                        req.into_body(),
+                                        MAX_ADMIN_API_BODY_BYTES,
+                                    )
+                                    .await
+                                    else {
+                                        return Ok(payload_too_large());
+                                    };
                                     if let Some(resp) =
                                         handler(&method, &path, auth.as_deref(), &body).await
                                     {

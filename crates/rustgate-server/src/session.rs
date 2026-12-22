@@ -681,7 +681,7 @@ async fn read_loop(
 /// Uses biased `tokio::select!` to always drain the priority channel
 /// (Position and Alert messages) before processing normal messages.
 async fn write_loop(
-    writer: rustgate_tls::SessionWriter,
+    writer: impl tokio::io::AsyncWrite + Unpin,
     mut priority_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
     mut normal_rx: mpsc::Receiver<rustgate_router::RoutedMessage>,
     codec: &dyn Codec,
@@ -714,7 +714,19 @@ async fn write_loop(
             },
         };
 
-        let encoded = codec.encode_payload(&msg)?;
+        // A message this session's codec cannot represent (for example
+        // non-CoT bytes on a protobuf session) is skipped: ending the
+        // session would let one such message disconnect every recipient.
+        let encoded = match codec.encode_payload(&msg) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                tracing::debug!(
+                    error = %e,
+                    "outbound message cannot be encoded for this session; skipped"
+                );
+                continue;
+            }
+        };
         let wire_bytes = match delta_encoder.as_mut() {
             Some(enc) => match apply_delta(enc, &encoded) {
                 DeltaDispatch::Send(bytes) => bytes,
@@ -1196,7 +1208,17 @@ async fn run_plaintext_session_loops<P: NatsPublish>(
                         }
                     },
                 };
-                let encoded = codec.encode_payload(&msg)?;
+                // Skipped rather than fatal, as in the TLS write loop.
+                let encoded = match codec.encode_payload(&msg) {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        tracing::debug!(
+                            error = %e,
+                            "outbound message cannot be encoded for this session; skipped"
+                        );
+                        continue;
+                    }
+                };
                 let wire_bytes = match plaintext_delta_encoder.as_mut() {
                     Some(enc) => match apply_delta(enc, &encoded) {
                         DeltaDispatch::Send(b) => b,
@@ -1310,6 +1332,96 @@ mod tests {
             !codec_is_xml(&codec),
             "RawLengthPrefixedCodec is not XML — delta encoder must skip"
         );
+    }
+
+    // -----------------------------------------------------------------
+    // write_loop
+    // -----------------------------------------------------------------
+
+    /// Passes payloads through, but refuses any starting with `bad`, as a
+    /// protobuf codec refuses payloads that are not CoT.
+    #[derive(Debug)]
+    struct PickyCodec;
+
+    impl Codec for PickyCodec {
+        fn protocol_id(&self) -> &str {
+            "picky"
+        }
+
+        fn framing(&self) -> rustgate_core::protocol::FramingStrategy {
+            rustgate_core::protocol::FramingStrategy::LineDelimited
+        }
+
+        fn decode_payload(&self, frame: bytes::BytesMut) -> std::io::Result<Bytes> {
+            Ok(frame.freeze())
+        }
+
+        fn encode_payload(&self, msg: &RoutableMessage) -> std::io::Result<Bytes> {
+            if msg.payload.starts_with(b"bad") {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "not representable",
+                ));
+            }
+            Ok(msg.payload.clone())
+        }
+
+        fn detect(&self, _prefix: &[u8]) -> f32 {
+            0.0
+        }
+    }
+
+    fn routed(payload: &'static [u8]) -> rustgate_router::RoutedMessage {
+        let source = Identity::new(
+            "sender".into(),
+            "fp".into(),
+            std::collections::BTreeSet::new(),
+        )
+        .unwrap();
+        rustgate_router::RoutedMessage::new(Arc::new(RoutableMessage {
+            source,
+            destination: rustgate_core::message::Destination::Broadcast,
+            payload: Bytes::from_static(payload),
+            metadata: rustgate_core::message::Metadata::new(
+                std::time::SystemTime::now(),
+                "test".into(),
+                rustgate_core::message::MessageType::Other("test".into()),
+            ),
+            entity: None,
+        }))
+    }
+
+    /// A message the session's codec cannot encode is skipped and later
+    /// messages still go out; it used to end the session, so one such
+    /// message disconnected every recipient using that codec.
+    #[tokio::test]
+    async fn write_loop_skips_a_message_its_codec_cannot_encode() {
+        use tokio::io::AsyncReadExt;
+
+        let (client, server) = tokio::io::duplex(64 * 1024);
+        let (priority_tx, priority_rx) = mpsc::channel(4);
+        let (normal_tx, normal_rx) = mpsc::channel(4);
+        normal_tx.send(routed(b"bad payload")).await.unwrap();
+        normal_tx.send(routed(b"good payload")).await.unwrap();
+        drop(normal_tx);
+        drop(priority_tx);
+
+        write_loop(
+            server,
+            priority_rx,
+            normal_rx,
+            &PickyCodec,
+            None,
+            #[cfg(feature = "metrics")]
+            String::new(),
+        )
+        .await
+        .expect("an unencodable message must not end the session");
+
+        let mut out = Vec::new();
+        let mut client = client;
+        client.read_to_end(&mut out).await.unwrap();
+        assert_eq!(out, b"good payload\n");
     }
 
     // -----------------------------------------------------------------

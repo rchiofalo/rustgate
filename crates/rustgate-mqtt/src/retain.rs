@@ -43,26 +43,21 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use mqttbytes::QoS;
 use parking_lot::Mutex;
 
 use crate::topic;
 
 /// A single retained message held by [`RetainStore`].
 ///
-/// Carries the minimum fields needed to reconstruct an outbound `PUBLISH`
-/// packet on a subsequent `SUBSCRIBE`: the payload and the QoS the
-/// publisher requested. Payload is `Bytes` so cloning into the per-
-/// subscriber outbound packet is cheap (atomic refcount bump, no copy).
+/// Carries what is needed to rebuild the outbound `PUBLISH` on a later
+/// `SUBSCRIBE`: the payload. Replays go out at QoS 0, as every routed
+/// message does. Payload is `Bytes` so cloning into the per-subscriber
+/// outbound packet is cheap (atomic refcount bump, no copy).
 #[derive(Debug, Clone)]
 pub(crate) struct RetainedMessage {
     /// Original PUBLISH payload. Stored verbatim — the broker does not
     /// inspect the bytes for retain purposes.
     pub(crate) payload: Bytes,
-    /// QoS the publisher sent the message with. The replay to a new
-    /// subscriber must downgrade to `min(publisher_qos, subscriber_qos)`
-    /// per MQTT spec, which the SUBSCRIBE handler does at delivery time.
-    pub(crate) qos: QoS,
 }
 
 /// Outcome of a [`RetainStore::publish`] call. Surfaced for observability
@@ -107,15 +102,9 @@ impl RetainStore {
     /// - `retain == true && payload.is_empty()` → remove any existing
     ///   entry for `topic`, returns [`RetainOutcome::Cleared`].
     /// - `retain == true && !payload.is_empty()` → overwrite the entry
-    ///   for `topic` with the new payload + qos, returns
+    ///   for `topic` with the new payload, returns
     ///   [`RetainOutcome::Stored`].
-    pub(crate) fn publish(
-        &self,
-        topic: &str,
-        payload: &Bytes,
-        qos: QoS,
-        retain: bool,
-    ) -> RetainOutcome {
+    pub(crate) fn publish(&self, topic: &str, payload: &Bytes, retain: bool) -> RetainOutcome {
         if !retain {
             return RetainOutcome::Passthrough;
         }
@@ -128,7 +117,6 @@ impl RetainStore {
                 topic.to_string(),
                 RetainedMessage {
                     payload: payload.clone(),
-                    qos,
                 },
             );
             RetainOutcome::Stored
@@ -150,7 +138,7 @@ impl RetainStore {
     /// the mutex before doing any async I/O — holding a
     /// `parking_lot::Mutex` across an `.await` is the workspace
     /// "deadlock footgun" pattern this crate already lints against.
-    /// Each `RetainedMessage` is a cheap clone (`Bytes` + `QoS`).
+    /// Each `RetainedMessage` is a cheap clone (a `Bytes` refcount bump).
     pub(crate) fn matching(
         &self,
         subscribe_filter: &str,
@@ -200,7 +188,7 @@ mod tests {
     #[test]
     fn publish_with_retain_false_is_passthrough() {
         let store = RetainStore::new();
-        let outcome = store.publish("alpha", &payload(b"hi"), QoS::AtMostOnce, false);
+        let outcome = store.publish("alpha", &payload(b"hi"), false);
         assert_eq!(outcome, RetainOutcome::Passthrough);
         assert_eq!(store.len(), 0, "passthrough must not persist");
     }
@@ -208,7 +196,7 @@ mod tests {
     #[test]
     fn publish_with_retain_and_payload_stores() {
         let store = RetainStore::new();
-        let outcome = store.publish("alpha", &payload(b"hi"), QoS::AtMostOnce, true);
+        let outcome = store.publish("alpha", &payload(b"hi"), true);
         assert_eq!(outcome, RetainOutcome::Stored);
         assert_eq!(store.len(), 1);
     }
@@ -218,9 +206,9 @@ mod tests {
         // MQTT 5.0 §3.3.1.3 — a retained PUBLISH with zero-byte payload
         // removes the retained entry for that topic.
         let store = RetainStore::new();
-        let _ = store.publish("alpha", &payload(b"hi"), QoS::AtMostOnce, true);
+        let _ = store.publish("alpha", &payload(b"hi"), true);
         assert_eq!(store.len(), 1);
-        let outcome = store.publish("alpha", &Bytes::new(), QoS::AtMostOnce, true);
+        let outcome = store.publish("alpha", &Bytes::new(), true);
         assert_eq!(outcome, RetainOutcome::Cleared);
         assert_eq!(store.len(), 0, "empty retain payload must clear entry");
     }
@@ -230,7 +218,7 @@ mod tests {
         // Spec edge case: a clear on a topic that has no prior
         // retained entry must not panic and must not invent one.
         let store = RetainStore::new();
-        let outcome = store.publish("unknown", &Bytes::new(), QoS::AtMostOnce, true);
+        let outcome = store.publish("unknown", &Bytes::new(), true);
         assert_eq!(outcome, RetainOutcome::Cleared);
         assert_eq!(store.len(), 0);
     }
@@ -240,19 +228,18 @@ mod tests {
         // Newer retained message replaces older one on the same topic;
         // the broker only keeps the last value, not a history.
         let store = RetainStore::new();
-        let _ = store.publish("alpha", &payload(b"old"), QoS::AtMostOnce, true);
-        let _ = store.publish("alpha", &payload(b"new"), QoS::AtLeastOnce, true);
+        let _ = store.publish("alpha", &payload(b"old"), true);
+        let _ = store.publish("alpha", &payload(b"new"), true);
         assert_eq!(store.len(), 1);
         let matches = store.matching("alpha", None);
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].1.payload, payload(b"new"));
-        assert_eq!(matches[0].1.qos, QoS::AtLeastOnce);
     }
 
     #[test]
     fn matching_returns_exact_topic_match() {
         let store = RetainStore::new();
-        let _ = store.publish("alpha", &payload(b"x"), QoS::AtMostOnce, true);
+        let _ = store.publish("alpha", &payload(b"x"), true);
         let matches = store.matching("alpha", None);
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].0, "alpha");
@@ -261,9 +248,9 @@ mod tests {
     #[test]
     fn matching_supports_single_level_wildcard() {
         let store = RetainStore::new();
-        let _ = store.publish("fleet/red/pos", &payload(b"r"), QoS::AtMostOnce, true);
-        let _ = store.publish("fleet/blue/pos", &payload(b"b"), QoS::AtMostOnce, true);
-        let _ = store.publish("fleet/red/cmd", &payload(b"c"), QoS::AtMostOnce, true);
+        let _ = store.publish("fleet/red/pos", &payload(b"r"), true);
+        let _ = store.publish("fleet/blue/pos", &payload(b"b"), true);
+        let _ = store.publish("fleet/red/cmd", &payload(b"c"), true);
         let mut matches = store.matching("fleet/+/pos", None);
         matches.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(matches.len(), 2);
@@ -274,9 +261,9 @@ mod tests {
     #[test]
     fn matching_supports_multi_level_wildcard() {
         let store = RetainStore::new();
-        let _ = store.publish("fleet/red/pos", &payload(b"r"), QoS::AtMostOnce, true);
-        let _ = store.publish("fleet/red/cmd", &payload(b"c"), QoS::AtMostOnce, true);
-        let _ = store.publish("other", &payload(b"o"), QoS::AtMostOnce, true);
+        let _ = store.publish("fleet/red/pos", &payload(b"r"), true);
+        let _ = store.publish("fleet/red/cmd", &payload(b"c"), true);
+        let _ = store.publish("other", &payload(b"o"), true);
         let matches = store.matching("fleet/#", None);
         assert_eq!(matches.len(), 2, "fleet/# must match two, exclude `other`");
     }
@@ -289,8 +276,8 @@ mod tests {
         // happens in the group-name coordinate space.
         let store = RetainStore::new();
         let prefix = Some("rustgate/");
-        let _ = store.publish("rustgate/fleet/red", &payload(b"r"), QoS::AtMostOnce, true);
-        let _ = store.publish("rustgate/fleet/blue", &payload(b"b"), QoS::AtMostOnce, true);
+        let _ = store.publish("rustgate/fleet/red", &payload(b"r"), true);
+        let _ = store.publish("rustgate/fleet/blue", &payload(b"b"), true);
         let matches = store.matching("rustgate/fleet/+", prefix);
         assert_eq!(matches.len(), 2);
         assert!(matches.iter().any(|(t, _)| t == "rustgate/fleet/red"));
@@ -303,7 +290,7 @@ mod tests {
         // broker prefix cannot match any retained topic. Short-circuit
         // empty rather than risk a misleading wildcard expansion.
         let store = RetainStore::new();
-        let _ = store.publish("rustgate/fleet/red", &payload(b"r"), QoS::AtMostOnce, true);
+        let _ = store.publish("rustgate/fleet/red", &payload(b"r"), true);
         let matches = store.matching("other/fleet/+", Some("rustgate/"));
         assert!(matches.is_empty());
     }
@@ -311,16 +298,7 @@ mod tests {
     #[test]
     fn matching_returns_empty_on_no_matches() {
         let store = RetainStore::new();
-        let _ = store.publish("alpha", &payload(b"x"), QoS::AtMostOnce, true);
+        let _ = store.publish("alpha", &payload(b"x"), true);
         assert!(store.matching("bravo", None).is_empty());
-    }
-
-    #[test]
-    fn matching_preserves_qos_in_retained_message() {
-        let store = RetainStore::new();
-        let _ = store.publish("alpha", &payload(b"x"), QoS::AtLeastOnce, true);
-        let matches = store.matching("alpha", None);
-        assert_eq!(matches.len(), 1);
-        assert_eq!(matches[0].1.qos, QoS::AtLeastOnce);
     }
 }

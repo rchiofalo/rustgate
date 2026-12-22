@@ -393,3 +393,90 @@ async fn serve_reports_bind_failure_on_a_held_port() {
     );
     drop(held);
 }
+
+/// Start a server whose ACL API handler answers every request with 200 and
+/// the body length it received, without checking any token.
+async fn start_server_with_acl_echo() -> SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("local_addr");
+    let acl_api: Arc<OnceLock<AclApiHandler>> = Arc::new(OnceLock::new());
+    let handler: AclApiHandler = Arc::new(|_method, _path, _auth, body: &[u8]| {
+        Some(
+            hyper::Response::builder()
+                .status(200)
+                .body(http_body_util::Full::new(hyper::body::Bytes::from(
+                    body.len().to_string(),
+                )))
+                .unwrap(),
+        )
+    });
+    let _ = acl_api.set(handler);
+    drop(tokio::spawn(async move {
+        let _ = serve_on_listener(
+            listener,
+            Arc::new(HealthState::new()),
+            Arc::new(ReadinessState::new()),
+            #[cfg(feature = "federation")]
+            Arc::new(OnceLock::new()),
+            acl_api,
+            Arc::new(OnceLock::new()),
+            #[cfg(feature = "management-api")]
+            Arc::new(OnceLock::new()),
+            #[cfg(feature = "video")]
+            Arc::new(OnceLock::new()),
+            #[cfg(feature = "correlation")]
+            Arc::new(OnceLock::new()),
+            #[cfg(feature = "missions")]
+            Arc::new(OnceLock::new()),
+            None,
+            Arc::new(OnceLock::new()),
+            DEFAULT_MAX_HTTP_CONNECTIONS,
+        )
+        .await;
+    }));
+    addr
+}
+
+/// Send `POST /api/acl/groups` with a body of `len` bytes and return the
+/// status code. Stops writing if the server answers early.
+async fn post_acl_body(addr: SocketAddr, len: usize) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    let (mut rd, mut wr) = stream.into_split();
+    let head = format!(
+        "POST /api/acl/groups HTTP/1.1\r\nHost: {addr}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+    );
+    wr.write_all(head.as_bytes()).await.expect("write head");
+    let writer = tokio::spawn(async move {
+        let chunk = vec![b'x'; 64 * 1024];
+        let mut left = len;
+        while left > 0 {
+            let n = left.min(chunk.len());
+            if wr.write_all(&chunk[..n]).await.is_err() {
+                return;
+            }
+            left -= n;
+        }
+    });
+    let mut buf = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(10), rd.read_to_end(&mut buf)).await;
+    writer.abort();
+    String::from_utf8_lossy(&buf)
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The ACL API reads the body before its handler checks the bearer token,
+/// so the body has to be capped there: an oversized one gets 413 and never
+/// reaches the handler, while a normal one still does.
+#[tokio::test]
+async fn acl_api_refuses_an_oversized_body_before_the_handler() {
+    let addr = start_server_with_acl_echo().await;
+    assert_eq!(post_acl_body(addr, 1024).await, 200);
+    assert_eq!(post_acl_body(addr, 2 * 1024 * 1024).await, 413);
+}

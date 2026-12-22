@@ -251,6 +251,45 @@ async fn mqtt_rejects_server_auth_only_client_cert() {
     );
 }
 
+/// A client that opens a TCP connection and never sends a ClientHello must
+/// not hold up a later client's handshake.
+#[tokio::test]
+async fn an_idle_connection_does_not_block_a_real_client() {
+    let ca = TestCa::new("localhost-ca");
+    let server_cert = ca.issue_server_cert("localhost", &["localhost"]);
+    let tls_config = TlsConfig::from_pem(&server_cert.cert_pem, &server_cert.key_pem, &ca.cert_pem)
+        .expect("server tls config");
+    let listener = MqttListener::bind("127.0.0.1:0".parse().unwrap(), &tls_config).expect("bind");
+    let addr = listener.local_addr().expect("local addr");
+
+    let _idle = tokio::net::TcpStream::connect(addr)
+        .await
+        .expect("tcp connect");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let client_cert = ca.issue_client_cert("alice", &["alpha"]);
+    let client_tls =
+        build_client_tls_config(&client_cert.cert_pem, &client_cert.key_pem, &ca.cert_pem);
+    let client = tokio::spawn(async move {
+        let _stream = mqtt_connect(addr, &client_tls).await;
+        std::future::pending::<()>().await;
+    });
+
+    // The idle connection's handshake only gives up after HANDSHAKE_TIMEOUT
+    // (10 s); the real client must be accepted well before that.
+    let accepted = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(pre) = listener.accept().await.expect("accept") {
+                return pre;
+            }
+        }
+    })
+    .await
+    .expect("an idle connection held up accept()");
+    assert_eq!(&*accepted.identity.cn, "alice");
+    client.abort();
+}
+
 #[tokio::test]
 async fn connect_and_connack() {
     let ca = TestCa::new("MQTT Test CA");
@@ -2149,6 +2188,106 @@ async fn retained_publish_delivered_to_late_subscriber() {
         }
         other => panic!("expected retained Publish, got {other:?}"),
     }
+
+    server.shutdown();
+}
+
+/// A client that completes TLS and never sends CONNECT is disconnected
+/// after the handshake timeout instead of holding its connection slot.
+#[tokio::test]
+async fn a_client_that_never_sends_connect_is_disconnected() {
+    let ca = TestCa::new("MQTT Test CA");
+    let cert = ca.issue_client_cert("silent", &["alpha"]);
+    let server = TestServer::new(&ca, Arc::new(Router::new()), None);
+    let tls = build_client_tls_config(&cert.cert_pem, &cert.key_pem, &ca.cert_pem);
+    let mut stream = mqtt_connect(server.addr, &tls).await;
+
+    let mut byte = [0u8; 1];
+    let closed = tokio::time::timeout(
+        rustgate_core::constants::HANDSHAKE_TIMEOUT + Duration::from_secs(5),
+        stream.read(&mut byte),
+    )
+    .await
+    .expect("the server must close a connection that never sends CONNECT");
+    assert!(matches!(closed, Ok(0) | Err(_)), "got {closed:?}");
+
+    server.shutdown();
+}
+
+/// A message published at QoS 1 with retain set must reach a later QoS 1
+/// subscriber, and the subscriber's session must stay up afterwards.
+/// Replaying it at QoS 1 with no packet id used to fail serialization and
+/// end the subscriber's session.
+#[tokio::test]
+async fn qos1_retained_publish_reaches_a_qos1_subscriber() {
+    let ca = TestCa::new("MQTT Test CA");
+    let alice_cert = ca.issue_client_cert("alice", &["alpha"]);
+    let bob_cert = ca.issue_client_cert("bob", &["alpha"]);
+    let router = Arc::new(Router::new());
+    let server = TestServer::new(&ca, Arc::clone(&router), None);
+
+    {
+        let alice_tls =
+            build_client_tls_config(&alice_cert.cert_pem, &alice_cert.key_pem, &ca.cert_pem);
+        let mut alice = mqtt_connect(server.addr, &alice_tls).await;
+        let mut alice_buf = BytesMut::new();
+        let connect = mqttbytes::v5::Connect::new("alice-qos1-retain");
+        write_v5_packet(&mut alice, &mqttbytes::v5::Packet::Connect(connect)).await;
+        let _ = read_v5_packet(&mut alice, &mut alice_buf).await; // CONNACK
+
+        let mut publish =
+            mqttbytes::v5::Publish::new("alpha", mqttbytes::QoS::AtLeastOnce, b"last-known");
+        publish.retain = true;
+        publish.pkid = 1;
+        write_v5_packet(&mut alice, &mqttbytes::v5::Packet::Publish(publish)).await;
+        let puback = read_v5_packet(&mut alice, &mut alice_buf).await;
+        assert!(
+            matches!(puback, mqttbytes::v5::Packet::PubAck(_)),
+            "got {puback:?}"
+        );
+    }
+
+    let bob_tls = build_client_tls_config(&bob_cert.cert_pem, &bob_cert.key_pem, &ca.cert_pem);
+    let mut bob = mqtt_connect(server.addr, &bob_tls).await;
+    let mut bob_buf = BytesMut::new();
+    let connect = mqttbytes::v5::Connect::new("bob-qos1-retain");
+    write_v5_packet(&mut bob, &mqttbytes::v5::Packet::Connect(connect)).await;
+    let _ = read_v5_packet(&mut bob, &mut bob_buf).await; // CONNACK
+
+    let sub = mqttbytes::v5::Subscribe::new("alpha", mqttbytes::QoS::AtLeastOnce);
+    write_v5_packet(&mut bob, &mqttbytes::v5::Packet::Subscribe(sub)).await;
+    let suback = read_v5_packet(&mut bob, &mut bob_buf).await;
+    assert!(
+        matches!(suback, mqttbytes::v5::Packet::SubAck(_)),
+        "got {suback:?}"
+    );
+
+    let retained = tokio::time::timeout(
+        Duration::from_secs(2),
+        read_v5_packet(&mut bob, &mut bob_buf),
+    )
+    .await
+    .expect("retained PUBLISH must be delivered after SUBACK");
+    match retained {
+        mqttbytes::v5::Packet::Publish(p) => {
+            assert_eq!(p.payload, &b"last-known"[..]);
+            assert!(p.retain);
+        }
+        other => panic!("expected retained Publish, got {other:?}"),
+    }
+
+    // The session is still up.
+    write_v5_packet(&mut bob, &mqttbytes::v5::Packet::PingReq).await;
+    let pong = tokio::time::timeout(
+        Duration::from_secs(2),
+        read_v5_packet(&mut bob, &mut bob_buf),
+    )
+    .await
+    .expect("session must still answer PINGREQ");
+    assert!(
+        matches!(pong, mqttbytes::v5::Packet::PingResp),
+        "got {pong:?}"
+    );
 
     server.shutdown();
 }

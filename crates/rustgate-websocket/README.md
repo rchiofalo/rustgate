@@ -188,10 +188,10 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-61 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+62 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
-<summary><code>crate root</code> (<code>src/lib.rs</code>): 19 functions</summary>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 20 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -211,6 +211,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`local_addr`](src/lib.rs) | method | `WsListener` | pub | Returns the local address this listener is bound to. |
 | [`fire_rejected`](src/lib.rs) | method | `WsListener` | private |  |
 | [`accept`](src/lib.rs) | async method | `WsListener` | pub | Accept a new WebSocket connection with mTLS authentication. |
+| [`handshake`](src/lib.rs) | method | `WsListener` | private | Run one connection's TLS handshake, identity check and WebSocket upgrade, holding `permit` until they finish. |
 | [`build_400`](src/lib.rs) | fn |  | private | Build a 400 Bad Request response for the tungstenite handshake callback. |
 | [`negotiate_subprotocol`](src/lib.rs) | fn |  | private | Decide which `Sec-WebSocket-Protocol` outcome applies to this request. |
 | [`extract_client_identity`](src/lib.rs) | fn |  | private | Extract client identity from TLS peer certificates. |

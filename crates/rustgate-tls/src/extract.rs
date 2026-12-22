@@ -480,10 +480,11 @@ fn insert_if_within_budget(attrs: &mut BTreeMap<String, AttrValue>, key: &str, v
 /// [spec]: https://github.com/spiffe/spiffe/blob/main/standards/SPIFFE-ID.md
 fn canonicalize_spiffe_id(uri: &str) -> Option<String> {
     const SCHEME: &str = "spiffe://";
-    if uri.len() < SCHEME.len() {
+    // `get` rather than `split_at`: a URI SAN is arbitrary UTF-8, and
+    // splitting inside a multi-byte character would panic.
+    let (Some(scheme), Some(rest)) = (uri.get(..SCHEME.len()), uri.get(SCHEME.len()..)) else {
         return None;
-    }
-    let (scheme, rest) = uri.split_at(SCHEME.len());
+    };
     if !scheme.eq_ignore_ascii_case(SCHEME) {
         return None;
     }
@@ -876,6 +877,18 @@ mod tests {
             canonicalize_spiffe_id(&format!("spiffe://{}/svc", "a".repeat(256))).is_none(),
             "authority > 255 bytes"
         );
+    }
+
+    /// A URI SAN is arbitrary UTF-8, so the scheme prefix can end inside a
+    /// multi-byte character. That must be rejected, not panic.
+    #[test]
+    fn canonicalize_spiffe_rejects_a_scheme_split_inside_a_character() {
+        // 'ñ' is two bytes starting at byte 8, so byte 9 is inside it.
+        assert!(canonicalize_spiffe_id("https://ñ.example/svc").is_none());
+        // A control character at byte 8 becomes the three-byte U+FFFD
+        // once sanitized for logging, which is what the caller passes in.
+        let sanitized = sanitize_for_log("spiffe:/\u{1}/trust/svc");
+        assert!(canonicalize_spiffe_id(&sanitized).is_none());
     }
 
     #[test]

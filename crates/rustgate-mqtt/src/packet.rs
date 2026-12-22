@@ -13,6 +13,7 @@
 //! without sharing the underlying TLS stream.
 
 use bytes::BytesMut;
+use rustgate_core::constants::WRITE_TIMEOUT;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 
 use crate::error::MqttError;
@@ -460,10 +461,23 @@ impl PacketWriter {
     ///
     /// Used by the write loop to send response packets that were serialized
     /// by the read loop (PUBACK, SUBACK, PINGRESP, etc.).
+    ///
+    /// Fails with a `TimedOut` I/O error after [`WRITE_TIMEOUT`], as routed
+    /// writes do: a client that stops reading would otherwise block the
+    /// write loop, and with it the read loop once the response channel
+    /// fills, so the session would never end.
     pub(crate) async fn write_raw(&mut self, bytes: &[u8]) -> Result<(), MqttError> {
-        self.stream.write_all(bytes).await.map_err(MqttError::Io)?;
-        self.stream.flush().await.map_err(MqttError::Io)?;
-        Ok(())
+        let write = async {
+            self.stream.write_all(bytes).await?;
+            self.stream.flush().await
+        };
+        match tokio::time::timeout(WRITE_TIMEOUT, write).await {
+            Ok(result) => result.map_err(MqttError::Io),
+            Err(_) => Err(MqttError::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "write timeout",
+            ))),
+        }
     }
 }
 

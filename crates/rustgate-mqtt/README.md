@@ -191,7 +191,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>listener</code> (<code>src/listener.rs</code>): 5 functions</summary>
+<summary><code>listener</code> (<code>src/listener.rs</code>): 6 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -199,6 +199,7 @@ No functions: this module only declares types, constants or child modules.
 | [`bind`](src/listener.rs) | method | `MqttListener` | pub | Bind the MQTT listener to `addr` using the provided TLS configuration. |
 | [`local_addr`](src/listener.rs) | method | `MqttListener` | pub | Return the local address this listener is bound to. |
 | [`accept`](src/listener.rs) | async method | `MqttListener` | pub | Accept the next mTLS-authenticated connection. |
+| [`handshake`](src/listener.rs) | method | `MqttListener` | private | Run one connection's TLS handshake and identity check, holding `permit` until they finish. |
 | [`extract_client_identity`](src/listener.rs) | fn |  | private | Extract client identity from TLS peer certificates. |
 
 </details>
@@ -261,7 +262,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>session</code> (<code>src/session.rs</code>): 55 functions</summary>
+<summary><code>session</code> (<code>src/session.rs</code>): 54 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -308,7 +309,6 @@ No functions: this module only declares types, constants or child modules.
 | [`handle_subscribe_v5`](src/session.rs) | async fn |  | private |  |
 | [`handle_subscribe_v4`](src/session.rs) | async fn |  | private |  |
 | [`try_join_filter`](src/session.rs) | async fn |  | private | Validate a subscription filter and dynamically join each mapped group. |
-| [`min_qos`](src/session.rs) | fn |  | private | Pick the lower of two `QoS` values per MQTT spec semantics (downgrade to `min(publisher_qos, subscriber_qos)`). |
 | [`track_subscription`](src/session.rs) | fn |  | private | Look up retained messages whose topic matches `filter` AND whose derived group is authorised for `identity`, and append them to `out` paired with the subscriber's requested `subscriber_qos`. |
 | [`collect_retained_for_filter`](src/session.rs) | fn |  | private |  |
 | [`handle_unsubscribe_v5`](src/session.rs) | async fn |  | private |  |

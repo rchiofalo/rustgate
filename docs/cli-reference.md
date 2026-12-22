@@ -135,7 +135,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--ws-max-violations` | `RUSTGATE_WS_MAX_VIOLATIONS` | `10` | — | Consecutive WebSocket rate limit violations before disconnecting client. |
 | `--ws-max-write-buffer-bytes` | `RUSTGATE_WS_MAX_WRITE_BUFFER_BYTES` | `4194304` | — | Maximum pending write bytes per WebSocket connection before disconnecting a slow consumer. |
 | `--ws-max-frame-size` | `RUSTGATE_WS_MAX_FRAME_SIZE` | `16777216` | — | Maximum WebSocket frame size in bytes (default: 16 MiB). |
-| `--ws-max-message-size` | `RUSTGATE_WS_MAX_MESSAGE_SIZE` | `67108864` | — | Maximum WebSocket message size in bytes (default: 64 MiB). |
+| `--ws-max-message-size` | `RUSTGATE_WS_MAX_MESSAGE_SIZE` | `16777216` | — | Maximum WebSocket message size in bytes (default and maximum: 16 MiB, the frame limit of the other transports, so every message accepted here can be delivered to TLS and plaintext clients). |
 | `--ws-rate-limit-max`, `--ws-conn-rate-limit` | `RUSTGATE_WS_RATE_LIMIT_MAX` | `10` | — | WebSocket per-IP connection rate limit: max accepted connections per sliding window before further connections from the same peer IP are rejected before TLS. |
 | `--ws-rate-limit-window-secs`, `--ws-conn-rate-window-secs` | `RUSTGATE_WS_RATE_LIMIT_WINDOW_SECS` | `10` | — | WebSocket per-IP connection rate-limit window in seconds. |
 | `--ws-subprotocols` | `RUSTGATE_WS_SUBPROTOCOLS` | — | — | Comma-separated list of WebSocket subprotocol tokens the server advertises during the upgrade handshake, in server-preference order. |
