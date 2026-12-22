@@ -125,7 +125,7 @@ aws-lc-rs = "1.18"
 ciborium = "0.2"
 # Pure-Rust FIPS 204 (ML-DSA), test-only: a second implementation that checks
 # what aws-lc-rs signs (enrollment ML-DSA issuance) and verifies (TLS).
-fips204 = "0.5.1"
+fips204 = "0.5.2"
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 bytes = "1"
 quick-xml = "0.42"
