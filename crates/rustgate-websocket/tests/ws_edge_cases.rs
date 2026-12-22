@@ -189,8 +189,8 @@ async fn ws_malformed_frame_does_not_crash_server() {
 }
 
 /// Sending a very large message (within WebSocket frame limits but large)
-/// should be handled gracefully. The server has a 64 MB max_message_size
-/// configured on the WebSocket config, so we test near but within limits.
+/// should be handled gracefully. The server's max_message_size is 16 MiB,
+/// so we test near but within limits.
 #[tokio::test]
 async fn ws_oversized_message_handling() {
     let server = EdgeTestServer::new(64).await;
@@ -201,7 +201,7 @@ async fn ws_oversized_message_handling() {
     let mut bob_ws = server.ws_connect(&bob_cert).await;
     server.wait_registered(2).await;
 
-    // Send a large (but not over the 64MB limit) payload — 1 MB of data
+    // Send a large (but well under the 16 MiB limit) payload: 1 MB of data
     let large_payload = vec![b'X'; 1_000_000];
     alice_ws
         .send(Message::Binary(large_payload.clone().into()))
@@ -321,7 +321,7 @@ async fn ws_burst_traffic_on_single_connection() {
     );
 }
 
-/// Sending a message that exceeds the WebSocket max_message_size (64 MB)
+/// Sending a message that exceeds the WebSocket max_message_size (16 MiB)
 /// should cause the server to close the connection, not crash.
 #[tokio::test]
 async fn ws_oversized_frame_disconnects_client() {
@@ -331,10 +331,9 @@ async fn ws_oversized_frame_disconnects_client() {
     let mut alice_ws = server.ws_connect(&alice_cert).await;
     server.wait_registered(1).await;
 
-    // The WebSocket server config sets max_message_size = 64 MB.
-    // Send a message larger than that. We use 65 MB to exceed the limit.
-    // Note: this test may be slow due to the large allocation.
-    let oversized = vec![b'X'; 65 * 1024 * 1024];
+    // The WebSocket server config sets max_message_size = 16 MiB.
+    // Send a message larger than that.
+    let oversized = vec![b'X'; 17 * 1024 * 1024];
     let send_result = alice_ws.send(Message::Binary(oversized.into())).await;
 
     // Either the send itself fails or the next recv gets a close/error.
