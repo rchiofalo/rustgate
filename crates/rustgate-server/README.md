@@ -322,8 +322,8 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 |---|---|---|---|---|
 | [`new`](src/main.rs) | method | `EncryptedLineWriter` | private |  |
 | [`pending_break`](src/main.rs) | method | `AuditAnchorHandle` | private |  |
-| [`write`](src/main.rs) | trait impl method | `Write for EncryptedLineWriter` | trait |  |
-| [`flush`](src/main.rs) | trait impl method | `Write for EncryptedLineWriter` | trait |  |
+| [`write`](src/main.rs) | trait impl method | `Write for EncryptedLineWriter` | trait | Records are written as each line completes. |
+| [`flush`](src/main.rs) | trait impl method | `Write for EncryptedLineWriter` | trait | Writes any trailing partial line as its own record. |
 | [`main`](src/main.rs) | fn |  | private |  |
 | [`build_entity_codec_registry`](src/main.rs) | fn |  | private | Build the canonical `rustgate_core::entity::EntityCodecRegistry` wired with every protocol codec the router can classify. |
 | [`run`](src/main.rs) | async fn |  | private |  |

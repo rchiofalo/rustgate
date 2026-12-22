@@ -2056,12 +2056,14 @@ pub(crate) struct ObservabilityArgs {
     #[arg(long, env = "RUSTGATE_AUDIT_LOG")]
     pub(crate) audit_log: Option<String>,
 
-    /// Override the fail-closed continuity check that compares the persisted
-    /// anchor (`<audit-log>.anchor`) with the live chain tip at startup. When
-    /// the two disagree — which happens after log rotation without carrying
-    /// the anchor forward, after a disk restore from backup, or after an
-    /// attacker truncates the audit log — the server refuses to start by
-    /// default and emits an `audit.chain_discontinuity` record. Setting this
+    /// Override the fail-closed continuity check that looks for the record
+    /// named by the persisted anchor (`<audit-log>.anchor`) in the audit log
+    /// at startup. Records written after the anchor are expected (the
+    /// shutdown records, or a run that crashed). When the anchored record is
+    /// gone, which happens after log rotation without carrying the anchor
+    /// forward, after a disk restore from backup, or after an attacker
+    /// truncates the audit log, the server refuses to start by default and
+    /// emits an `audit.chain_discontinuity` record. Setting this
     /// flag demotes the refusal to a warning so the new process can continue
     /// from the current (live) tip. Only use this after manually verifying
     /// the audit log is intact; the `audit.chain_discontinuity` record is

@@ -142,7 +142,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-82 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+86 functions in 5 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -152,7 +152,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>archive</code> (<code>src/archive.rs</code>): 19 functions</summary>
+<summary><code>archive</code> (<code>src/archive.rs</code>): 20 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -170,6 +170,7 @@ No functions: this module only declares types, constants or child modules.
 | [`drop`](src/archive.rs) | trait impl method | `Drop for CotArchiver` | trait |  |
 | [`write_line`](src/archive.rs) | fn |  | private | Perform the blocking file rotation and write on the current thread. |
 | [`rolled_path`](src/archive.rs) | fn |  | private | Build the timestamped roll-off path for an active archive segment. |
+| [`unused_rolled_path`](src/archive.rs) | fn |  | private | `rolled_path`, with `_1`, `_2`, … after the stamp when a file of that name already exists. |
 | [`open_sink`](src/archive.rs) | fn |  | private |  |
 | [`utc_date_string`](src/archive.rs) | fn |  | private | Compute UTC date string (YYYY-MM-DD) from Unix epoch seconds. |
 | [`civil_from_days`](src/archive.rs) | fn |  | private | Convert days since Unix epoch to (year, month, day). |
@@ -192,7 +193,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>audit_chain</code> (<code>src/audit_chain.rs</code>): 19 functions</summary>
+<summary><code>audit_chain</code> (<code>src/audit_chain.rs</code>): 21 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -214,12 +215,14 @@ No functions: this module only declares types, constants or child modules.
 | [`write_anchor_with_seq`](src/audit_chain.rs) | fn |  | pub | Write `tip` and `tip_seq` to `<path>.anchor` so external systems can pin both the chain hash *and* the sequence-number high-water mark on rotation. |
 | [`read_anchor`](src/audit_chain.rs) | fn |  | pub | Read a previously-persisted chain tip from `<path>.anchor`. |
 | [`read_anchor_with_seq`](src/audit_chain.rs) | fn |  | pub | Read both the persisted chain tip and the sequence-number high-water mark from `<path>.anchor`. |
-| [`check_chain_continuity`](src/audit_chain.rs) | fn |  | pub | Compare the persisted anchor tip (from `<path>.anchor`) with the live tip recovered from the audit log itself. |
+| [`check_chain_continuity`](src/audit_chain.rs) | fn |  | pub | Check that the record named by the persisted anchor (from `<path>.anchor`) is still in the audit log. |
+| [`log_contains_record`](src/audit_chain.rs) | fn |  | private | Whether the audit log holds a record whose `sha256` is `tip`. |
+| [`lines_contain_record`](src/audit_chain.rs) | fn |  | private | Whether any line read from `reader` is a record whose top-level `sha256` is `tip`. |
 
 </details>
 
 <details>
-<summary><code>encrypted</code> (<code>src/encrypted.rs</code>): 39 functions</summary>
+<summary><code>encrypted</code> (<code>src/encrypted.rs</code>): 40 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -257,6 +260,7 @@ No functions: this module only declares types, constants or child modules.
 | [`o_nofollow`](src/encrypted.rs) | const fn |  | private | Platform-specific `O_NOFOLLOW` value. (`cfg(unix)`) |
 | [`open_no_follow`](src/encrypted.rs) | fn |  | private | Open `path` for write+truncate+create, refusing to follow a terminal symlink. |
 | [`translate_open_err`](src/encrypted.rs) | fn |  | private | Translate an `open()` error, promoting the `O_NOFOLLOW` rejection into `EncryptError::SymlinkTarget` so callers can distinguish a planted symlink from a generic I/O failure. |
+| [`move_aside`](src/encrypted.rs) | fn |  | pub | Move a non-empty file at `path` aside before it is recreated, so its contents survive. |
 | [`create`](src/encrypted.rs) | method | `SharedEncryptedWriter` | pub | Create a new shared writer at `path`. |
 | [`create_for_tenant`](src/encrypted.rs) | method | `SharedEncryptedWriter` | pub | Create a new shared writer at `path`, resolving the encryption key by `tenant`. |
 | [`write_line`](src/encrypted.rs) | method | `SharedEncryptedWriter` | pub | Encrypt and append a chunk, then flush so each line is durable. |

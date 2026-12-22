@@ -41,10 +41,12 @@ Public surface: `HashChainWriter`, `verify_audit_log`, `read_chain_tip`,
    # prints (tip_hash, next_seq); compare next_seq - 1 to SIEM watermark
    ```
 
-3. Compare the on-disk anchor file (`<path>.anchor`) against the
-   current tip. A divergence means either the anchor is stale
-   (acceptable; anchors are written on rotation, not per-record) or
-   the chain has been rewritten since the anchor was pinned (suspicious).
+3. Check that the record named by the on-disk anchor file
+   (`<path>.anchor`) is still in the log. The anchor normally trails
+   the tip (anchors are written at clean shutdown and on rotation, not
+   per record), so a later tip is expected. A missing anchored record
+   means the chain was cut back or rewritten since the anchor was
+   pinned (suspicious); startup refuses in that case.
 
 4. Subscribe a SIEM rule to the `audit_chain_corrupt` event class so a
    verifier failure pages on-call rather than waiting for the next

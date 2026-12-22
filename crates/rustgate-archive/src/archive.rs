@@ -327,7 +327,7 @@ impl CotArchiver {
             // tenant.
             state.writer = None;
             state.current_date.clear();
-            let target = rolled_path(&active);
+            let target = unused_rolled_path(&active);
             if let Err(err) = std::fs::rename(&active, &target) {
                 tracing::warn!(
                     tenant = %tenant,
@@ -477,6 +477,29 @@ fn rolled_path(active: &std::path::Path) -> PathBuf {
     parent.join(new_name)
 }
 
+/// [`rolled_path`], with `_1`, `_2`, … after the stamp when a file of that
+/// name already exists. `rename` replaces an existing target on Unix, so
+/// without this a second roll in the same second would delete the first.
+/// `_` sorts after `.`, so the names still sort in the order they were
+/// rolled.
+fn unused_rolled_path(active: &std::path::Path) -> PathBuf {
+    let base = rolled_path(active);
+    if !base.exists() {
+        return base;
+    }
+    let name = base
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_owned();
+    let (head, tail) = name.split_at(name.find(".jsonl").unwrap_or(name.len()));
+    let parent = base.parent().unwrap_or_else(|| std::path::Path::new(""));
+    (1..=u32::MAX)
+        .map(|n| parent.join(format!("{head}_{n}{tail}")))
+        .find(|candidate| !candidate.exists())
+        .unwrap_or(base)
+}
+
 fn open_sink(
     dir: &std::path::Path,
     date: &str,
@@ -485,6 +508,24 @@ fn open_sink(
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     if let Some(ring) = key_ring {
         let path = dir.join(format!("cot-{date}.jsonl.enc"));
+        // Today's file already exists when the process restarted during
+        // the day. `create` would truncate it, and the encrypted format
+        // cannot be appended to, so keep it under a rolled name first.
+        // A symlink is left for `create` to refuse, as it always has.
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+            let kept = unused_rolled_path(&path);
+            std::fs::rename(&path, &kept).map_err(|e| {
+                format!(
+                    "failed to move existing archive {} aside: {e}",
+                    path.display()
+                )
+            })?;
+            tracing::info!(
+                from = %path.display(),
+                to = %kept.display(),
+                "archive: kept the existing segment for today under a rolled name",
+            );
+        }
         crate::encrypted::EncryptedWriter::create(&path, ring)
             .map(ArchiveSink::Encrypted)
             .map_err(|e| e.to_string())
@@ -993,6 +1034,67 @@ mod tests {
             .expect("rolled .enc should be fully sealed and decrypt cleanly");
         let plaintext = std::fs::read_to_string(&out).unwrap();
         assert!(plaintext.contains("\"cn\":\"alice\""));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A restart during the day opens today's encrypted file again. It
+    /// used to be truncated, losing everything archived earlier that day;
+    /// it is now kept under a rolled name and both files decrypt.
+    #[tokio::test]
+    async fn restart_keeps_todays_encrypted_archive() {
+        use std::collections::BTreeMap;
+
+        let dir = std::env::temp_dir().join(format!(
+            "rustgate-archive-restart-enc-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut keys = BTreeMap::new();
+        let _ = keys.insert(
+            "k1".to_string(),
+            "3333333333333333333333333333333333333333333333333333333333333333".to_string(),
+        );
+        let kf = crate::encrypted::KeyFile {
+            active_key_id: "k1".to_string(),
+            keys,
+            key_expirations: BTreeMap::new(),
+            key_derivations: BTreeMap::new(),
+            tenant_key_map: BTreeMap::new(),
+        };
+        let ring = std::sync::Arc::new(
+            crate::encrypted::KeyRing::from_bytes(&serde_json::to_vec(&kf).unwrap()).unwrap(),
+        );
+
+        for records in [3, 1, 2] {
+            let archiver = CotArchiver::with_encryption(&dir, std::sync::Arc::clone(&ring));
+            for _ in 0..records {
+                archiver.record(&make_test_msg()).await;
+            }
+            archiver.flush();
+            drop(archiver);
+        }
+
+        let tenant_dir = std::fs::read_dir(&dir)
+            .unwrap()
+            .next()
+            .expect("one tenant directory")
+            .unwrap()
+            .path();
+        let mut files: Vec<_> = std::fs::read_dir(&tenant_dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        files.sort();
+        assert_eq!(files.len(), 3, "one file per run: {files:?}");
+        let mut lines = 0;
+        for (i, file) in files.iter().enumerate() {
+            let out = dir.join(format!("out-{i}.jsonl"));
+            crate::encrypted::decrypt_file(file, &out, &ring)
+                .unwrap_or_else(|e| panic!("{} should decrypt: {e}", file.display()));
+            lines += std::fs::read_to_string(&out).unwrap().lines().count();
+        }
+        assert_eq!(lines, 6, "every record from every run is kept");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

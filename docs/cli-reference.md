@@ -318,7 +318,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | Flag | Environment | Default | Feature | Description |
 |---|---|---|---|---|
 | `--audit-log` | `RUSTGATE_AUDIT_LOG` | — | — | Write audit events as JSON lines to a dedicated file. |
-| `--audit-allow-chain-break` | `RUSTGATE_AUDIT_ALLOW_CHAIN_BREAK` | — | — | Override the fail-closed continuity check that compares the persisted anchor (`<audit-log>.anchor`) with the live chain tip at startup. |
+| `--audit-allow-chain-break` | `RUSTGATE_AUDIT_ALLOW_CHAIN_BREAK` | — | — | Override the fail-closed continuity check that looks for the record named by the persisted anchor (`<audit-log>.anchor`) in the audit log at startup. |
 | `--access-log` | `RUSTGATE_ACCESS_LOG` | — | — | Write per-message access events as JSON lines to a dedicated file. |
 | `--audit-delivery` | `RUSTGATE_AUDIT_DELIVERY` | — | — | Emit per-recipient `message.delivered` and `message.dropped` audit events for chain-of-custody trails on classified traffic. |
 | `--client-queue-dir` | `RUSTGATE_CLIENT_QUEUE_DIR` | — | — | Directory in which to keep the per-client store-and-forward queue database. |
