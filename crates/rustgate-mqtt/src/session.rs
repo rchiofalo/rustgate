@@ -20,7 +20,8 @@ use rustgate_core::masking::hash_cn;
 use rustgate_core::message::{Destination, MessageType, Metadata, RoutableMessage};
 use rustgate_core::sanitize::sanitize_for_log;
 use rustgate_router::{
-    NORMAL_CHANNEL_CAPACITY, PRIORITY_CHANNEL_CAPACITY, RecipientClass, Router, SessionHandle,
+    NORMAL_CHANNEL_CAPACITY, PRIORITY_CHANNEL_CAPACITY, PendingDelivery, RecipientClass, Router,
+    SessionHandle,
 };
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 use tracing::{debug, info, warn};
@@ -623,11 +624,12 @@ pub(crate) async fn handle_mqtt_session(
 }
 
 /// Publish the validated will message on behalf of the disconnecting
-/// client. Mirrors the live `handle_publish_*` path: update the retain
-/// store first (so a `retain=true` will is observable to clients that
-/// subscribe AFTER the disconnect), then route via
-/// `route_for_egress`. Authorization was already enforced at CONNECT
-/// time when the will was validated.
+/// client. Mirrors the live `handle_publish_*` path: apply the retain
+/// flag if the router lets the client send to the group (so a
+/// `retain=true` will is observable to clients that subscribe after the
+/// disconnect), then route via `route_for_egress`. Group membership was
+/// checked at CONNECT when the will was validated; the router checks the
+/// rest now.
 async fn publish_will_message(
     router: &Router,
     identity: &Arc<Identity>,
@@ -638,17 +640,6 @@ async fn publish_will_message(
     // The will fires at most once per session per spec — clone the
     // payload so the underlying `Bytes` refcount survives if the
     // session struct itself is dropped before routing completes.
-    let outcome = retain_store.publish(&will.topic, &will.payload, will.retain);
-    if outcome != RetainOutcome::Passthrough {
-        debug!(
-            cn = %hash_cn(&identity.cn),
-            topic = %sanitize_for_log(&will.topic),
-            outcome = ?outcome,
-            "MQTT will retain store updated"
-        );
-    }
-    fire_retain_outcome(session_hooks, outcome);
-
     let msg = RoutableMessage {
         source: Identity::clone(identity),
         destination: Destination::Group(will.group.clone().into()),
@@ -667,6 +658,14 @@ async fn publish_will_message(
         group = %sanitize_for_log(&will.group),
         retain = will.retain,
         "publishing MQTT will message"
+    );
+    retain_if_allowed(
+        retain_store,
+        router,
+        session_hooks,
+        &will.topic,
+        will.retain,
+        &msg,
     );
     let _ = router.route_for_egress(msg).await;
 
@@ -1111,6 +1110,46 @@ fn fire_retain_outcome(hooks: Option<&crate::config::MqttSessionHooks>, outcome:
         RetainOutcome::Cleared => fire_retain_cleared(hooks),
         RetainOutcome::Passthrough => {} // retain bit was 0 — nothing to count
     }
+}
+
+/// Apply a PUBLISH's retain flag, if the router lets its sender send it.
+///
+/// Uses [`Router::group_send_allowed`]: a message the sender may not send
+/// to its group (not a member, ACL or Send PEP deny, missing marking) is
+/// neither retained nor allowed to clear an existing entry. Dedup,
+/// throttling and the egress guard do not apply, since they decide what
+/// is delivered now. The message is kept as received; replay applies the
+/// policy then in force.
+fn retain_if_allowed(
+    retain_store: &RetainStore,
+    router: &Router,
+    session_hooks: Option<&crate::config::MqttSessionHooks>,
+    topic: &str,
+    retain: bool,
+    msg: &RoutableMessage,
+) {
+    if !retain {
+        return;
+    }
+    let Destination::Group(group) = &msg.destination else {
+        return;
+    };
+    if !router.group_send_allowed(msg, group) {
+        debug!(
+            cn = %hash_cn(&msg.source.cn),
+            topic = %sanitize_for_log(topic),
+            "MQTT retain ignored: the sender may not send to this group"
+        );
+        return;
+    }
+    let outcome = retain_store.publish(topic, true, &Arc::new(msg.clone()));
+    debug!(
+        cn = %hash_cn(&msg.source.cn),
+        topic = %sanitize_for_log(topic),
+        outcome = ?outcome,
+        "MQTT retain store updated"
+    );
+    fire_retain_outcome(session_hooks, outcome);
 }
 
 /// Fan out the post-Send-PEP routed message to NATS / federation / HTTP
@@ -1702,17 +1741,6 @@ async fn handle_publish_v5_inner(
     }
 
     // QoS 0 / 1 — deliver and ack immediately.
-    let outcome = retain_store.publish(&publish.topic, &publish.payload, publish.retain);
-    if outcome != RetainOutcome::Passthrough {
-        debug!(
-            cn = %hash_cn(&identity.cn),
-            topic = %sanitize_for_log(&publish.topic),
-            outcome = ?outcome,
-            "MQTT retain store updated"
-        );
-    }
-    fire_retain_outcome(session_hooks, outcome);
-
     let msg = RoutableMessage {
         source: Identity::clone(identity),
         destination: Destination::Group(group.into_owned().into()),
@@ -1724,6 +1752,15 @@ async fn handle_publish_v5_inner(
         ),
         entity: None,
     };
+
+    retain_if_allowed(
+        retain_store,
+        router,
+        session_hooks,
+        &publish.topic,
+        publish.retain,
+        &msg,
+    );
 
     // Capture the post-Send-PEP form so NATS / federation / HTTP egress
     // forwarders receive the mutated payload (obligations such as
@@ -1882,22 +1919,12 @@ async fn handle_pubrel_v5(
     let publish = inflight.publish;
     let group = inflight.group;
 
-    // Retain store update happens NOW, not at PUBREC time, because
+    // Retain store update happens at PUBREL, not at PUBREC time, because
     // §4.4 defers delivery to PUBREL — and the retain semantics are
     // part of that deferred delivery. A client that PUBLISHes
     // retain=1 at QoS 2 and then never sends PUBREL must NOT poison
-    // the retain store.
-    let outcome = retain_store.publish(&publish.topic, &publish.payload, publish.retain);
-    if outcome != RetainOutcome::Passthrough {
-        debug!(
-            cn = %hash_cn(&identity.cn),
-            topic = %sanitize_for_log(&publish.topic),
-            outcome = ?outcome,
-            "MQTT retain store updated (QoS 2 PUBREL)"
-        );
-    }
-    fire_retain_outcome(session_hooks, outcome);
-
+    // the retain store. As for QoS 0/1, the router must let the sender
+    // send the message to its group.
     let msg = RoutableMessage {
         source: Identity::clone(identity),
         destination: Destination::Group(group.into()),
@@ -1910,6 +1937,14 @@ async fn handle_pubrel_v5(
         entity: None,
     };
 
+    retain_if_allowed(
+        retain_store,
+        router,
+        session_hooks,
+        &publish.topic,
+        publish.retain,
+        &msg,
+    );
     if let Some(routed) = router.route_for_egress(msg).await {
         fire_forwarding(router, forwarding_hooks, &routed);
     }
@@ -2069,21 +2104,9 @@ async fn handle_publish_v4_inner(
         return Ok(());
     }
 
-    // QoS 0 / 1 — deliver and ack immediately. See `handle_publish_v5`
-    // for the rationale — retain semantics are identical across MQTT
-    // 3.1.1 and 5.0 and live above the routing layer so even router-
-    // dropped messages update the store.
-    let outcome = retain_store.publish(&publish.topic, &publish.payload, publish.retain);
-    if outcome != RetainOutcome::Passthrough {
-        debug!(
-            cn = %hash_cn(&identity.cn),
-            topic = %sanitize_for_log(&publish.topic),
-            outcome = ?outcome,
-            "MQTT retain store updated"
-        );
-    }
-    fire_retain_outcome(session_hooks, outcome);
-
+    // QoS 0 / 1 — deliver and ack immediately. Retain semantics are
+    // identical across MQTT 3.1.1 and 5.0: only a message the sender may
+    // send to its group updates the retain store.
     let msg = RoutableMessage {
         source: Identity::clone(identity),
         destination: Destination::Group(group.into_owned().into()),
@@ -2095,6 +2118,15 @@ async fn handle_publish_v4_inner(
         ),
         entity: None,
     };
+
+    retain_if_allowed(
+        retain_store,
+        router,
+        session_hooks,
+        &publish.topic,
+        publish.retain,
+        &msg,
+    );
 
     // See `handle_publish_v5` for the identical rationale — the egress
     // fan-out only fires when the router accepts the message.
@@ -2183,17 +2215,6 @@ async fn handle_pubrel_v4(
     let publish = inflight.publish;
     let group = inflight.group;
 
-    let outcome = retain_store.publish(&publish.topic, &publish.payload, publish.retain);
-    if outcome != RetainOutcome::Passthrough {
-        debug!(
-            cn = %hash_cn(&identity.cn),
-            topic = %sanitize_for_log(&publish.topic),
-            outcome = ?outcome,
-            "MQTT retain store updated (QoS 2 PUBREL)"
-        );
-    }
-    fire_retain_outcome(session_hooks, outcome);
-
     let msg = RoutableMessage {
         source: Identity::clone(identity),
         destination: Destination::Group(group.into()),
@@ -2206,6 +2227,14 @@ async fn handle_pubrel_v4(
         entity: None,
     };
 
+    retain_if_allowed(
+        retain_store,
+        router,
+        session_hooks,
+        &publish.topic,
+        publish.retain,
+        &msg,
+    );
     if let Some(routed) = router.route_for_egress(msg).await {
         fire_forwarding(router, forwarding_hooks, &routed);
     }
@@ -2264,18 +2293,13 @@ async fn handle_subscribe_v5(
     // state is updated before the retained payloads land — this
     // matches Eclipse Mosquitto and HiveMQ behaviour.
     //
-    // The fourth tuple element is the optional Subscription
+    // The third tuple element is the optional Subscription
     // Identifier (refs #880) of THIS SUBSCRIBE — per §3.3.4.8 the
     // retained PUBLISHes delivered as a result of a fresh SUBSCRIBE
     // MUST carry the identifier from that SUBSCRIBE. Stored alongside
     // the retained payload so the replay loop attaches it on emission
     // without re-walking the per-session tracker.
-    let mut retained_to_send: Vec<(
-        String,
-        crate::retain::RetainedMessage,
-        mqttbytes::QoS,
-        Option<u32>,
-    )> = Vec::new();
+    let mut retained_to_send: Vec<RetainedReplay> = Vec::new();
 
     for filter in &sub.filters {
         if filter.qos == mqttbytes::QoS::ExactlyOnce {
@@ -2337,9 +2361,9 @@ async fn handle_subscribe_v5(
                 // identifier of THAT SUBSCRIBE).
                 collect_retained_for_filter(
                     retain_store,
+                    router,
                     identity,
                     &filter.path,
-                    filter.qos,
                     topic_prefix,
                     sub_id,
                     &mut retained_to_send,
@@ -2392,13 +2416,14 @@ async fn handle_subscribe_v5(
     // Deliver retained messages AFTER SUBACK. Each PUBLISH carries
     // `retain=true` on the wire per MQTT 5.0 §3.3.1.3 so the client
     // can distinguish a fresh publication from a retained replay.
-    for (topic, retained, _subscriber_qos, sub_id) in retained_to_send {
+    for (topic, pending, sub_id) in retained_to_send {
+        let (message, audit) = pending.into_parts();
         // Replayed at QoS 0, as every routed message is delivered to MQTT
         // subscribers. A QoS 1 or 2 PUBLISH needs a packet id, and this
         // server neither allocates outbound ids nor tracks their acks;
         // serializing one with id 0 fails and would end the session.
         let mut publish =
-            mqttbytes::v5::Publish::from_bytes(topic, mqttbytes::QoS::AtMostOnce, retained.payload);
+            mqttbytes::v5::Publish::from_bytes(topic, mqttbytes::QoS::AtMostOnce, message.payload);
         publish.retain = true;
         // MQTT 5.0 §3.3.4.8: retained messages delivered as a result
         // of THIS SUBSCRIBE carry THIS SUBSCRIBE's identifier (when
@@ -2421,6 +2446,7 @@ async fn handle_subscribe_v5(
             serialize_v5(&mqttbytes::v5::Packet::Publish(publish))?,
         )
         .await?;
+        audit.emit_on_delivered();
         fire_retain_replayed(session_hooks);
     }
 
@@ -2446,17 +2472,12 @@ async fn handle_subscribe_v4(
     sub: mqttbytes::v4::Subscribe,
 ) -> Result<(), MqttError> {
     let mut return_codes = Vec::with_capacity(sub.filters.len());
-    // The fourth tuple element is unused on the v4 wire format (3.1.1
+    // The third tuple element is unused on the v4 wire format (3.1.1
     // has no Subscription Identifier feature) — but the
     // `collect_retained_for_filter` helper takes a unified signature
     // for both protocol versions, so we pass `None` and the v4 retain
     // replay loop simply ignores it.
-    let mut retained_to_send: Vec<(
-        String,
-        crate::retain::RetainedMessage,
-        mqttbytes::QoS,
-        Option<u32>,
-    )> = Vec::new();
+    let mut retained_to_send: Vec<RetainedReplay> = Vec::new();
 
     for filter in &sub.filters {
         if filter.qos == mqttbytes::QoS::ExactlyOnce {
@@ -2501,9 +2522,9 @@ async fn handle_subscribe_v4(
                     fire_subscribe_accept(session_hooks);
                     collect_retained_for_filter(
                         retain_store,
+                        router,
                         identity,
                         &filter.path,
-                        filter.qos,
                         topic_prefix,
                         None,
                         &mut retained_to_send,
@@ -2529,21 +2550,23 @@ async fn handle_subscribe_v4(
     // Deliver retained messages after SUBACK; see `handle_subscribe_v5`
     // for the rationale on ordering and QoS downgrade.
     //
-    // The fourth tuple field is the v5 Subscription Identifier — v4
+    // The third tuple field is the v5 Subscription Identifier — v4
     // has no such property on the wire, so it is discarded here. The
     // tuple shape is unified with the v5 path so a future v3.1.1
     // extension (e.g. via a vendor User Property) doesn't have to
     // touch the buffer type.
-    for (topic, retained, _subscriber_qos, _sub_id) in retained_to_send {
+    for (topic, pending, _sub_id) in retained_to_send {
+        let (message, audit) = pending.into_parts();
         // QoS 0 for the reason given in `handle_subscribe_v5`.
         let mut publish =
-            mqttbytes::v4::Publish::from_bytes(topic, mqttbytes::QoS::AtMostOnce, retained.payload);
+            mqttbytes::v4::Publish::from_bytes(topic, mqttbytes::QoS::AtMostOnce, message.payload);
         publish.retain = true;
         send_response(
             resp_tx,
             serialize_v4(&mqttbytes::v4::Packet::Publish(publish))?,
         )
         .await?;
+        audit.emit_on_delivered();
         fire_retain_replayed(session_hooks);
     }
 
@@ -2624,23 +2647,6 @@ async fn try_join_filter(
     Ok(())
 }
 
-/// Look up retained messages whose topic matches `filter` AND whose
-/// derived group is authorised for `identity`, and append them to
-/// `out` paired with the subscriber's requested `subscriber_qos`.
-///
-/// Called once per accepted filter inside the SUBSCRIBE handlers.
-/// The double check (filter pattern + group membership) mirrors the
-/// auth model used by `try_join_filter`: a wildcard filter is
-/// expanded against the certificate-derived group set, never against
-/// the synthesised superset of all retained topics. So an attacker
-/// who somehow placed a retained message on a topic they no longer
-/// have rights to cannot leak it to a subscriber that lacks the
-/// matching group either.
-///
-/// Topics that appear in the retain store but no longer map to a
-/// valid group (e.g. a misconfigured prefix change) are skipped
-/// silently — the retain store is best-effort and a stale entry must
-/// not break a fresh SUBSCRIBE.
 /// Push a tracker entry for an accepted SUBSCRIBE filter (refs #880).
 ///
 /// Centralises the (group + filter + qos + identifier) bookkeeping
@@ -2733,19 +2739,32 @@ fn track_subscription(
     true
 }
 
+/// A retained message cleared for one subscriber: topic, the copy to
+/// send with its deferred audit, and the v5 Subscription Identifier.
+type RetainedReplay = (String, PendingDelivery, Option<u32>);
+
+/// Append to `out` the retained messages matching `filter` that
+/// `identity` may receive now.
+///
+/// Called once per accepted filter inside the SUBSCRIBE handlers. Each
+/// match goes through [`Router::replay_group_message`], so the subscriber
+/// gets what a live delivery would give it under the current policy:
+/// nothing if the sender may no longer send to the group or the subscriber
+/// may not receive from it, and otherwise the copy with both sides'
+/// obligations applied.
+///
+/// Topics that appear in the retain store but no longer map to a
+/// valid group (e.g. a misconfigured prefix change) are skipped
+/// silently — the retain store is best-effort and a stale entry must
+/// not break a fresh SUBSCRIBE.
 fn collect_retained_for_filter(
     retain_store: &RetainStore,
+    router: &Router,
     identity: &Identity,
     filter: &str,
-    subscriber_qos: mqttbytes::QoS,
     topic_prefix: Option<&str>,
     subscription_identifier: Option<u32>,
-    out: &mut Vec<(
-        String,
-        crate::retain::RetainedMessage,
-        mqttbytes::QoS,
-        Option<u32>,
-    )>,
+    out: &mut Vec<RetainedReplay>,
 ) {
     for (topic, msg) in retain_store.matching(filter, topic_prefix) {
         // The auth boundary is the certificate-derived group set, same
@@ -2757,11 +2776,16 @@ fn collect_retained_for_filter(
         // retain-replay loop in `handle_subscribe_v5` can attach it
         // verbatim (refs §3.3.4.8). v4 callers pass `None` and the
         // v4 replay loop discards it.
-        match topic::topic_to_group(&topic, topic_prefix) {
-            Ok(group) if identity.is_member_of(&group) => {
-                out.push((topic, msg, subscriber_qos, subscription_identifier));
-            }
-            _ => {}
+        //
+        // The router then runs what a live delivery to this subscriber
+        // would: the sender may still send to the group, the subscriber may
+        // receive from it under the group ACL, both PEPs allow, and their
+        // obligations are applied.
+        let Ok(group) = topic::topic_to_group(&topic, topic_prefix) else {
+            continue;
+        };
+        if let Some(pending) = router.replay_group_message(&msg.message, &group, identity) {
+            out.push((topic, pending, subscription_identifier));
         }
     }
 }

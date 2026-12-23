@@ -207,3 +207,133 @@ fn message_builder_takes_the_team_tag_only_when_enabled() {
         .build(&enrolled, Bytes::from_static(TAGGED), "tcp");
     assert!(on.source.groups.contains("Cyan"));
 }
+
+#[test]
+fn group_replay_follows_the_current_send_rules() {
+    let alice = identity("alice", &["alpha"]);
+    let bob = identity("bob", &["alpha"]);
+    let stored = position(&alice, Destination::Group("alpha".into()));
+
+    assert!(
+        Router::new()
+            .replay_group_message(&stored, "alpha", &bob)
+            .is_some()
+    );
+    // Alice may no longer send to alpha.
+    let router = Router::with_acl(acl("alpha", &["carol"], &["alice", "bob"]));
+    assert!(
+        router
+            .replay_group_message(&stored, "alpha", &bob)
+            .is_none()
+    );
+    // A message stored for a group its sender is not in.
+    assert!(
+        Router::new()
+            .replay_group_message(&stored, "bravo", &identity("carol", &["bravo"]))
+            .is_none()
+    );
+}
+
+#[test]
+fn group_replay_needs_a_recipient_in_the_group() {
+    let alice = identity("alice", &["alpha"]);
+    let stored = position(&alice, Destination::Group("alpha".into()));
+
+    assert!(
+        Router::new()
+            .replay_group_message(&stored, "alpha", &identity("dave", &["bravo"]))
+            .is_none()
+    );
+}
+
+#[test]
+fn group_send_allowed_follows_the_send_side_rules() {
+    let alice = identity("alice", &["alpha"]);
+    let msg = position(&alice, Destination::Group("alpha".into()));
+
+    assert!(Router::new().group_send_allowed(&msg, "alpha"));
+    assert!(!Router::new().group_send_allowed(&msg, "bravo"));
+    assert!(
+        !Router::with_acl(acl("alpha", &["bob"], &["alice"])).group_send_allowed(&msg, "alpha")
+    );
+    assert!(
+        !Router::new()
+            .with_require_classification_marking(true)
+            .group_send_allowed(&msg, "alpha")
+    );
+}
+
+/// Denies Send to `deny_send_cn` and attaches `obligations` to every Send.
+struct SendPolicy {
+    deny_send_cn: &'static str,
+    obligations: Vec<rustgate_authz::Obligation>,
+}
+
+impl rustgate_authz::PolicyEngine for SendPolicy {
+    fn evaluate(
+        &self,
+        s: &rustgate_authz::Subject<'_>,
+        _r: &rustgate_authz::Resource<'_>,
+        a: rustgate_authz::Action,
+    ) -> rustgate_authz::DecisionOutcome {
+        let send = a == rustgate_authz::Action::Send;
+        rustgate_authz::DecisionOutcome {
+            decision: if send && s.cn == self.deny_send_cn {
+                rustgate_authz::Decision::Deny
+            } else {
+                rustgate_authz::Decision::Allow
+            },
+            rule_id: None,
+            obligations: if send {
+                self.obligations.clone()
+            } else {
+                Vec::new()
+            },
+        }
+    }
+    fn policy_id(&self) -> &str {
+        "send-policy"
+    }
+}
+
+#[test]
+fn group_send_allowed_runs_the_send_pep() {
+    let router = Router::new().with_authz(Arc::new(SendPolicy {
+        deny_send_cn: "alice",
+        obligations: Vec::new(),
+    }));
+    let alice = identity("alice", &["alpha"]);
+    let bob = identity("bob", &["alpha"]);
+
+    assert!(!router.group_send_allowed(
+        &position(&alice, Destination::Group("alpha".into())),
+        "alpha"
+    ));
+    assert!(
+        router.group_send_allowed(&position(&bob, Destination::Group("alpha".into())), "alpha")
+    );
+}
+
+#[test]
+fn group_send_allowed_refuses_a_message_its_send_obligations_withhold() {
+    let router = Router::new().with_authz(Arc::new(SendPolicy {
+        deny_send_cn: "nobody",
+        obligations: vec![rustgate_authz::Obligation::MaskCommand],
+    }));
+    let alice = identity("alice", &["alpha"]);
+    // A MAVLink v1 SET_MODE frame (MSG_ID 11), which MaskCommand withholds.
+    let mut command = position(&alice, Destination::Group("alpha".into()));
+    command.payload = Bytes::from_static(&[0xFE, 6, 0, 7, 1, 11, 0, 0, 0, 0, 0, 0, 0, 0]);
+    command.metadata = Metadata::new(
+        SystemTime::now(),
+        rustgate_core::message::SOURCE_MAVLINK.to_string(),
+        MessageType::Mavlink,
+    );
+
+    assert!(!router.group_send_allowed(&command, "alpha"));
+    // A position passes the same policy.
+    assert!(router.group_send_allowed(
+        &position(&alice, Destination::Group("alpha".into())),
+        "alpha"
+    ));
+}

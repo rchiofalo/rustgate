@@ -4375,6 +4375,145 @@ impl Router {
         out
     }
 
+    /// Whether the sender of `msg` may send it to `group` under the
+    /// current policy: it is a member the group ACL lets send, the message
+    /// carries a marking if `--require-classification-marking` is set, the
+    /// Send PEP allows it, and its Send obligations can be applied (a
+    /// message they would withhold is refused). Nothing is delivered or
+    /// logged; an obligation that fails is audited as it would be when
+    /// routing.
+    ///
+    /// For transports that store group messages to deliver later, such as
+    /// MQTT retained messages: only a message that passes this may be
+    /// stored, or clear one. Dedup, throttling and the egress guard are not
+    /// part of it; they decide what is delivered now, not what is kept.
+    /// Message interceptors are not run either, so a transport that stores
+    /// messages should not be combined with interceptors that drop or
+    /// rewrite them. The Send PEP evaluation here is in addition to the one
+    /// made when the message is routed, and shows up in authz metrics.
+    pub fn group_send_allowed(&self, msg: &RoutableMessage, group: &str) -> bool {
+        if self.group_send_refusal(&msg.source, group).is_some() {
+            return false;
+        }
+        if self.require_classification_marking && msg.metadata.classification.is_none() {
+            return false;
+        }
+        let authz_guard = self.authz.load();
+        let Some(engine) = (**authz_guard).as_ref() else {
+            return true;
+        };
+        let outcome = self.authz_evaluate_send_with_classification(
+            engine,
+            &AuthzSubject::from_identity(&msg.source),
+            &AuthzResource::Group { group },
+            msg.metadata.classification.as_ref(),
+        );
+        if !outcome.is_allow() {
+            return false;
+        }
+        outcome.obligations.is_empty()
+            || apply_obligations_with_limiter(
+                &mut msg.clone(),
+                &outcome.obligations,
+                self.unknown_obligation_policy,
+                engine.policy_id(),
+                None,
+            )
+            .is_ok()
+    }
+
+    /// The copy of a stored group message that `recipient` may receive
+    /// now, or `None`. For messages a transport keeps and delivers later
+    /// itself, such as MQTT retained messages.
+    ///
+    /// Runs what a live group message goes through, under the current
+    /// policy: the sender must still be a member allowed to send to
+    /// `group`, its Send PEP must allow, the recipient must be a member
+    /// the group ACL lets receive, and its Receive PEP must allow. Send
+    /// and Receive obligations are applied to the returned copy, so `msg`
+    /// should be stored as received, before any obligations, as the
+    /// position cache does. As with
+    /// position replay, refusals here are not audited. Emit the returned
+    /// audit handle only after the message is written.
+    pub fn replay_group_message(
+        &self,
+        msg: &RoutableMessage,
+        group: &str,
+        recipient: &Identity,
+    ) -> Option<PendingDelivery> {
+        if self.group_send_refusal(&msg.source, group).is_some() || !recipient.is_member_of(group) {
+            return None;
+        }
+        let acl_guard = self.acl.load();
+        if let Some(ref acl) = **acl_guard
+            && !acl.is_receive_authorized(group, &recipient.cn)
+        {
+            return None;
+        }
+        let mut msg = msg.clone();
+        let authz_guard = self.authz.load();
+        let Some(engine) = (**authz_guard).as_ref() else {
+            return Some(PendingDelivery {
+                message: msg,
+                audit: None,
+            });
+        };
+        let resource = AuthzResource::Group { group };
+        let classification = msg.metadata.classification.clone();
+        let send_outcome = self.authz_evaluate_send_with_classification(
+            engine,
+            &AuthzSubject::from_identity(&msg.source),
+            &resource,
+            classification.as_ref(),
+        );
+        if !send_outcome.is_allow() {
+            return None;
+        }
+        let recv_outcome = self.authz_evaluate_receive_with_classification(
+            engine,
+            &AuthzSubject::from_identity(recipient),
+            &resource,
+            classification.as_ref(),
+        );
+        if !recv_outcome.is_allow() {
+            return None;
+        }
+        for obligations in [&send_outcome.obligations, &recv_outcome.obligations] {
+            if !obligations.is_empty()
+                && let Err(e) = apply_obligations_with_limiter(
+                    &mut msg,
+                    obligations,
+                    self.unknown_obligation_policy,
+                    engine.policy_id(),
+                    Some(&self.obligation_rate_limiter),
+                )
+            {
+                debug!(
+                    err = %e,
+                    recipient = %hash_cn(&recipient.cn),
+                    "group message replay skipped: obligation actuation failed"
+                );
+                return None;
+            }
+        }
+        let audit = recv_outcome
+            .obligations
+            .iter()
+            .any(|o| matches!(o, Obligation::TagClassified))
+            .then(|| ClassifiedAuditCtx {
+                engine: Arc::clone(engine),
+                sender_cn: msg.source.cn.clone(),
+                recipient_cn: recipient.cn.clone(),
+                resource_kind: "group",
+                resource_id: group.to_string(),
+                rule_id: recv_outcome.rule_id.clone(),
+            });
+        Some(PendingDelivery {
+            message: msg,
+            audit,
+        })
+    }
+
     /// Returns the number of currently registered sessions.
     pub async fn session_count(&self) -> usize {
         self.state.read().await.sessions.len()
@@ -4701,27 +4840,22 @@ impl Router {
     /// as `authz.denied` (policy `group-membership` or `group-acl`) and
     /// counted under `acl_denied`.
     fn may_send_to_group(&self, source: &Identity, group: &str) -> bool {
-        let refused_by = if !source.is_member_of(group) {
+        let Some(refused_by) = self.group_send_refusal(source, group) else {
+            return true;
+        };
+        if refused_by == "group-membership" {
             tracing::warn!(
                 sender = %hash_cn(&source.cn),
                 group = %sanitize_for_log(group),
                 "rejected cross-group message: sender not a member"
             );
-            "group-membership"
         } else {
-            let acl_guard = self.acl.load();
-            match **acl_guard {
-                Some(ref acl) if !acl.is_send_authorized(group, &source.cn) => {
-                    tracing::warn!(
-                        sender = %hash_cn(&source.cn),
-                        group = %sanitize_for_log(group),
-                        "rejected group message: sender not authorized to send"
-                    );
-                    "group-acl"
-                }
-                _ => return true,
-            }
-        };
+            tracing::warn!(
+                sender = %hash_cn(&source.cn),
+                group = %sanitize_for_log(group),
+                "rejected group message: sender not authorized to send"
+            );
+        }
         audit::authz_denied(
             &source.cn,
             &source.fingerprint,
@@ -4735,6 +4869,19 @@ impl Router {
         // "acl_denied" bucket.
         self.emit_dropped("acl_denied");
         false
+    }
+
+    /// Why `source` may not send to `group`, as the policy id used in the
+    /// audit record, or `None` when it may.
+    fn group_send_refusal(&self, source: &Identity, group: &str) -> Option<&'static str> {
+        if !source.is_member_of(group) {
+            return Some("group-membership");
+        }
+        let acl_guard = self.acl.load();
+        match **acl_guard {
+            Some(ref acl) if !acl.is_send_authorized(group, &source.cn) => Some("group-acl"),
+            _ => None,
+        }
     }
 
     /// Refuse a group message the sender may not send, and remove such

@@ -163,7 +163,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-105 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+106 functions in 11 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -247,7 +247,7 @@ No functions: this module only declares types, constants or child modules.
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
 | [`new`](src/retain.rs) | method | `RetainStore` | pub(crate) | Build a fresh empty store, wrapped in `Arc` for cheap fan-out to per-connection session tasks. |
-| [`publish`](src/retain.rs) | method | `RetainStore` | pub(crate) | Record a PUBLISH against the store, honoring MQTT retain semantics: |
+| [`publish`](src/retain.rs) | method | `RetainStore` | pub(crate) | Record a PUBLISH the sender may send, honoring MQTT retain semantics: |
 | [`matching`](src/retain.rs) | method | `RetainStore` | pub(crate) | Return every retained `(topic, message)` pair whose `topic` matches `subscribe_filter` after both are translated into the same coordinate space by stripping `topic_prefix`. |
 
 </details>
@@ -262,7 +262,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>session</code> (<code>src/session.rs</code>): 54 functions</summary>
+<summary><code>session</code> (<code>src/session.rs</code>): 55 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -288,6 +288,7 @@ No functions: this module only declares types, constants or child modules.
 | [`fire_retain_cleared`](src/session.rs) | fn |  | private |  |
 | [`fire_retain_replayed`](src/session.rs) | fn |  | private |  |
 | [`fire_retain_outcome`](src/session.rs) | fn |  | private | Dispatch the appropriate retain-side metric hook based on the outcome returned by `RetainStore::publish`. |
+| [`retain_if_allowed`](src/session.rs) | fn |  | private | Apply a PUBLISH's retain flag, if the router lets its sender send it. |
 | [`fire_forwarding`](src/session.rs) | fn |  | private | Fan out the post-Send-PEP routed message to NATS / federation / HTTP egress sinks (closes #746). |
 | [`mqtt_read_loop`](src/session.rs) | async fn |  | private | Read loop: process inbound MQTT packets from the client. |
 | [`handle_publish_v5`](src/session.rs) | async fn |  | private |  |
@@ -309,8 +310,8 @@ No functions: this module only declares types, constants or child modules.
 | [`handle_subscribe_v5`](src/session.rs) | async fn |  | private |  |
 | [`handle_subscribe_v4`](src/session.rs) | async fn |  | private |  |
 | [`try_join_filter`](src/session.rs) | async fn |  | private | Validate a subscription filter and dynamically join each mapped group. |
-| [`track_subscription`](src/session.rs) | fn |  | private | Look up retained messages whose topic matches `filter` AND whose derived group is authorised for `identity`, and append them to `out` paired with the subscriber's requested `subscriber_qos`. |
-| [`collect_retained_for_filter`](src/session.rs) | fn |  | private |  |
+| [`track_subscription`](src/session.rs) | fn |  | private | Push a tracker entry for an accepted SUBSCRIBE filter (refs #880). |
+| [`collect_retained_for_filter`](src/session.rs) | fn |  | private | Append to `out` the retained messages matching `filter` that `identity` may receive now. |
 | [`handle_unsubscribe_v5`](src/session.rs) | async fn |  | private |  |
 | [`handle_unsubscribe_v4`](src/session.rs) | async fn |  | private |  |
 | [`leave_filter`](src/session.rs) | async fn |  | private | Mirror of `try_join_filter` for UNSUBSCRIBE: validates the filter under the same policy and calls `leave_group` on every group the filter matches. |
