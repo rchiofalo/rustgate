@@ -264,7 +264,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-362 functions in 17 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+365 functions in 17 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -551,7 +551,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>router</code> (<code>src/router.rs</code>): 140 functions</summary>
+<summary><code>router</code> (<code>src/router.rs</code>): 143 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -682,6 +682,8 @@ No functions: this module only declares types, constants or child modules.
 | [`session_backlog`](src/router.rs) | async method | `Router` | pub | Collect everything a newly registered session must receive before live traffic: its offline queue, then the cached positions it may see. |
 | [`replay_positions`](src/router.rs) | method | `Router` | pub | Replay cached positions to a session by sending them on its channels. |
 | [`position_replay`](src/router.rs) | method | `Router` | private | Cached positions a newly connected session may receive. |
+| [`group_send_allowed`](src/router.rs) | method | `Router` | pub | Whether the sender of `msg` may send it to `group` under the current policy: it is a member the group ACL lets send, the message carries a marking if `--require-classification-marking` is set, the Send PEP allows it, and its Send obligations can be applied (a message they would withhold is refused). |
+| [`replay_group_message`](src/router.rs) | method | `Router` | pub | The copy of a stored group message that `recipient` may receive now, or `None`. |
 | [`session_count`](src/router.rs) | async method | `Router` | pub | Returns the number of currently registered sessions. |
 | [`disconnect_client`](src/router.rs) | async method | `Router` | pub | Force-disconnect a single client by CN. |
 | [`close_all_session_senders`](src/router.rs) | async method | `Router` | pub | Close all outbound session channels so writer tasks observe `None` after draining whatever is already queued. |
@@ -689,6 +691,7 @@ No functions: this module only declares types, constants or child modules.
 | [`send_to_session`](src/router.rs) | async method | `Router` | private | Deliver a message to a specific session by CN. |
 | [`persist_for_offline`](src/router.rs) | method | `Router` | private | Persist a message for later delivery to `cn`, if a client queue is attached. |
 | [`may_send_to_group`](src/router.rs) | method | `Router` | private | Whether `source` may send to `group`: it must be a member, and a loaded group ACL must allow it to send there. |
+| [`group_send_refusal`](src/router.rs) | method | `Router` | private | Why `source` may not send to `group`, as the policy id used in the audit record, or `None` when it may. |
 | [`restrict_to_sendable_groups`](src/router.rs) | method | `Router` | private | Refuse a group message the sender may not send, and remove such groups from a multicast, refusing it when none are left. |
 | [`send_to_group`](src/router.rs) | async method | `Router` | private | Deliver a group message and return the number of recipients the router successfully reached. |
 | [`send_to_all`](src/router.rs) | async method | `Router` | private | Broadcast to all connected sessions (except sender). |
