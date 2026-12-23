@@ -1126,6 +1126,9 @@ async fn run(
         // admission. Default `false` keeps pre-#849 behaviour for
         // legacy traffic that does not yet attach a marking.
         .with_require_classification_marking(cli.authz.require_classification_marking)
+        // A client-written team tag grants group membership only when the
+        // operator opts in, and never to a certificate that lists groups.
+        .with_team_tag_groups(cli.authz.team_tag_groups)
         // Issue #724: cap per-CN position replay events with a
         // TokenBucket so a flap-looping client cannot drive the
         // authz engine at an uncapped rate. Defaults

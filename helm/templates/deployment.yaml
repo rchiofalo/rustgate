@@ -235,6 +235,10 @@ spec:
             - name: RUSTGATE_PLAINTEXT_GROUP
               value: {{ .Values.plaintext.group | quote }}
             {{- end }}
+            {{- if .Values.teamTagGroups }}
+            - name: RUSTGATE_TEAM_TAG_GROUPS
+              value: "true"
+            {{- end }}
           {{- if .Values.metrics.enabled }}
           startupProbe:
             httpGet:

@@ -20,7 +20,6 @@ use rustgate_core::masking::hash_cn;
 #[cfg(feature = "metrics")]
 use rustgate_core::message::Destination;
 use rustgate_core::message::RoutableMessage;
-use rustgate_cot::MessageBuilder;
 use rustgate_cot::delta::{DeltaEncoder, DeltaOutput};
 use rustgate_router::{
     RecipientClass, ReplayFilter, Router, SessionHandle, SessionOutbox, ThrottleConfig,
@@ -143,7 +142,7 @@ struct SessionContext<'a, P: NatsPublish> {
     #[cfg(feature = "metrics")]
     metrics_identity: &'a metrics::MetricsIdentity,
     /// Refs #849: per-listener default CAPCO classification, threaded
-    /// through to the [`MessageBuilder`] in `read_loop` so unmarked
+    /// through to the [`MessageBuilder`](rustgate_cot::MessageBuilder) in `read_loop` so unmarked
     /// inbound traffic is stamped before it reaches the router.
     default_classification: &'a Option<rustgate_core::classification::ClassificationMarking>,
 }
@@ -476,10 +475,12 @@ async fn read_loop(
     // feed the shared `rustgate_sa_auto_upgraded_total{from_version}`
     // counter.
     #[cfg(feature = "metrics")]
-    let mut msg_builder =
-        MessageBuilder::new().with_on_sa_upgraded(crate::metrics::sa_auto_upgraded_callback());
+    let mut msg_builder = ctx
+        .router
+        .message_builder()
+        .with_on_sa_upgraded(crate::metrics::sa_auto_upgraded_callback());
     #[cfg(not(feature = "metrics"))]
-    let mut msg_builder = MessageBuilder::new();
+    let mut msg_builder = ctx.router.message_builder();
     // Refs #849: stamp inbound messages with the listener default
     // marking (if configured) before they reach the router. The
     // builder applies the default only when the message does not
@@ -1024,10 +1025,11 @@ async fn run_plaintext_session_loops<P: NatsPublish>(
     // `<event version=…>` payloads counted at this listener feed the
     // shared `rustgate_sa_auto_upgraded_total{from_version}` counter.
     #[cfg(feature = "metrics")]
-    let mut msg_builder =
-        MessageBuilder::new().with_on_sa_upgraded(crate::metrics::sa_auto_upgraded_callback());
+    let mut msg_builder = router
+        .message_builder()
+        .with_on_sa_upgraded(crate::metrics::sa_auto_upgraded_callback());
     #[cfg(not(feature = "metrics"))]
-    let mut msg_builder = MessageBuilder::new();
+    let mut msg_builder = router.message_builder();
     if let Some(default) = default_classification {
         msg_builder = msg_builder.with_default_classification(default.clone());
     }

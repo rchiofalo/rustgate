@@ -184,3 +184,40 @@ async fn access_log_disabled_by_default_emits_nothing() {
         "no access events should be emitted when access target is filtered out, got: {captured}"
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn refused_group_message_is_logged_and_audited() {
+    let buf = SharedBuf::default();
+    let layer = tracing_subscriber::fmt::layer()
+        .json()
+        .with_writer(buf.clone())
+        .with_filter(
+            Targets::new()
+                .with_target(ACCESS_LOG_TARGET, tracing::Level::INFO)
+                .with_target("audit", tracing::Level::INFO),
+        );
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(layer));
+
+    let router = Router::new();
+    let alice = make_identity("alice", &["alpha"]);
+    let payload: &'static [u8] =
+        br#"<event uid="ACCESS-2" time="2024-01-01T00:00:00Z" type="a-f-G"/>"#;
+    router
+        .route(make_msg(
+            &alice,
+            Destination::Group("bravo".into()),
+            payload,
+        ))
+        .await;
+
+    let captured = buf.snapshot();
+    assert!(
+        captured.contains("\"outcome\":\"group_send_denied\""),
+        "expected group_send_denied outcome, got: {captured}"
+    );
+    assert!(
+        captured.contains("authz.denied")
+            && captured.contains("\"policy_id\":\"group-membership\""),
+        "expected an authz.denied audit record, got: {captured}"
+    );
+}

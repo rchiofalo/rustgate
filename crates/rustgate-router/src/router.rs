@@ -407,6 +407,8 @@ use rustgate_core::entity::EntityCodecRegistry;
 use rustgate_core::identity::{GroupId, Identity};
 use rustgate_core::masking::hash_cn;
 use rustgate_core::message::{Destination, MessageType, RoutableMessage};
+use rustgate_core::sanitize::sanitize_for_log;
+use rustgate_cot::MessageBuilder;
 use rustgate_resilience::backpressure::{BackpressureGate, BackpressurePermit};
 use rustgate_resilience::token_bucket::TokenBucket;
 use tokio::sync::{Notify, RwLock, mpsc};
@@ -1391,6 +1393,10 @@ pub struct Router {
     /// `--require-classification-marking` for deployments where every
     /// message must carry a CAPCO marking. Refs #849 item 4.
     require_classification_marking: bool,
+    /// Whether builders from [`Router::message_builder`] add the CoT team
+    /// tag to the groups of senders without certificate groups. Set by
+    /// `--team-tag-groups`; off by default.
+    team_tag_groups: bool,
 }
 
 impl std::fmt::Debug for Router {
@@ -1468,6 +1474,7 @@ impl std::fmt::Debug for Router {
                 "require_classification_marking",
                 &self.require_classification_marking,
             )
+            .field("team_tag_groups", &self.team_tag_groups)
             .finish()
     }
 }
@@ -1507,6 +1514,7 @@ impl Default for Router {
             entity_codec_registry: None,
             on_routed_by_kind: ArcSwap::from_pointee(None),
             require_classification_marking: false,
+            team_tag_groups: false,
         }
     }
 }
@@ -1532,6 +1540,22 @@ impl Router {
     /// Returns whether this router enforces the mandatory-marking rule.
     pub fn require_classification_marking(&self) -> bool {
         self.require_classification_marking
+    }
+
+    /// Builder: let clients without certificate groups (plaintext and UDP
+    /// sources, certificates with no OU) take their CoT team tag as a
+    /// group. See [`MessageBuilder::with_team_tag_groups`].
+    #[must_use]
+    pub fn with_team_tag_groups(mut self, on: bool) -> Self {
+        self.team_tag_groups = on;
+        self
+    }
+
+    /// A [`MessageBuilder`] for one ingress session, configured to match
+    /// this router. Listeners use it instead of `MessageBuilder::new()` so
+    /// the team tag setting applies to every one of them.
+    pub fn message_builder(&self) -> MessageBuilder {
+        MessageBuilder::new().with_team_tag_groups(self.team_tag_groups)
     }
 
     /// Create a new router with custom group limits.
@@ -1576,6 +1600,7 @@ impl Router {
             entity_codec_registry: None,
             on_routed_by_kind: ArcSwap::from_pointee(None),
             require_classification_marking: false,
+            team_tag_groups: false,
         }
     }
 
@@ -1634,6 +1659,7 @@ impl Router {
             entity_codec_registry: None,
             on_routed_by_kind: ArcSwap::from_pointee(None),
             require_classification_marking: false,
+            team_tag_groups: false,
         }
     }
 
@@ -1695,6 +1721,7 @@ impl Router {
             entity_codec_registry: None,
             on_routed_by_kind: ArcSwap::from_pointee(None),
             require_classification_marking: false,
+            team_tag_groups: false,
         }
     }
 
@@ -2896,8 +2923,10 @@ impl Router {
     ///   see the **Multicast egress** note below — the returned arc is
     ///   a separate post-Send-PEP copy.
     /// - `None` — the message was dropped by the router. Specifically:
-    ///   cross-path dedup matched, the TTL expired before dispatch, the
-    ///   Send PEP denied (audit record emitted), a multicast fanout
+    ///   cross-path dedup matched, the TTL expired before dispatch, a
+    ///   group or multicast message's sender is not a member of the
+    ///   group or the group ACL denies the send (audit record emitted),
+    ///   the Send PEP denied (audit record emitted), a multicast fanout
     ///   exceeded the internal `MAX_MULTICAST_GROUPS` cap, or multicast
     ///   egress obligation actuation failed under
     ///   [`UnknownObligationPolicy::FailClosed`]. Callers MUST skip all
@@ -3392,7 +3421,7 @@ impl Router {
         // position events to Multicast targeting all groups the sender
         // belongs to. This runs before authz so per-group policy still
         // applies to the expanded destination.
-        let mut msg = {
+        let msg = {
             let mc_guard = self.multicast_config.load();
             if let Some(ref config) = **mc_guard
                 && config.sa_auto_multicast
@@ -3419,6 +3448,11 @@ impl Router {
                 msg
             }
         };
+
+        // A group message the sender may not send stops here, before the
+        // Send PEP, the position cache and every egress sink. Local fanout
+        // used to refuse it while NATS, federation and HTTP still got it.
+        let mut msg = self.restrict_to_sendable_groups(msg)?;
 
         // Policy enforcement point: if an RBAC/ABAC engine is installed,
         // evaluate the send action before ANY state mutation (position
@@ -4662,6 +4696,88 @@ impl Router {
         }
     }
 
+    /// Whether `source` may send to `group`: it must be a member, and a
+    /// loaded group ACL must allow it to send there. A refusal is audited
+    /// as `authz.denied` (policy `group-membership` or `group-acl`) and
+    /// counted under `acl_denied`.
+    fn may_send_to_group(&self, source: &Identity, group: &str) -> bool {
+        let refused_by = if !source.is_member_of(group) {
+            tracing::warn!(
+                sender = %hash_cn(&source.cn),
+                group = %sanitize_for_log(group),
+                "rejected cross-group message: sender not a member"
+            );
+            "group-membership"
+        } else {
+            let acl_guard = self.acl.load();
+            match **acl_guard {
+                Some(ref acl) if !acl.is_send_authorized(group, &source.cn) => {
+                    tracing::warn!(
+                        sender = %hash_cn(&source.cn),
+                        group = %sanitize_for_log(group),
+                        "rejected group message: sender not authorized to send"
+                    );
+                    "group-acl"
+                }
+                _ => return true,
+            }
+        };
+        audit::authz_denied(
+            &source.cn,
+            &source.fingerprint,
+            "send",
+            "group",
+            group,
+            None,
+            refused_by,
+        );
+        // Closes #768: membership and ACL refusals share the
+        // "acl_denied" bucket.
+        self.emit_dropped("acl_denied");
+        false
+    }
+
+    /// Refuse a group message the sender may not send, and remove such
+    /// groups from a multicast, refusing it when none are left. Other
+    /// destinations pass unchanged. A refusal is written to the access log
+    /// as `group_send_denied`.
+    fn restrict_to_sendable_groups(&self, msg: RoutableMessage) -> Option<RoutableMessage> {
+        let refuse = |msg: &RoutableMessage| {
+            emit_access(msg, "group_send_denied");
+            None
+        };
+        match &msg.destination {
+            Destination::Group(group) => {
+                if self.may_send_to_group(&msg.source, group) {
+                    Some(msg)
+                } else {
+                    refuse(&msg)
+                }
+            }
+            // An oversized list is dropped later, with its own metric;
+            // checking each group first would log a warning per group.
+            Destination::Multicast(groups) if groups.len() > MAX_MULTICAST_GROUPS => Some(msg),
+            Destination::Multicast(groups) => {
+                let sendable: Vec<Arc<str>> = groups
+                    .iter()
+                    .filter(|g| self.may_send_to_group(&msg.source, g))
+                    .cloned()
+                    .collect();
+                if sendable.is_empty() {
+                    return refuse(&msg);
+                }
+                if sendable.len() == groups.len() {
+                    return Some(msg);
+                }
+                Some(RoutableMessage {
+                    destination: Destination::Multicast(sendable),
+                    ..msg
+                })
+            }
+            Destination::Direct(_) | Destination::Broadcast => Some(msg),
+        }
+    }
+
     /// Deliver a group message and return the number of recipients
     /// the router successfully reached. `0` is returned when the
     /// sender failed the ACL/authz Send gate or when the group has no
@@ -4670,33 +4786,14 @@ impl Router {
     /// dashboards see the actual delivered count, which is what
     /// matters for capacity planning rather than the candidate pool.
     async fn send_to_group(&self, group: &str, msg: RoutedMessage) -> u64 {
-        if !msg.source.is_member_of(group) {
-            tracing::warn!(
-                sender = %hash_cn(&msg.source.cn),
-                group = %group,
-                "rejected cross-group message: sender not a member"
-            );
-            // Closes #768: cross-group send is an ACL-style group
-            // membership rejection — bucket under "acl_denied".
-            self.emit_dropped("acl_denied");
+        // `route_inner` has already checked this; the check is repeated
+        // so the function never delivers on its own.
+        if !self.may_send_to_group(&msg.source, group) {
             return 0;
         }
 
         let acl_guard = self.acl.load();
         let acl_ref: &Option<GroupAclPolicy> = &acl_guard;
-
-        // ACL send authorization — denies sender even if they are a group member
-        if let Some(ref acl) = *acl_ref
-            && !acl.is_send_authorized(group, &msg.source.cn)
-        {
-            tracing::warn!(
-                sender = %hash_cn(&msg.source.cn),
-                group = %group,
-                "rejected group message: sender not authorized to send"
-            );
-            self.emit_dropped("acl_denied");
-            return 0;
-        }
 
         // Snapshot the optional authz engine once so the per-recipient
         // hot path below is just a virtual call per candidate rather
@@ -5069,30 +5166,12 @@ impl Router {
         msg: RoutedMessage,
         delivered: &mut HashSet<Arc<str>>,
     ) -> u64 {
-        if !msg.source.is_member_of(group) {
-            tracing::warn!(
-                sender = %hash_cn(&msg.source.cn),
-                group = %group,
-                "rejected cross-group message: sender not a member"
-            );
-            self.emit_dropped("acl_denied");
+        if !self.may_send_to_group(&msg.source, group) {
             return 0;
         }
 
         let acl_guard = self.acl.load();
         let acl_ref: &Option<GroupAclPolicy> = &acl_guard;
-
-        if let Some(ref acl) = *acl_ref
-            && !acl.is_send_authorized(group, &msg.source.cn)
-        {
-            tracing::warn!(
-                sender = %hash_cn(&msg.source.cn),
-                group = %group,
-                "rejected group message: sender not authorized to send"
-            );
-            self.emit_dropped("acl_denied");
-            return 0;
-        }
 
         let authz_guard = self.authz.load();
         let authz: Option<&Arc<dyn PolicyEngine>> = (**authz_guard).as_ref();

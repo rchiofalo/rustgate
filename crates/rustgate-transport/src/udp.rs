@@ -34,7 +34,7 @@ use parking_lot::Mutex;
 use rustgate_core::constants::PLAINTEXT_GROUP;
 use rustgate_core::identity::Identity;
 use rustgate_core::message::RoutableMessage;
-use rustgate_cot::{MessageBuilder, OnSaAutoUpgraded};
+use rustgate_cot::OnSaAutoUpgraded;
 use rustgate_resilience::SlidingWindowLimiter;
 use rustgate_router::{RecipientClass, ReplayFilter, RoutedMessage, Router, SessionHandle};
 use tokio::net::UdpSocket;
@@ -178,7 +178,7 @@ pub struct UdpInputConfig {
     /// are rejected to prevent memory exhaustion from spoofed sources.
     pub max_identities: usize,
     /// Optional callback fired once per legacy-version SA payload that
-    /// the per-datagram [`MessageBuilder`] upgrades to the current
+    /// the per-datagram [`MessageBuilder`](rustgate_cot::MessageBuilder) upgrades to the current
     /// envelope. Wired by the server crate to feed
     /// `rustgate_sa_auto_upgraded_total{from_version}`. Closes #741.
     pub sa_upgrade_observer: Option<OnSaAutoUpgraded>,
@@ -326,8 +326,8 @@ impl UdpInput {
 
         let mut buf = vec![0u8; MAX_DATAGRAM_SIZE];
         let mut msg_builder = match config.sa_upgrade_observer.clone() {
-            Some(cb) => MessageBuilder::new().with_on_sa_upgraded(cb),
-            None => MessageBuilder::new(),
+            Some(cb) => router.message_builder().with_on_sa_upgraded(cb),
+            None => router.message_builder(),
         };
 
         // Register a single session handle for UDP so routed responses

@@ -140,6 +140,12 @@ plaintext:
   cn: "anonymous"
   group: "__plaintext__"
 
+# Take a client's CoT team tag (<__group name="..."/>) as one of its groups
+# when it has no certificate groups: plaintext and UDP clients, and
+# certificates with no OU (as enrollment issues). The client writes the tag,
+# so any such client can then join any group. Sets RUSTGATE_TEAM_TAG_GROUPS.
+teamTagGroups: false
+
 metrics:
   enabled: true
   port: 9090

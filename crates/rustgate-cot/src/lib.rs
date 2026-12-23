@@ -775,9 +775,18 @@ fn day_of_year(month: i64, day: i64) -> i64 {
 /// types don't. `MessageBuilder` caches the group from the first position
 /// message and applies it to subsequent messages from the same session,
 /// keeping NATS group routing correct even for non-position payloads.
+///
+/// The tag is client-written, so by default it is not added to the
+/// sender's groups. With [`MessageBuilder::with_team_tag_groups`] it is,
+/// but only for senders without certificate groups: plaintext and UDP
+/// sources, and certificates with no OU. A client whose certificate lists
+/// groups always keeps exactly those.
 #[derive(Default)]
 pub struct MessageBuilder {
     session_group: Option<String>,
+    /// Add the team tag to the groups of senders without certificate
+    /// groups. Off by default.
+    team_tag_groups: bool,
     /// Optional callback invoked once per legacy-version SA payload that
     /// the builder upgrades to [`CURRENT_SA_VERSION`]. Wired by the
     /// server crate to feed the
@@ -797,6 +806,7 @@ impl std::fmt::Debug for MessageBuilder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MessageBuilder")
             .field("session_group", &self.session_group)
+            .field("team_tag_groups", &self.team_tag_groups)
             .field("on_sa_upgraded_installed", &self.on_sa_upgraded.is_some())
             .field(
                 "default_classification",
@@ -811,6 +821,16 @@ impl MessageBuilder {
     /// classification.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Add the CoT team tag (`<__group name="..."/>`) to the groups of
+    /// senders that have no certificate groups: plaintext and UDP sources,
+    /// and certificates with no OU. Off by default, because the tag is
+    /// written by the client and any such client can name any group.
+    #[must_use]
+    pub fn with_team_tag_groups(mut self, on: bool) -> Self {
+        self.team_tag_groups = on;
+        self
     }
 
     /// Install the SA auto-upgrade observer. The callback fires once
@@ -951,6 +971,13 @@ impl MessageBuilder {
     }
 
     fn enrich_source(&self, source: &Identity, cot_group: Option<&String>) -> Identity {
+        // The tag is client-written. Taking it as membership from a client
+        // whose certificate names its groups would let any certificate
+        // holder join any group by writing the tag.
+        let has_certificate_groups = !source.fingerprint.is_empty() && !source.groups.is_empty();
+        if !self.team_tag_groups || has_certificate_groups {
+            return source.clone();
+        }
         let mut enriched = source.clone();
         let group = cot_group.or(self.session_group.as_ref());
         if let Some(g) = group {
@@ -1022,7 +1049,6 @@ mod tests {
 
         assert!(matches!(msg.destination, Destination::Broadcast));
         assert_eq!(msg.metadata.message_type, MessageType::Position);
-        assert!(msg.source.groups.contains("Cyan"));
     }
 
     #[test]
@@ -1065,7 +1091,7 @@ mod tests {
     #[test]
     fn session_group_sticky() {
         let id = test_identity();
-        let mut builder = MessageBuilder::new();
+        let mut builder = MessageBuilder::new().with_team_tag_groups(true);
 
         // First message: position with group
         let pos = Bytes::from(position_xml(Some("Cyan")));
@@ -1079,6 +1105,62 @@ mod tests {
             msg2.source.groups.contains("Cyan"),
             "session group should be sticky across messages"
         );
+    }
+
+    #[test]
+    fn team_tag_does_not_add_a_group_to_a_certificate_that_lists_groups() {
+        let id = Identity::new(
+            "alice".into(),
+            "abc123".into(),
+            BTreeSet::from(["alpha".to_string()]),
+        )
+        .unwrap();
+        // Not even with team tag groups turned on.
+        let mut builder = MessageBuilder::new().with_team_tag_groups(true);
+
+        let msg = builder.build(&id, Bytes::from(position_xml(Some("bravo"))), "tcp");
+        assert_eq!(msg.source.groups, BTreeSet::from(["alpha".to_string()]));
+        assert!(
+            std::str::from_utf8(&msg.payload)
+                .unwrap()
+                .contains(r#"<__group name="bravo"/>"#),
+            "the tag stays in the payload"
+        );
+
+        // Nor through the sticky session group on a later message.
+        let msg = builder.build(&id, Bytes::from(chat_xml_direct("bob")), "tcp");
+        assert_eq!(msg.source.groups, BTreeSet::from(["alpha".to_string()]));
+    }
+
+    #[test]
+    fn team_tag_adds_a_group_for_a_source_without_a_certificate() {
+        let id = Identity::plaintext(
+            "anonymous".into(),
+            BTreeSet::from(["__plaintext__".to_string()]),
+        )
+        .unwrap();
+        let mut builder = MessageBuilder::new().with_team_tag_groups(true);
+
+        let msg = builder.build(&id, Bytes::from(position_xml(Some("Cyan"))), "tcp");
+        assert!(msg.source.groups.contains("Cyan"));
+        assert!(msg.source.groups.contains("__plaintext__"));
+    }
+
+    #[test]
+    fn team_tag_adds_no_group_by_default() {
+        let plaintext = Identity::plaintext(
+            "anonymous".into(),
+            BTreeSet::from(["__plaintext__".to_string()]),
+        )
+        .unwrap();
+        // A certificate with no OU, as enrollment issues.
+        let enrolled = test_identity();
+
+        for id in [plaintext, enrolled] {
+            let mut builder = MessageBuilder::new();
+            let msg = builder.build(&id, Bytes::from(position_xml(Some("Cyan"))), "tcp");
+            assert_eq!(msg.source.groups, id.groups, "{}", id.cn);
+        }
     }
 
     #[test]

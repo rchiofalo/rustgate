@@ -24,6 +24,8 @@ Client certificates authenticate connecting clients and determine their identity
 
 **Example:** A certificate with CN=`ALPHA-1` and OU=`Team-Alpha`, OU=`HQ` creates an identity with callsign "ALPHA-1" belonging to groups "Team-Alpha" and "HQ".
 
+A CoT team tag (`<__group name="..."/>`) does not change this: the tag is written by the client, so by default it never adds a group. With `--team-tag-groups`, it is taken as a group for clients that have no certificate groups: certificates with no OU (enrollment issues these), and plaintext and UDP clients. Any such client can then join any group by naming it, including groups other clients get from their OU, so only turn it on where every client is trusted to pick its own team. A client whose certificate lists OUs belongs to those groups only, with or without the flag.
+
 ### CA Certificate
 
 The CA certificate is used to verify client certificates:

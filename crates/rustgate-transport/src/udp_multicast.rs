@@ -38,7 +38,6 @@ use rustgate_core::audit;
 use rustgate_core::constants::PLAINTEXT_GROUP;
 use rustgate_core::identity::Identity;
 use rustgate_core::message::RoutableMessage;
-use rustgate_cot::MessageBuilder;
 use rustgate_resilience::token_bucket::TokenBucket;
 use rustgate_router::{RoutedMessage, Router, SessionHandle};
 use tokio::net::UdpSocket;
@@ -238,7 +237,7 @@ async fn run_one_group(
     let _ = router.register(handle).await;
 
     let mut buf = vec![0u8; MAX_DATAGRAM_SIZE];
-    let mut msg_builder = MessageBuilder::new();
+    let mut msg_builder = router.message_builder();
 
     loop {
         tokio::select! {
