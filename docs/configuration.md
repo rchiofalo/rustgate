@@ -64,6 +64,7 @@ By default the CRL is loaded once at startup. The revocation lifecycle flags (al
 | `--udp-bind` | `RUSTGATE_UDP_BIND` | — | Plaintext UDP listen address (enables plaintext UDP) |
 | `--plaintext-cn` | `RUSTGATE_PLAINTEXT_CN` | `anonymous` | CN assigned to plaintext connections |
 | `--plaintext-group` | `RUSTGATE_PLAINTEXT_GROUP` | `__plaintext__` | Group assigned to plaintext connections |
+| `--team-tag-groups` | `RUSTGATE_TEAM_TAG_GROUPS` | `false` | Take a client's CoT team tag as one of its groups when it has no certificate groups (plaintext, UDP, certificates with no OU). Any such client can then join any group |
 
 ### Rate Limiting
 

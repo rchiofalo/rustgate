@@ -4,7 +4,7 @@
 
 Every flag and subcommand of the `rustgate` server binary, generated from its argument definitions. Flags are grouped as the source groups them. A flag with a *Feature* is only present in a binary built with that Cargo feature. Every flag with an *Environment* variable can also be set through it or in the `--config` TOML file; precedence is defaults, then the file, then the environment, then the command line. A *Default* is the value `rustgate --help` shows. See [configuration.md](configuration.md) for how the settings fit together.
 
-247 flags in 19 groups, and 13 subcommands.
+248 flags in 19 groups, and 13 subcommands.
 
 ## General
 
@@ -294,6 +294,7 @@ Every flag and subcommand of the `rustgate` server binary, generated from its ar
 | `--authz-no-policy-allow` | `RUSTGATE_AUTHZ_NO_POLICY_ALLOW` | — | — | Secure-by-default warm-up opt-out (ADR 0036, #1559). |
 | `--authz-allow-unknown-obligations` | `RUSTGATE_AUTHZ_ALLOW_UNKNOWN_OBLIGATIONS` | — | — | Allow the router to continue delivery when the authz engine returns an `Obligation` variant the transport build cannot actuate (e.g. a deliberately skewed rolling upgrade where new policy uses a future obligation the running binary does not understand yet). |
 | `--require-classification-marking` | `RUSTGATE_REQUIRE_CLASSIFICATION_MARKING` | — | — | Refs #849 item 4: when `true`, every inbound message that lacks a CAPCO classification marking on its envelope is rejected at admission with a `classification.missing` audit record. |
+| `--team-tag-groups` | `RUSTGATE_TEAM_TAG_GROUPS` | — | — | Take a client's CoT team tag (`<__group name="..."/>`) as one of its groups when the client has no certificate groups: plaintext and UDP clients, and certificates with no OU (as enrollment issues). |
 | `--default-classification` | `RUSTGATE_DEFAULT_CLASSIFICATION` | — | — | Refs #849 item 4: per-listener default CAPCO classification banner. |
 | `--position-replay-rate-per-sec` | `RUSTGATE_POSITION_REPLAY_RATE_PER_SEC` | `100` | — | Sustained per-CN rate (events per second) for replaying cached positions to a connecting client (issue #724). |
 | `--position-replay-burst` | `RUSTGATE_POSITION_REPLAY_BURST` | `200` | — | Burst capacity for the per-CN replay rate limit (issue #724). |

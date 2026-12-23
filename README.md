@@ -691,6 +691,7 @@ All flags support environment variables (CLI takes precedence):
 | `--udp-bind` | `RUSTGATE_UDP_BIND` | — |
 | `--plaintext-cn` | `RUSTGATE_PLAINTEXT_CN` | `anonymous` |
 | `--plaintext-group` | `RUSTGATE_PLAINTEXT_GROUP` | `__plaintext__` |
+| `--team-tag-groups` | `RUSTGATE_TEAM_TAG_GROUPS` | `false` |
 | `--metrics-bind` | `RUSTGATE_METRICS_BIND` | — |
 | `--metrics-per-identity` | `RUSTGATE_METRICS_PER_IDENTITY` | `false` |
 | `--metrics-identity-allowlist` | `RUSTGATE_METRICS_IDENTITY_ALLOWLIST` | — |

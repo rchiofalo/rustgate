@@ -23,7 +23,10 @@ is the trust boundary for any payload whose declared content-type is CoT.
 - `Position` — geographic point with WGS-84 lat/lon range checks
 - `MessageBuilder` — stateful builder that turns raw payload bytes plus the
   sender `Identity` into a `RoutableMessage`, caching the session group from
-  the first position event so chat events without `<__group/>` still route
+  the first position event so chat events without `<__group/>` still route.
+  The team tag is added to the sender's groups only with
+  `with_team_tag_groups(true)`, and then only for senders without
+  certificate groups
 - `is_sa_event`, `sa_affiliation`, `SaAffiliation` — Situational-Awareness
   atom classifiers covering the 11 MITRE MP090284 Appendix A codes
 - `how_origin`, `how_is_spec_conformant`, `HowOrigin` — `<event how>` taxonomy
@@ -137,10 +140,10 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-114 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+115 functions in 6 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
-<summary><code>crate root</code> (<code>src/lib.rs</code>): 30 functions</summary>
+<summary><code>crate root</code> (<code>src/lib.rs</code>): 31 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -168,6 +171,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 | [`day_of_year`](src/lib.rs) | fn |  | private |  |
 | [`fmt`](src/lib.rs) | trait impl method | `Debug for MessageBuilder` | trait |  |
 | [`new`](src/lib.rs) | method | `MessageBuilder` | pub | Creates a builder with no sticky session group, SA upgrade observer or default classification. |
+| [`with_team_tag_groups`](src/lib.rs) | method | `MessageBuilder` | pub | Add the CoT team tag (`<__group name="..."/>`) to the groups of senders that have no certificate groups: plaintext and UDP sources, and certificates with no OU. |
 | [`with_on_sa_upgraded`](src/lib.rs) | method | `MessageBuilder` | pub | Install the SA auto-upgrade observer. |
 | [`with_default_classification`](src/lib.rs) | method | `MessageBuilder` | pub | Refs #849: install a per-listener default CAPCO classification marking. |
 | [`build`](src/lib.rs) | method | `MessageBuilder` | pub | Parse payload bytes and build a routable message. |

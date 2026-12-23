@@ -24,7 +24,6 @@ use rustgate_core::identity::Identity;
 use rustgate_core::masking::hash_cn;
 use rustgate_core::message::RoutableMessage;
 use rustgate_core::tasks::spawn_background;
-use rustgate_cot::MessageBuilder;
 use rustgate_router::{
     ClientThrottle, Outgoing, RecipientClass, ReplayFilter, Router, SessionHandle, SessionOutbox,
     ThrottleConfig,
@@ -125,7 +124,7 @@ pub struct WsServerConfig {
     /// Prometheus counters. `None` disables dispatch with no runtime cost.
     pub session_hooks: Option<WsSessionHooks>,
     /// Optional SA auto-upgrade observer wired to the per-session
-    /// [`MessageBuilder`]. When set, every WebSocket session inherits
+    /// [`MessageBuilder`](rustgate_cot::MessageBuilder). When set, every WebSocket session inherits
     /// the callback and feeds the
     /// `rustgate_sa_auto_upgraded_total{from_version}` Prometheus
     /// counter. Closes #741.
@@ -433,8 +432,8 @@ async fn ws_read_loop(
     // feed the same `rustgate_sa_auto_upgraded_total{from_version}`
     // counter as the TLS and UDP listeners.
     let mut msg_builder = match sa_upgrade_observer {
-        Some(cb) => MessageBuilder::new().with_on_sa_upgraded(Arc::clone(cb)),
-        None => MessageBuilder::new(),
+        Some(cb) => router.message_builder().with_on_sa_upgraded(Arc::clone(cb)),
+        None => router.message_builder(),
     };
 
     loop {

@@ -1674,6 +1674,13 @@
       ],
       "default": null
     },
+    "team-tag-groups": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "default": null
+    },
     "tenant-quota-file": {
       "type": [
         "string",

@@ -308,7 +308,7 @@ directly from the authenticated mTLS identity:
 | Field | Source |
 |---|---|
 | `cn` | Certificate CN. |
-| `groups` | OU fields on the subject DN. |
+| `groups` | OU fields on the subject DN. With `--team-tag-groups`, a certificate with no OU also gets the CoT team tag (`<__group name>`), which the client writes itself. |
 | `spiffe_id` | URI SAN matching `spiffe://...`, if present. |
 | `attributes` | Attribute bag populated from additional SAN types and subject fields. |
 | `fingerprint` | SHA-256 of the leaf certificate. |

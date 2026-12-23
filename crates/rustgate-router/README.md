@@ -264,7 +264,7 @@ Solid arrows: a module and the modules inside it. Dashed arrows: one module uses
 
 ### Functions
 
-358 functions in 17 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
+362 functions in 17 modules. Every function outside test code is listed: free functions, methods, trait methods, trait impl methods, `extern` functions, functions nested in other functions or in `const` blocks, and functions written inside a `macro_rules!` body in this crate. Code that a build script or another crate's macro generates is not, since only this crate's source files are read. Each name links to its source file.
 
 <details>
 <summary><code>crate root</code> (<code>src/lib.rs</code>): 0 functions</summary>
@@ -551,7 +551,7 @@ No functions: this module only declares types, constants or child modules.
 </details>
 
 <details>
-<summary><code>router</code> (<code>src/router.rs</code>): 136 functions</summary>
+<summary><code>router</code> (<code>src/router.rs</code>): 140 functions</summary>
 
 | Function | Kind | Belongs to | Visibility | Description |
 |---|---|---|---|---|
@@ -595,6 +595,8 @@ No functions: this module only declares types, constants or child modules.
 | [`new`](src/router.rs) | method | `Router` | pub | Create a new router with default group limits. |
 | [`with_require_classification_marking`](src/router.rs) | method | `Router` | pub | Builder: enable mandatory CAPCO classification marking on inbound messages. |
 | [`require_classification_marking`](src/router.rs) | method | `Router` | pub | Returns whether this router enforces the mandatory-marking rule. |
+| [`with_team_tag_groups`](src/router.rs) | method | `Router` | pub | Builder: let clients without certificate groups (plaintext and UDP sources, certificates with no OU) take their CoT team tag as a group. |
+| [`message_builder`](src/router.rs) | method | `Router` | pub | A `MessageBuilder` for one ingress session, configured to match this router. |
 | [`with_limits`](src/router.rs) | method | `Router` | pub | Create a new router with custom group limits. |
 | [`with_backpressure`](src/router.rs) | method | `Router` | pub | Attach a global admission-control gate to the router. |
 | [`backpressure`](src/router.rs) | method | `Router` | pub | Reference to the router's admission-control gate, if any. |
@@ -686,6 +688,8 @@ No functions: this module only declares types, constants or child modules.
 | [`connected_clients`](src/router.rs) | async method | `Router` | pub | Return a snapshot of all connected client identities. |
 | [`send_to_session`](src/router.rs) | async method | `Router` | private | Deliver a message to a specific session by CN. |
 | [`persist_for_offline`](src/router.rs) | method | `Router` | private | Persist a message for later delivery to `cn`, if a client queue is attached. |
+| [`may_send_to_group`](src/router.rs) | method | `Router` | private | Whether `source` may send to `group`: it must be a member, and a loaded group ACL must allow it to send there. |
+| [`restrict_to_sendable_groups`](src/router.rs) | method | `Router` | private | Refuse a group message the sender may not send, and remove such groups from a multicast, refusing it when none are left. |
 | [`send_to_group`](src/router.rs) | async method | `Router` | private | Deliver a group message and return the number of recipients the router successfully reached. |
 | [`send_to_all`](src/router.rs) | async method | `Router` | private | Broadcast to all connected sessions (except sender). |
 | [`send_to_multicast`](src/router.rs) | async method | `Router` | private | Send a message to multiple groups simultaneously, returning the unique recipient count after de-duplication. |

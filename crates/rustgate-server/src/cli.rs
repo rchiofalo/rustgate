@@ -1910,6 +1910,16 @@ pub(crate) struct AuthzArgs {
     )]
     pub(crate) require_classification_marking: bool,
 
+    /// Take a client's CoT team tag (`<__group name="..."/>`) as one of its
+    /// groups when the client has no certificate groups: plaintext and UDP
+    /// clients, and certificates with no OU (as enrollment issues). The tag
+    /// is written by the client, so with this on any such client can join
+    /// any group, including groups other clients get from their
+    /// certificate. A client whose certificate lists groups never takes
+    /// the tag. Off by default.
+    #[arg(long, default_value_t = false, env = "RUSTGATE_TEAM_TAG_GROUPS")]
+    pub(crate) team_tag_groups: bool,
+
     /// Refs #849 item 4: per-listener default CAPCO classification
     /// banner. When set, every inbound message that does NOT already
     /// carry a `Metadata.classification` is stamped with this banner
@@ -3074,6 +3084,7 @@ define_config_file! {
     authz_no_policy_allow in authz: bool,
     authz_allow_unknown_obligations in authz: bool,
     require_classification_marking in authz: bool,
+    team_tag_groups in authz: bool,
     default_classification in authz: Option<String>,
     position_replay_rate_per_sec in authz: u32,
     position_replay_burst in authz: u32,
@@ -5201,6 +5212,31 @@ mod tests {
     }
 
     // ── classification CLI flag pins (refs #849) ─────────────────────
+
+    #[test]
+    fn cli_team_tag_groups_flag_defaults_off() {
+        let dir = tempfile::tempdir().expect("tmpdir");
+        assert!(
+            !cli_with_temp_tls(&dir).authz.team_tag_groups,
+            "the team tag must not grant groups unless the operator opts in"
+        );
+
+        let cert = dir.path().join("c.pem");
+        let key = dir.path().join("k.pem");
+        let ca = dir.path().join("ca.pem");
+        let cli = Cli::try_parse_from([
+            "rustgate",
+            "--cert",
+            cert.to_str().unwrap(),
+            "--key",
+            key.to_str().unwrap(),
+            "--ca",
+            ca.to_str().unwrap(),
+            "--team-tag-groups",
+        ])
+        .expect("flag should parse");
+        assert!(cli.authz.team_tag_groups);
+    }
 
     #[test]
     fn cli_require_classification_marking_flag_parses() {
